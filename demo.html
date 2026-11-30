@@ -191,26 +191,74 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
 @media(max-width:780px){body{overflow:auto}.topbar{height:60px;padding:0 10px;gap:9px}.brand{min-width:0}.brand-mark{width:35px;height:35px}.brand strong{font-size:18px}.brand small{display:none}.project{padding-left:8px;font-size:.75rem}.project [data-icon]{display:none}.top-actions{gap:5px}.top-actions .button{font-size:.74rem;padding:0 6px}.workspace{height:auto;min-height:calc(100dvh - 60px);grid-template-columns:170px minmax(0,1fr)}.editor{height:max(500px,75dvh)}.right{grid-column:1/-1;min-height:285px;border-left:0;border-top:1px solid var(--line)}.right-tabs{height:46px}.left{max-height:max(500px,75dvh)}.construction,.library-header{padding-left:7px;padding-right:7px}.catalog-scroll{padding-left:7px;padding-right:7px}.tool-grid{grid-template-columns:repeat(2,1fr)}.tool-button{min-height:43px}.catalog{gap:4px}.furniture-card canvas{width:55px;height:34px}.furniture-card{white-space:normal;text-align:center;min-height:65px}.editor-head{padding:0 7px;height:56px}.editor-icon{display:none}.editor-title p{font-size:.67rem}.editor-foot{padding:0 5px;gap:3px}.shortcut,.left .sidebar-foot,.coordinates{display:none}.right-content{max-height:65dvh}.scene-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
 @media(max-width:530px){.topbar{height:auto;min-height:60px;flex-wrap:wrap;padding:8px 10px}.top-actions{width:100%;justify-content:flex-end;flex-wrap:wrap}.workspace{min-height:0}}
 @media(max-width:440px){.library-header .section-heading{gap:5px}.library-header h2{white-space:nowrap}.editor-title h1{font-size:1rem}.editor-head .icon-button{width:27px}.workspace{grid-template-columns:118px minmax(0,1fr)}.brand>span:last-child{display:none}.catalog{grid-template-columns:1fr}.catalog-caption span:last-child{display:none}.scene-action.icon-button{width:23px}}
+  .shape-tools{display:flex;gap:6px;margin-top:7px}
+  .shape-tools button{flex:1;min-width:0;padding:5px 2px;cursor:grab}
+  .shape-tools button[aria-pressed=true]{background:var(--accent-tint);color:var(--accent)}
+  .shape-outline{display:inline-block;width:14px;height:14px;border:2px solid currentColor}
+  .shape-outline.wide{width:20px}
+  @media(max-width:440px){.shape-tools{flex-wrap:wrap}.shape-tools button{flex-basis:100%}}
+  .identity{gap:8px}
+  .identity select{max-width:148px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:7px;color:var(--ink)}
+  .button[href]{color:var(--accent);text-decoration:none}
+  .access-button{color:var(--accent);background:var(--accent-tint)}
+  .member-devices{padding:17px 14px;overflow:auto}
+  .member-devices h2,.physical-page h1,.physical-page h2{font-family:var(--display);margin:0}
+  .member-devices h2{font-size:1.12rem;margin-bottom:10px}
+  .member-device{display:flex;width:100%;text-align:left;align-items:center;justify-content:space-between;gap:8px;padding:9px 6px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font-size:.83rem}
+  .member-device small,.device-report{color:var(--muted);font-size:.75rem}
+  .member-device[aria-current=true]{background:var(--accent-tint)}
+  .device-report{line-height:1.6;margin:10px 0}
+  body.member-view [data-admin],body.member-view .left .construction,body.member-view .left .library,body.member-view .left .sidebar-foot,body.member-view .history{display:none}
+  .access-dialog{width:min(570px,94vw);max-height:84dvh;overflow:auto;background:var(--header)}
+  .grant-group{border:0;border-top:1px solid var(--line);padding:8px 0 13px;margin:12px 0 0;min-width:0}
+  .grant-group legend{font-weight:700;padding-right:8px;color:var(--accent)}
+  .grant-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:5px}
+  .grant-options label,.condition-label{display:flex;align-items:center;gap:7px;font-size:.84rem;line-height:1.4;padding:4px 0}
+  .grant-options input,.condition-label input{accent-color:var(--accent)}
+  .grant-options small{color:var(--muted)}
+  .access-dialog .dialog-actions{position:sticky;bottom:-19px;padding:9px 0;background:var(--header)}
+  .physical-page{max-width:720px;margin:0 auto;padding:clamp(22px,5vw,58px) 20px}
+  body.physical-view{overflow:auto}
+  body.physical-view>.topbar,body.physical-view>.workspace{display:none}
+  .physical-page header{border-bottom:1px solid var(--line);padding-bottom:16px}
+  .physical-page h1{font-size:clamp(1.5rem,4vw,2rem)}
+  .physical-page p{color:var(--muted);line-height:1.6;font-size:.88rem}
+  .physical-selects{display:flex;gap:14px;flex-wrap:wrap;margin:20px 0 12px}
+  .physical-selects label{min-width:145px;flex:1}
+  .physical-device{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 0;border-bottom:1px solid var(--line)}
+  .physical-device h2{font-size:1.08rem}
+  .physical-device p{margin:4px 0 0}
+  .physical-device .button{min-width:82px;border:1px solid var(--line)}
+  .physical-device .button[aria-pressed=true]{background:var(--green-tint);color:#395738}
+  @media(max-width:1200px){.topbar{gap:10px;padding-inline:12px}.project.identity{padding-left:10px}.top-actions{gap:4px}.top-actions .button{padding-inline:8px}.save-status{display:none}}
+  @media(max-width:880px){.topbar{height:auto;min-height:60px;flex-wrap:wrap;padding-block:6px}.top-actions{flex-wrap:wrap}.identity .identity-label{display:none}}
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark" data-icon="brand"></span><span><strong>栖居</strong><small>HABITAT STUDIO</small></span></div>
-    <div class="project"><span data-icon="layout"></span><span>智能家居 Demo 261124</span></div>
+    <label class="project identity"><span class="identity-label">演示身份</span><select id="activeUser" aria-label="演示身份"><option value="father">父亲 · 管理员</option><option value="mother">母亲 · 管理员</option><option value="child">孩子 · 普通成员</option><option value="relative">亲友 · 普通成员</option></select></label>
     <div class="top-actions">
       <span class="save-status"><i></i><span id="saveStatus">本地自动保存</span></span>
-      <button class="button" id="importPlan"><span data-icon="upload"></span>导入</button>
-      <button class="button" id="exportPlan"><span data-icon="download"></span>导出</button>
-      <button class="button danger clear-button" id="clearPlan" disabled><span data-icon="trash"></span>清空房型</button>
-      <button class="button sample-button" id="sample"><span data-icon="spark"></span>载入示例房型</button>
+      <button class="button access-button" id="manageAccess" data-admin><span data-icon="people"></span>成员授权</button>
+      <a class="button" id="physicalLink" data-admin href="#physical" target="_blank" rel="noopener">现场开关模拟器 ↗</a>
+      <button class="button" id="importPlan" data-admin><span data-icon="upload"></span>导入</button>
+      <button class="button" id="exportPlan" data-admin><span data-icon="download"></span>导出</button>
+      <button class="button danger clear-button" id="clearPlan" data-admin disabled><span data-icon="trash"></span>清空房型</button>
+      <button class="button sample-button" id="sample" data-admin><span data-icon="spark"></span>载入示例房型</button>
     </div>
     <input id="planFile" type="file" accept=".json,application/json" hidden>
   </header>
   <main class="workspace">
     <aside class="left sidebar" aria-label="绘图工具和家具库">
+      <section id="memberDevices" class="member-devices" hidden><h2>我的设备</h2><p class="panel-subtitle">你可以浏览户型、使用客厅吸顶灯，以及家人为你开放的其他设备。</p><div id="memberDeviceList"></div></section>
       <section class="construction">
         <div class="section-heading"><span data-icon="tools"></span><h2>绘图工具</h2></div>
         <div class="tool-grid" id="tools" aria-label="画布工具"></div>
+        <div class="shape-tools" id="shapeTools" aria-label="房间形状">
+          <button class="button" draggable="true" data-shape="square" title="拖入画布，或点击后放置"><i class="shape-outline" aria-hidden="true"></i>正方形</button>
+          <button class="button" draggable="true" data-shape="rectangle" title="拖入画布，或点击后放置"><i class="shape-outline wide" aria-hidden="true"></i>长方形</button>
+        </div>
       </section>
       <section class="library">
         <div class="library-header">
@@ -241,8 +289,8 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
         <div class="canvas-label"><span data-icon="grid"></span>格点吸附 <strong>20 cm</strong></div>
         <div class="starter" id="starter">
           <div class="starter-icon"><span data-icon="floor"></span><i data-icon="plus"></i></div>
-          <h2>从一面墙开始</h2>
-          <p>沿格点绘制墙体，闭合后即可命名房间。<br>门窗可在墙体画好后添加。</p>
+          <h2>布置你的房间</h2>
+          <p>拖入正方形或长方形，拉动边框调整大小。<br>也可以沿格点逐段绘制墙体。</p>
           <button class="button primary" id="startDrawing"><span data-icon="wall"></span>绘制墙体</button>
         </div>
         <div class="canvas-hint" id="canvasHint" hidden></div>
@@ -259,7 +307,27 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
     </aside>
   </main>
   <dialog id="dialog" class="dialog"><form id="dialogForm" method="dialog"></form></dialog>
-<script id="embeddedDemoPlan" type="application/json">{"format":"habitat-floor-plan","version":1,"plan":{"walls":[{"id":"daafaf3c-70d8-4323-97fd-7705be8340cb","a":{"x":-25,"y":-5},"b":{"x":-25,"y":0}},{"id":"f30e73f1-595a-4fe5-9fbd-e1d79ae19df0","a":{"x":-25,"y":0},"b":{"x":-10,"y":0}},{"id":"434da86c-83d2-4b82-a08d-f5efc55818eb","a":{"x":-10,"y":0},"b":{"x":22,"y":0}},{"id":"174201ba-8aba-4853-9063-9a5558e24809","a":{"x":22,"y":0},"b":{"x":22,"y":-23}},{"id":"1037267e-8f38-422d-9975-e8820db03221","a":{"x":22,"y":-23},"b":{"x":-13,"y":-23}},{"id":"f25a40b8-0cb6-4c26-9737-b6c8c864b5ed","a":{"x":-13,"y":-23},"b":{"x":-13,"y":-5}},{"id":"23c0369b-9e9c-44ed-a086-3ef02703182b","a":{"x":-13,"y":-5},"b":{"x":-25,"y":-5}},{"id":"b5810b58-503f-4f81-b4a3-39f6726e1380","a":{"x":-25,"y":-5},"b":{"x":-25,"y":-18}},{"id":"8c558541-e0b1-4f71-bb7b-02a20d805ca1","a":{"x":-25,"y":-18},"b":{"x":-20,"y":-23}},{"id":"22073fc1-ed33-4ed1-b210-de7f1b2ce4bf","a":{"x":-20,"y":-23},"b":{"x":-13,"y":-23}},{"id":"633e6c62-fb0a-4d96-877d-55f9c185cbe1","a":{"x":-13,"y":0},"b":{"x":-13,"y":23}},{"id":"756cf5f9-bea5-4610-adb0-8c4892cc37ce","a":{"x":-13,"y":23},"b":{"x":10,"y":23}},{"id":"94e80012-23bb-4c07-a5c6-2987376c8e5e","a":{"x":10,"y":23},"b":{"x":10,"y":0}},{"id":"2340c037-7ea2-468a-8847-2d9951d79c97","a":{"x":-25,"y":0},"b":{"x":-25,"y":18}},{"id":"9a8e7add-5d71-4a0c-a3d7-a31e6bf11031","a":{"x":-25,"y":18},"b":{"x":-20,"y":23}},{"id":"c971e005-8d58-46f1-a229-a86816444403","a":{"x":-20,"y":23},"b":{"x":-13,"y":23}},{"id":"58d10f7e-ac3a-4490-8821-825997df2a1d","a":{"x":10,"y":23},"b":{"x":22,"y":23}},{"id":"2643db5d-fb54-4855-84fb-94faa403ff18","a":{"x":22,"y":23},"b":{"x":22,"y":0}}],"openings":[{"id":"b1e750c0-6516-4d2f-b29c-e622fefeced9","type":"door","wallId":"23c0369b-9e9c-44ed-a086-3ef02703182b","t":0.28132978338433173,"width":4.5,"side":1},{"id":"8f9e57ac-ac57-4e2e-a41f-ce3d16115fc1","type":"door","wallId":"f30e73f1-595a-4fe5-9fbd-e1d79ae19df0","t":0.5691025970345874,"width":4.5,"side":1},{"id":"5d8d9d61-1236-4a13-9133-db0f7e571fd2","type":"door","wallId":"434da86c-83d2-4b82-a08d-f5efc55818eb","t":0.08563716812531416,"width":4.5,"side":1},{"id":"1198be1e-ba1c-4899-8074-b5749a7a9d10","type":"door","wallId":"434da86c-83d2-4b82-a08d-f5efc55818eb","t":0.8070033161812172,"width":4.5,"side":1},{"id":"bf315dce-69d2-4e38-9f68-36e86c56c715","type":"door","wallId":"1037267e-8f38-422d-9975-e8820db03221","t":0.8333610282005123,"width":4.5,"side":-1}],"furniture":[{"id":"85d7dec5-95c7-4ad4-aeb3-2d46fed83a1d","type":"sofa","x":-10,"y":-11,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"95f732f9-052a-45bd-a570-1282cd87c3e0","type":"tv","x":4,"y":-11,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"6c75d9ca-8570-4995-aa40-9a1a84cbb66e","type":"fridge","x":20,"y":4,"angle":0,"state":{"temperature":4,"freezer":-18,"eco":false},"hostId":null},{"id":"9a0f9c23-66a5-4dcb-ad64-5128357b4a32","type":"desk","x":-7,"y":21,"angle":0,"state":{},"hostId":null},{"id":"012d8c56-3795-4997-8450-1d72495258d6","type":"chair","x":-7,"y":18,"angle":0,"state":{},"hostId":null},{"id":"d2a83faa-7a80-425d-ba64-83c20efe6c2b","type":"dining","x":16,"y":-11,"angle":0,"state":{},"hostId":null},{"id":"faea2af3-d2db-4694-afd2-68d8eea1e5cb","type":"chair","x":14,"y":-14,"angle":0,"state":{},"hostId":null},{"id":"cc1f51a1-4072-4b1c-8fc5-59106892a0c3","type":"chair","x":18,"y":-14,"angle":0,"state":{},"hostId":null},{"id":"4ba6863f-4bb3-4eaf-a813-922c22b80f31","type":"chair","x":14,"y":-8,"angle":3.141592653589793,"state":{},"hostId":null},{"id":"d0d16949-01bb-42f3-a2b1-79e489ce819d","type":"chair","x":18,"y":-8,"angle":3.141592653589793,"state":{},"hostId":null},{"id":"a9be4bd1-91e4-4bc5-94f3-55076df70710","type":"sideboard","x":-11,"y":-19,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"ab29ab49-4af7-4e43-a393-b8cd88248ea3","type":"plant","x":-15,"y":-21,"angle":0.7853981633974483,"state":{},"hostId":null},{"id":"765a62f7-4449-448e-ae0b-4ccbe7246113","type":"washer","x":-21,"y":-19,"angle":5.497787143782138,"state":{},"hostId":null},{"id":"f76357a4-4ef4-4bd0-b1e4-b0684949143b","type":"vanity","x":-23,"y":-10,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"be52121a-fe74-4ac3-ac92-246118c0b2ec","type":"feeder","x":4,"y":-2,"angle":3.141592653589793,"state":{"portion":25},"hostId":null},{"id":"fac4270d-e1a1-4b04-a070-3be682bfe854","type":"floorLamp","x":4,"y":-21,"angle":0,"state":{"power":true,"brightness":55,"kelvin":3000},"hostId":null},{"id":"56e41a46-ea3d-4989-967c-f512583ebff1","type":"lamp","x":-19,"y":-13,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"bbe0ebcc-1032-4efb-a00e-bc52f1204aef","type":"lamp","x":-4,"y":-12,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"f98bf64a-dfe1-4859-ac58-85721db42eac","type":"lamp","x":16,"y":-11,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"b2d9cd91-bee3-4414-a2e6-a26128ad92d6","type":"lamp","x":-3,"y":11,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"abcee7bc-2639-41e2-b844-5bfa68c57e89","type":"lamp","x":16,"y":12,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"66258d19-407b-4f03-8eb2-c0a2476dedbc","type":"doubleBed","x":4,"y":11,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"2e1fbd04-e312-4dde-bc96-62aab102a0ff","type":"tv","x":-11,"y":11,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"4ca918ad-4d34-4639-9dfe-98398623364d","type":"coffeeTable","x":-5,"y":-11,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"44b0d8a2-1403-4862-a063-a5b445e4bff4","type":"sideboard","x":15,"y":-21,"angle":0,"state":{},"hostId":null},{"id":"956ce3e3-a7df-443f-8950-0087375c8315","type":"plant","x":-19,"y":21,"angle":0,"state":{},"hostId":null},{"id":"2221c604-bbae-499f-9f5c-febcb062321c","type":"plant","x":-21,"y":19,"angle":2.356194490192345,"state":{},"hostId":null},{"id":"5716d906-e2d5-474c-b7fa-fa72b0de39ad","type":"cabinet","x":12,"y":18,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"6cb92c6c-06cb-4cc4-a8e8-ac4b4b8d0094","type":"cabinet","x":12,"y":10,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"0198bf41-3baa-4598-95d1-215f030944c1","type":"microwave","x":12,"y":8,"angle":4.71238898038469,"state":{},"hostId":"6cb92c6c-06cb-4cc4-a8e8-ac4b4b8d0094"},{"id":"63f34cff-f09e-4e1a-8088-bde4b84b258b","type":"cabinet","x":20,"y":10,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"50959bb3-b15d-406d-9fa0-1832d7b803ae","type":"cabinet","x":20,"y":18,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"f1b853e0-54f1-49c5-9298-4ec7ac8b7e3a","type":"sideboard","x":8,"y":4,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"d4151c6c-58f4-495f-968d-82bb136d23a9","type":"sideboard","x":8,"y":18,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"a219dd05-69d2-415b-ba03-0ba9c21da18a","type":"night","x":8,"y":3,"angle":0,"state":{"power":false,"brightness":21,"kelvin":2400},"hostId":"f1b853e0-54f1-49c5-9298-4ec7ac8b7e3a"}],"roomNames":{"-13,-23|-13,-5|-25,-5|-25,0|22,-23|22,0":"客厅","-13,-23|-13,-5|-20,-23|-25,-18|-25,-5":"卫生间","-13,0|-13,23|10,0|10,23":"卧室","-13,0|-13,23|-20,23|-25,0|-25,18":"阳台","10,0|10,23|22,0|22,23":"厨房"},"scenes":[{"id":"wake","name":"早晨起床","desc":"开灯、拉开窗帘","icon":"sun","fg":"#8b501f","bg":"#f7ead5","entries":null},{"id":"work","name":"出门上班","desc":"关闭照明、锁门","icon":"brief","fg":"#765b3d","bg":"#eee7da","entries":null},{"id":"away","name":"连续外出","desc":"节能、锁门，按量喂食","icon":"bag","fg":"#4d6949","bg":"#e7eddf","entries":null},{"id":"guest","name":"会客时光","desc":"开启客厅照明与音乐","icon":"people","fg":"#914c3c","bg":"#f6e8df","entries":null},{"id":"sleep","name":"夜晚助眠","desc":"调暖卧室灯、合上窗帘","icon":"moon","fg":"#725b51","bg":"#eee6df","entries":null}],"activeScene":null}}</script>
+  <dialog id="accessDialog" class="dialog access-dialog" aria-labelledby="accessTitle">
+    <form id="accessForm">
+      <h2 id="accessTitle">普通成员授权</h2>
+      <p>每位普通成员默认可以浏览户型、使用客厅吸顶灯。下方可追加房间、电器和场景。收回追加授权后仍保留基础权限。</p>
+      <label class="field-label">普通成员<select id="accessMember" class="field-input"><option value="child">孩子</option><option value="relative">亲友</option></select></label>
+      <fieldset class="grant-group"><legend>房间</legend><div id="grantRooms" class="grant-options"></div></fieldset>
+      <fieldset class="grant-group"><legend>单独授权的电器</legend><div id="grantDevices" class="grant-options"></div></fieldset>
+      <fieldset class="grant-group"><legend>可执行的场景</legend><div id="grantScenes" class="grant-options"></div></fieldset>
+      <div class="dialog-actions"><button class="button" type="button" id="cancelAccess">取消</button><button class="button primary" type="submit">保存授权</button></div>
+    </form>
+  </dialog>
+  <main id="physicalPanel" class="physical-page" hidden>
+    <header><h1>现场开关模拟器</h1><p>这里模拟人在房间里按墙壁开关、遥控器或机身按键。家居控制页可以关闭，重新打开后仍能看到设备的实际状态。</p></header>
+    <div class="physical-selects">
+      <label class="field-label">所在房间<select id="physicalRoom" class="field-input"></select></label>
+      <label class="field-label">模拟人体传感器<select id="physicalPresence" class="field-input"><option value="unknown">状态未知</option><option value="occupied">有人</option><option value="empty">无人</option></select></label>
+    </div>
+    <div id="physicalDevices"></div>
+    <p id="physicalStatus" role="status"></p>
+  </main>
+<script id="embeddedDemoPlan" type="application/json">{"format":"habitat-floor-plan","version":1,"plan":{"walls":[{"id":"daafaf3c-70d8-4323-97fd-7705be8340cb","a":{"x":-25,"y":-5},"b":{"x":-25,"y":0}},{"id":"f30e73f1-595a-4fe5-9fbd-e1d79ae19df0","a":{"x":-25,"y":0},"b":{"x":-10,"y":0}},{"id":"434da86c-83d2-4b82-a08d-f5efc55818eb","a":{"x":-10,"y":0},"b":{"x":22,"y":0}},{"id":"174201ba-8aba-4853-9063-9a5558e24809","a":{"x":22,"y":0},"b":{"x":22,"y":-23}},{"id":"1037267e-8f38-422d-9975-e8820db03221","a":{"x":22,"y":-23},"b":{"x":-13,"y":-23}},{"id":"f25a40b8-0cb6-4c26-9737-b6c8c864b5ed","a":{"x":-13,"y":-23},"b":{"x":-13,"y":-5}},{"id":"23c0369b-9e9c-44ed-a086-3ef02703182b","a":{"x":-13,"y":-5},"b":{"x":-25,"y":-5}},{"id":"b5810b58-503f-4f81-b4a3-39f6726e1380","a":{"x":-25,"y":-5},"b":{"x":-25,"y":-18}},{"id":"8c558541-e0b1-4f71-bb7b-02a20d805ca1","a":{"x":-25,"y":-18},"b":{"x":-20,"y":-23}},{"id":"22073fc1-ed33-4ed1-b210-de7f1b2ce4bf","a":{"x":-20,"y":-23},"b":{"x":-13,"y":-23}},{"id":"633e6c62-fb0a-4d96-877d-55f9c185cbe1","a":{"x":-13,"y":0},"b":{"x":-13,"y":23}},{"id":"756cf5f9-bea5-4610-adb0-8c4892cc37ce","a":{"x":-13,"y":23},"b":{"x":10,"y":23}},{"id":"94e80012-23bb-4c07-a5c6-2987376c8e5e","a":{"x":10,"y":23},"b":{"x":10,"y":0}},{"id":"2340c037-7ea2-468a-8847-2d9951d79c97","a":{"x":-25,"y":0},"b":{"x":-25,"y":18}},{"id":"9a8e7add-5d71-4a0c-a3d7-a31e6bf11031","a":{"x":-25,"y":18},"b":{"x":-20,"y":23}},{"id":"c971e005-8d58-46f1-a229-a86816444403","a":{"x":-20,"y":23},"b":{"x":-13,"y":23}},{"id":"58d10f7e-ac3a-4490-8821-825997df2a1d","a":{"x":10,"y":23},"b":{"x":22,"y":23}},{"id":"2643db5d-fb54-4855-84fb-94faa403ff18","a":{"x":22,"y":23},"b":{"x":22,"y":0}}],"openings":[{"id":"b1e750c0-6516-4d2f-b29c-e622fefeced9","type":"door","wallId":"23c0369b-9e9c-44ed-a086-3ef02703182b","t":0.28132978338433173,"width":4.5,"side":1},{"id":"8f9e57ac-ac57-4e2e-a41f-ce3d16115fc1","type":"door","wallId":"f30e73f1-595a-4fe5-9fbd-e1d79ae19df0","t":0.5691025970345874,"width":4.5,"side":1},{"id":"5d8d9d61-1236-4a13-9133-db0f7e571fd2","type":"door","wallId":"434da86c-83d2-4b82-a08d-f5efc55818eb","t":0.08563716812531416,"width":4.5,"side":1},{"id":"1198be1e-ba1c-4899-8074-b5749a7a9d10","type":"door","wallId":"434da86c-83d2-4b82-a08d-f5efc55818eb","t":0.8070033161812172,"width":4.5,"side":1},{"id":"bf315dce-69d2-4e38-9f68-36e86c56c715","type":"door","wallId":"1037267e-8f38-422d-9975-e8820db03221","t":0.8333610282005123,"width":4.5,"side":-1}],"furniture":[{"id":"85d7dec5-95c7-4ad4-aeb3-2d46fed83a1d","type":"sofa","x":-10,"y":-11,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"95f732f9-052a-45bd-a570-1282cd87c3e0","type":"tv","x":4,"y":-11,"angle":4.71238898038469,"state":{"power":false,"volume":25},"hostId":null},{"id":"6c75d9ca-8570-4995-aa40-9a1a84cbb66e","type":"fridge","x":20,"y":4,"angle":0,"state":{"temperature":4,"freezer":-18,"eco":false},"hostId":null},{"id":"9a0f9c23-66a5-4dcb-ad64-5128357b4a32","type":"desk","x":-7,"y":21,"angle":0,"state":{},"hostId":null},{"id":"012d8c56-3795-4997-8450-1d72495258d6","type":"chair","x":-7,"y":18,"angle":0,"state":{},"hostId":null},{"id":"d2a83faa-7a80-425d-ba64-83c20efe6c2b","type":"dining","x":16,"y":-11,"angle":0,"state":{},"hostId":null},{"id":"faea2af3-d2db-4694-afd2-68d8eea1e5cb","type":"chair","x":14,"y":-14,"angle":0,"state":{},"hostId":null},{"id":"cc1f51a1-4072-4b1c-8fc5-59106892a0c3","type":"chair","x":18,"y":-14,"angle":0,"state":{},"hostId":null},{"id":"4ba6863f-4bb3-4eaf-a813-922c22b80f31","type":"chair","x":14,"y":-8,"angle":3.141592653589793,"state":{},"hostId":null},{"id":"d0d16949-01bb-42f3-a2b1-79e489ce819d","type":"chair","x":18,"y":-8,"angle":3.141592653589793,"state":{},"hostId":null},{"id":"a9be4bd1-91e4-4bc5-94f3-55076df70710","type":"sideboard","x":-11,"y":-19,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"ab29ab49-4af7-4e43-a393-b8cd88248ea3","type":"plant","x":-15,"y":-21,"angle":0.7853981633974483,"state":{},"hostId":null},{"id":"765a62f7-4449-448e-ae0b-4ccbe7246113","type":"washer","x":-21,"y":-19,"angle":5.497787143782138,"state":{},"hostId":null},{"id":"f76357a4-4ef4-4bd0-b1e4-b0684949143b","type":"vanity","x":-23,"y":-10,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"be52121a-fe74-4ac3-ac92-246118c0b2ec","type":"feeder","x":4,"y":-2,"angle":3.141592653589793,"state":{"portion":25},"hostId":null},{"id":"fac4270d-e1a1-4b04-a070-3be682bfe854","type":"floorLamp","x":4,"y":-21,"angle":0,"state":{"power":true,"brightness":55,"kelvin":3000},"hostId":null},{"id":"56e41a46-ea3d-4989-967c-f512583ebff1","type":"lamp","x":-19,"y":-13,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"bbe0ebcc-1032-4efb-a00e-bc52f1204aef","type":"lamp","x":-4,"y":-12,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"f98bf64a-dfe1-4859-ac58-85721db42eac","type":"lamp","x":16,"y":-11,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"b2d9cd91-bee3-4414-a2e6-a26128ad92d6","type":"lamp","x":-3,"y":11,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"abcee7bc-2639-41e2-b844-5bfa68c57e89","type":"lamp","x":16,"y":12,"angle":0,"state":{"power":true,"brightness":75,"kelvin":4000},"hostId":null},{"id":"66258d19-407b-4f03-8eb2-c0a2476dedbc","type":"doubleBed","x":4,"y":11,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"2e1fbd04-e312-4dde-bc96-62aab102a0ff","type":"tv","x":-11,"y":11,"angle":1.5707963267948966,"state":{"power":false,"volume":25},"hostId":null},{"id":"4ca918ad-4d34-4639-9dfe-98398623364d","type":"coffeeTable","x":-5,"y":-11,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"44b0d8a2-1403-4862-a063-a5b445e4bff4","type":"sideboard","x":15,"y":-21,"angle":0,"state":{},"hostId":null},{"id":"956ce3e3-a7df-443f-8950-0087375c8315","type":"plant","x":-19,"y":21,"angle":0,"state":{},"hostId":null},{"id":"2221c604-bbae-499f-9f5c-febcb062321c","type":"plant","x":-21,"y":19,"angle":2.356194490192345,"state":{},"hostId":null},{"id":"5716d906-e2d5-474c-b7fa-fa72b0de39ad","type":"cabinet","x":12,"y":18,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"6cb92c6c-06cb-4cc4-a8e8-ac4b4b8d0094","type":"cabinet","x":12,"y":10,"angle":1.5707963267948966,"state":{},"hostId":null},{"id":"0198bf41-3baa-4598-95d1-215f030944c1","type":"microwave","x":12,"y":8,"angle":4.71238898038469,"state":{},"hostId":"6cb92c6c-06cb-4cc4-a8e8-ac4b4b8d0094"},{"id":"63f34cff-f09e-4e1a-8088-bde4b84b258b","type":"cabinet","x":20,"y":10,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"50959bb3-b15d-406d-9fa0-1832d7b803ae","type":"cabinet","x":20,"y":18,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"f1b853e0-54f1-49c5-9298-4ec7ac8b7e3a","type":"sideboard","x":8,"y":4,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"d4151c6c-58f4-495f-968d-82bb136d23a9","type":"sideboard","x":8,"y":18,"angle":4.71238898038469,"state":{},"hostId":null},{"id":"a219dd05-69d2-415b-ba03-0ba9c21da18a","type":"night","x":8,"y":3,"angle":0,"state":{"power":false,"brightness":21,"kelvin":2400},"hostId":"f1b853e0-54f1-49c5-9298-4ec7ac8b7e3a"},{"id":"sample-living-ac","type":"airConditioner","x":20,"y":-21,"angle":0,"state":{"power":false,"roomTemperature":24,"heating":false,"fanSpeed":1},"hostId":null},{"id":"sample-rice-cooker","type":"riceCooker","x":20,"y":18,"angle":0,"state":{"riceMode":"保温"},"hostId":"50959bb3-b15d-406d-9fa0-1832d7b803ae"},{"id":"sample-entry-lock","type":"smartLock","x":-7.167635987017931,"y":-23,"angle":6.283185307179586,"state":{"locked":true},"openingId":"bf315dce-69d2-4e38-9f68-36e86c56c715","hostId":null}],"roomNames":{"-13,-23|-13,-5|-25,-5|-25,0|22,-23|22,0":"客厅","-13,-23|-13,-5|-20,-23|-25,-18|-25,-5":"卫生间","-13,0|-13,23|10,0|10,23":"卧室","-13,0|-13,23|-20,23|-25,0|-25,18":"阳台","10,0|10,23|22,0|22,23":"厨房"},"scenes":[{"id":"wake","name":"早晨起床","desc":"开灯、拉开窗帘","icon":"sun","fg":"#8b501f","bg":"#f7ead5","entries":null},{"id":"work","name":"出门上班","desc":"关闭照明、锁门","icon":"brief","fg":"#765b3d","bg":"#eee7da","entries":null},{"id":"away","name":"连续外出","desc":"节能、锁门，按量喂食","icon":"bag","fg":"#4d6949","bg":"#e7eddf","entries":null},{"id":"guest","name":"会客时光","desc":"开启客厅照明与音乐","icon":"people","fg":"#914c3c","bg":"#f6e8df","entries":null},{"id":"sleep","name":"夜晚助眠","desc":"调暖卧室灯、合上窗帘","icon":"moon","fg":"#725b51","bg":"#eee6df","entries":null},{"id":"personal-away","name":"个人离家","onlyVacant":true,"entries":[{"id":"b2d9cd91-bee3-4414-a2e6-a26128ad92d6","values":{"power":false}},{"id":"fac4270d-e1a1-4b04-a070-3be682bfe854","values":{"power":false}}]},{"id":"after-school","name":"放学回家","onlyVacant":false,"entries":[{"id":"b2d9cd91-bee3-4414-a2e6-a26128ad92d6","values":{"power":true}},{"id":"fac4270d-e1a1-4b04-a070-3be682bfe854","values":{"power":true}}]}],"activeScene":null,"access":{"child":{"rooms":["-13,0|-13,23|10,0|10,23"],"devices":["fac4270d-e1a1-4b04-a070-3be682bfe854"],"scenes":["personal-away","after-school"]},"relative":{"rooms":[],"devices":[],"scenes":[]}},"occupancy":{"-13,0|-13,23|10,0|10,23":"empty","-13,-23|-13,-5|-25,-5|-25,0|22,-23|22,0":"occupied"}}}</script>
 <script>
 "use strict";
 (()=>{
@@ -307,6 +375,7 @@ function hydrate(root=document) { root.querySelectorAll('[data-icon]').forEach(e
 
 const controls = {
   power:{label:'电源',type:'check'},
+  riceMode:{label:'电饭煲状态',type:'choice',options:['待机','煮饭','保温']},
   brightness:{label:'亮度',type:'range',min:1,max:100,step:1,unit:'%'},
   kelvin:{label:'色温',type:'range',min:2200,max:6500,step:100,unit:' K'},
   temperature:{label:'冷藏温度',type:'range',min:1,max:8,step:1,unit:' °C'},
@@ -338,7 +407,8 @@ const catalog = {
   fridge:{name:'智能冰箱',group:'厨餐',size:[.72,.72,1.82],body:'#d1d8cd',defaults:{temperature:4,freezer:-18,eco:false}},
   curtain:{name:'电动窗帘窗纱',group:'客厅',size:[1.6,.22,2.4],body:'#d7b494',mount:'window',defaults:{curtain:100,sheer:100}},
   feeder:{name:'智能宠物喂食器',group:'宠物',size:[.34,.48,.32],body:'#dbc0a6',defaults:{portion:25}},
-  tv:{name:'电视',group:'客厅',size:[1.45,.27,.87],body:'#777970'},
+  tv:{name:'电视',group:'客厅',size:[1.45,.27,.87],body:'#777970',defaults:{power:false,volume:25}},
+  riceCooker:{name:'电饭煲',group:'厨餐',size:[.32,.38,.28],body:'#dfd5bf',stack:true,defaults:{riceMode:'待机'}},
   cabinet:{name:'厨房橱柜',group:'厨餐',size:[1.65,.62,.87],body:'#dfcbab',surface:true},
   sideboard:{name:'矮边柜',group:'客厅',size:[.85,.42,.72],body:'#d0aa83',surface:true},
   desk:{name:'书桌',group:'书房',size:[1.2,.62,.74],body:'#dbc1a1',surface:true},
@@ -370,6 +440,7 @@ const catalog = {
   liftDesk:{name:'电动升降桌',group:'书房',size:[1.35,.68,1.20],body:'#d9bc97',surface:true,defaults:{deskHeight:74}},
   recliner:{name:'电动躺椅',group:'客厅',size:[.84,1.40,1.02],body:'#c6af95',defaults:{recline:0,footrest:false}},
   smartDoor:{name:'智能电动门',group:'门窗',size:[.9,.13,2.1],body:'#d0ab8b',mount:'door',defaults:{open:false,locked:false}},
+  smartLock:{name:'智能门锁',group:'门窗',size:[.08,.05,.24],body:'#6f7269',mount:'door',defaults:{locked:false}},
 };
 const groups=['全部','客厅','卧室','厨餐','书房','照明','宠物','门窗','卫浴','装饰','玄关','清洁','环境'];
 const scenePresets=[
@@ -524,7 +595,10 @@ function furnitureArt(ctx,type,width,height,state=catalog[type].defaults||{}) {
       box(.08,.03,.84,.61,item.body,'#936e50',.25);box(.18,.12,.64,.35,'#ecd7c0','#af8a69',.3);
       circle(.5,.75,.31,'#fcf4e7','#936e50');circle(.5,.75,.20,state.total?'#bd8158':'#ecdfcd',null);break;
     case 'tv':
-      box(.19,.36,.62,.58,'#cbc8b9','#858578');box(.02,.08,.96,.4,'#71746a','#505348');line(.11,.19,.89,.19,'#a7aa9a');break;
+      box(.19,.36,.62,.58,'#cbc8b9','#858578');box(.02,.08,.96,.4,state.power?'#81a2a7':'#71746a','#505348');line(.11,.19,.89,.19,'#a7aa9a');break;
+    case 'riceCooker':
+      box(.09,.04,.82,.91,item.body,ink,.32);circle(.5,.4,.29,'#eee6d3');
+      box(.31,.7,.38,.13,state.riceMode==='煮饭'?'#b65d39':'#71836d',ink);break;
     case 'cabinet':
       box(.02,.04,.96,.92,item.body,'#917355');box(.08,.13,.84,.63,'#f6ead5','#a08b6e');
       line(.5,.14,.5,.95,'#a58e70');line(.13,.85,.38,.85,'#917355');line(.63,.85,.86,.85,'#917355');break;
@@ -575,6 +649,9 @@ function furnitureArt(ctx,type,width,height,state=catalog[type].defaults||{}) {
       circle(.5,.5,.09,state.power&&state.playing?'#6c9a61':'#747c66',null);break;
     case 'smartDoor':
       box(.02,.16,.96,.69,state.locked?'#bd8e6c':item.body,'#8b634a');circle(.88,.5,.18,'#fff',null);break;
+    case 'smartLock':
+      box(.07,.05,.55,.9,item.body,'#4b504a');circle(.35,.26,.10,state.locked?'#f4bd89':'#b4dab5');
+      box(.32,.47,.61,.15,'#d9cebb','#665f53');break;
   }
 }
 
@@ -684,7 +761,7 @@ function roomsFromWalls(walls) {
 
 const uid=()=>globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2)+Date.now();
 function blank() {
-  return {walls:[],openings:[],furniture:[],roomNames:{},scenes:scenePresets.map(x=>({...x,entries:null})),activeScene:null};
+  return {walls:[],openings:[],furniture:[],roomNames:{},scenes:scenePresets.map(x=>({...x,entries:null,onlyVacant:false})),activeScene:null,access:{},occupancy:{}};
 }
 function newFurniture(type,position,properties={}) {
   return {id:uid(),type,angle:0,...position,state:{...catalog[type].defaults},...properties};
@@ -775,7 +852,10 @@ function settings(value,item,partial=false) {
       continue;
     }
     const field=controls[key],setting=value[key];
-    requireValid(field.type==='check'?typeof setting==='boolean':numberIn(setting,field.min,field.max),'文件中的设备参数无效。');
+    let valid=numberIn(setting,field.min,field.max);
+    if(field.type==='check')valid=typeof setting==='boolean';
+    if(field.type==='choice')valid=field.options.includes(setting);
+    requireValid(valid,'文件中的设备参数无效。');
     result[key]=setting;
   }
   if(partial&&item===catalog.feeder&&Object.hasOwn(value,'feed')){
@@ -790,7 +870,7 @@ function settings(value,item,partial=false) {
       }
     }
   }
-  if(result.locked)result.open=false;
+  if(result.locked&&item===catalog.smartDoor)result.open=false;
   return result;
 }
 
@@ -824,7 +904,11 @@ function decodePlan(text) {
       mounts.add(openingId);
     }
     requireValid(hostId==null||validId(hostId));
-    return {id,type,...position(row),angle,state:settings(row.state,item),...(item.mount?{openingId}:{}),hostId:hostId??null};
+    const device={id,type,...position(row),angle,state:settings(row.state,item),...(item.mount?{openingId}:{}),hostId:hostId??null};
+    if(record(row.report)&&typeof row.report.source==='string'&&numberIn(row.report.at,1,8.64e15)){
+      device.report={source:row.report.source.slice(0,100),at:row.report.at};
+    }
+    return device;
   });
   for(const f of furniture.values()){
     if(f.hostId)requireValid(catalog[f.type].stack&&catalog[furniture.get(f.hostId)?.type]?.surface);
@@ -850,11 +934,26 @@ function decodePlan(text) {
         entries.push({id:device.id,values:settings(entry.values,catalog[device.type],true)});
       }
     }
-    return {id:row.id,name:row.name,desc:entries===null?preset.desc:'',...sceneAppearance(row.id),entries};
+    return {id:row.id,name:row.name,desc:entries===null?preset.desc:'',...sceneAppearance(row.id),entries,onlyVacant:row.onlyVacant===true};
   });
+  const roomIds=new Set(roomsFromWalls([...walls.values()]).map(room=>room.key));
+  const deviceIds=new Set([...furniture.values()].filter(f=>catalog[f.type].defaults).map(f=>f.id));
+  const access={};
+  for(const member of ['child','relative']){
+    const saved=plan.access?.[member];
+    access[member]={rooms:[],devices:[],scenes:[]};
+    for(const [group,available] of [['rooms',roomIds],['devices',deviceIds],['scenes',scenes]]){
+      if(Array.isArray(saved?.[group]))access[member][group]=[...new Set(saved[group].filter(id=>available.has(id)))];
+    }
+  }
+  const occupancy={};
+  for(const key of roomIds){
+    const value=plan.occupancy?.[key];
+    if(value==='occupied'||value==='empty')occupancy[key]=value;
+  }
   return {
     walls:[...walls.values()],openings:[...openings.values()],furniture:[...furniture.values()],
-    roomNames,scenes:[...scenes.values()],activeScene:scenes.has(plan.activeScene)?plan.activeScene:null,
+    roomNames,scenes:[...scenes.values()],activeScene:scenes.has(plan.activeScene)?plan.activeScene:null,access,occupancy,
   };
 }
 
@@ -862,10 +961,18 @@ const $=id=>document.getElementById(id);
 const canvas=$('plan'),stage=$('stage'),ctx=canvas.getContext('2d');
 const storageKey='habitat-demo-261124-v1';
 const modes={select:['选择','select'],wall:['墙体','wall'],door:['门','door'],window:['窗户','window']};
+const roomShapes={square:[20,20],rectangle:[30,20]};
 const doorWidth=4.5;
 const lightVisibilityKey='habitat-show-ceiling-lights';
 const roomPresets=['客厅','厨房','卧室','书房','阳台','卫生间','餐厅','玄关'];
 const baseGrid=15;
+const people={father:'父亲',mother:'母亲',child:'孩子',relative:'亲友'};
+const physicalView=location.hash==='#physical';
+let activeUser='father',lastPlanText=null,accessDraft=null;
+try{
+  const previous=sessionStorage.getItem('habitat-demo-user');
+  if(Object.hasOwn(people,previous))activeUser=previous;
+}catch{}
 let model=readModel(), rooms=roomsFromWalls(model.walls);
 let tool='select',filter='全部',tab='scenes',selection=null,placing=null,dragType=null,sceneDraft=null;
 let showCeilingLights=true,windowStart=null;
@@ -877,17 +984,187 @@ const safe=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt
 
 function readModel() {
   try {
-    const data=JSON.parse(localStorage.getItem(storageKey));
-    if(data&&Array.isArray(data.walls)&&Array.isArray(data.scenes)){
-      data.scenes=data.scenes.map(scene=>({...scene,...sceneAppearance(scene.id)}));
-      return data;
-    }
+    lastPlanText=localStorage.getItem(storageKey);
+    if(lastPlanText)return decodePlan(JSON.stringify({format,version,plan:JSON.parse(lastPlanText)}));
   } catch {}
-  return blank();
+  return decodePlan($('embeddedDemoPlan').textContent);
 }
 function save() {
-  try{localStorage.setItem(storageKey,JSON.stringify(model));$('saveStatus').textContent='本地自动保存';}
-  catch{$('saveStatus').textContent='当前浏览器无法保存';}
+  try{
+    const text=JSON.stringify(model);
+    localStorage.setItem(storageKey,text);lastPlanText=text;
+    $('saveStatus').textContent='本地自动保存';return true;
+  }catch{$('saveStatus').textContent='当前浏览器无法保存';return false;}
+}
+function isAdmin(){return activeUser==='father'||activeUser==='mother';}
+function deviceRoom(device){
+  if(device.type==='smartLock'){
+    // The lock lies on a wall. Use the room the door swings into, or the room on the other side.
+    for(const side of [1,-1]){
+      const point={x:device.x-side*Math.sin(device.angle)*.25,y:device.y+side*Math.cos(device.angle)*.25};
+      const room=rooms.find(r=>pointInside(point,r.polygon));
+      if(room)return room;
+    }
+  }
+  return rooms.find(room=>pointInside(device,room.polygon));
+}
+function grants(member){return model.access?.[member]||{rooms:[],devices:[],scenes:[]};}
+function basicDevice(device){
+  if(device.type!=='lamp')return false;
+  const room=deviceRoom(device);
+  return Boolean(room&&['客厅','起居室'].includes(model.roomNames[room.key]));
+}
+function deviceGranted(device,access){
+  return basicDevice(device)||access.devices.includes(device.id)||access.rooms.includes(deviceRoom(device)?.key);
+}
+function canControl(device){
+  if(!device||!catalog[device.type].defaults)return false;
+  if(isAdmin())return true;
+  return deviceGranted(device,grants(activeUser));
+}
+function syncStoredPlan(){
+  let text;
+  try{text=localStorage.getItem(storageKey);}catch{return;}
+  if(!text||text===lastPlanText)return;
+  model=readModel();refreshRooms();undo=[];redo=[];controlSession=null;
+  if(interaction?.mode==='move'||interaction?.mode==='resize'){interaction=null;moving=false;}
+  if(physicalView){renderPhysical();return;}
+  if(selection?.kind==='furniture'&&(!selectedFurniture()||(!isAdmin()&&!canControl(selectedFurniture()))))selection=null;
+  if(sceneDraft)sceneDraft.entries=sceneDraft.entries.filter(entry=>model.furniture.some(f=>f.id===entry.id));
+  renderChrome();renderRight();drawSoon();
+}
+function withCurrentPlan(change){
+  function apply(){syncStoredPlan();change();}
+  if(navigator.locks)return navigator.locks.request(storageKey,apply);
+  apply();
+}
+function stateLabel(f){
+  if(f.type==='riceCooker')return f.state.riceMode;
+  if(typeof f.state.power==='boolean')return f.state.power?'已开启':'已关闭';
+  if(f.type==='curtain')return '开启 '+f.state.curtain+'%';
+  if(f.type==='fridge')return f.state.temperature+' °C';
+  if(f.type==='feeder')return f.state.portion+' g / 次';
+  if(f.type==='smartDoor')return f.state.locked?'已上锁':f.state.open?'已打开':'已关门';
+  if(f.type==='smartLock')return f.state.locked?'已上锁':'已解锁';
+  return '可控制';
+}
+function reportLabel(f){
+  if(!f.report)return '';
+  return '最近操作来自'+f.report.source+' · '+new Date(f.report.at).toLocaleTimeString('zh-CN',{hour12:false});
+}
+function roomTitle(room){return model.roomNames[room.key]||'房间 '+(rooms.indexOf(room)+1);}
+function renderMemberDevices(){
+  $('memberDevices').hidden=isAdmin();
+  if(isAdmin())return;
+  const buttons=[];
+  for(const device of model.furniture){
+    if(!canControl(device))continue;
+    buttons.push('<button class="member-device" data-pick="'+device.id+'" aria-current="'+(selection?.id===device.id)+'"><span>'+safe(displayName(device))+'</span><small>'+safe(stateLabel(device))+'</small></button>');
+  }
+  $('memberDeviceList').innerHTML=buttons.join('')||'<p class="panel-subtitle">当前户型还没有可用的设备。</p>';
+}
+function grantOption(group,id,label,selected,note=''){
+  return '<label><input type="checkbox" data-grant="'+group+'" value="'+safe(id)+'"'+(selected?' checked':'')+'><span>'+safe(label)+(note?' <small>'+safe(note)+'</small>':'')+'</span></label>';
+}
+function showGrantOptions(){
+  const access=accessDraft[$('accessMember').value];
+  $('grantRooms').innerHTML=rooms.map(room=>grantOption('rooms',room.key,roomTitle(room),access.rooms.includes(room.key))).join('')||'画出封闭房间后可整间授权。';
+  const devices=model.furniture.filter(device=>catalog[device.type].defaults);
+  $('grantDevices').innerHTML=devices.map(device=>{
+    const inherited=access.rooms.includes(deviceRoom(device)?.key);
+    const note=basicDevice(device)?'基础权限已包含，无需勾选':inherited?'房间已覆盖':'';
+    return grantOption('devices',device.id,displayName(device),access.devices.includes(device.id),note);
+  }).join('')||'户型中还没有智能设备。';
+  $('grantScenes').innerHTML=model.scenes.map(scene=>{
+    const missing=resolvedEntries(scene,model,rooms).filter(entry=>!deviceGranted(devices.find(d=>d.id===entry.id),access)).length;
+    return grantOption('scenes',scene.id,scene.name,access.scenes.includes(scene.id),missing?'还需 '+missing+' 台设备权限':'');
+  }).join('')||'新建场景后可分配给成员。';
+}
+const grantEdits=[];
+function openAccess(){
+  if(!isAdmin())return;
+  syncStoredPlan();
+  accessDraft={child:structuredClone(grants('child')),relative:structuredClone(grants('relative'))};
+  grantEdits.length=0;showGrantOptions();$('accessDialog').showModal();$('accessDialog').scrollTop=0;
+}
+function changeAccess(event){
+  const input=event.target,group=input.dataset.grant;
+  if(!group){if(input.id==='accessMember')showGrantOptions();return;}
+  const member=$('accessMember').value,access=accessDraft[member];
+  if(input.checked)access[group].push(input.value);
+  else access[group]=access[group].filter(id=>id!==input.value);
+  grantEdits.push({member,group,id:input.value,allowed:input.checked});
+  const value=input.value;
+  showGrantOptions();
+  for(const checkbox of $('accessForm').querySelectorAll('input[data-grant]')){
+    if(checkbox.dataset.grant===group&&checkbox.value===value){checkbox.focus({preventScroll:true});break;}
+  }
+}
+function saveAccess(event){
+  event.preventDefault();
+  withCurrentPlan(function(){
+    if(!isAdmin()||!accessDraft)return;
+    model.access??={};
+    for(const edit of grantEdits){
+      if(!model.access[edit.member])model.access[edit.member]={rooms:[],devices:[],scenes:[]};
+      const data=model.access[edit.member];
+      const list=new Set(data[edit.group]);
+      if(edit.allowed)list.add(edit.id);
+      else list.delete(edit.id);
+      data[edit.group]=Array.from(list);
+    }
+    if(!save()){toast('保存失败，请检查浏览器存储');return;}
+    undo=[];redo=[];accessDraft=null;$('accessDialog').close();
+    renderChrome();renderRight();toast('成员授权已保存');
+  });
+}
+const physicalSources={lamp:'墙壁开关',floorLamp:'灯体开关',night:'灯体开关',airConditioner:'空调遥控器',curtain:'窗帘墙键',purifier:'机身电源键',tv:'电视遥控器',fridge:'冰箱面板',riceCooker:'电饭煲按键',smartLock:'门锁旋钮',smartDoor:'门锁旋钮'};
+function physicalAction(device){
+  const state=device.state;
+  if(catalog[device.type].mount==='door')return {label:state.locked?'解锁':'上锁',values:{locked:!state.locked}};
+  if(device.type==='riceCooker'){
+    if(state.riceMode==='待机')return {label:'开始煮饭',values:{riceMode:'煮饭'}};
+    if(state.riceMode==='煮饭')return {label:'切换保温',values:{riceMode:'保温'}};
+    return {label:'取消保温',values:{riceMode:'待机'}};
+  }
+  if(device.type==='fridge')return {label:state.eco?'关闭节能':'开启节能',values:{eco:!state.eco}};
+  if(device.type==='curtain')return {label:state.curtain>0?'合上窗帘':'打开窗帘',values:{curtain:state.curtain>0?0:100}};
+  return {label:state.power?'关闭':'开启',values:{power:!state.power}};
+}
+function renderPhysical(){
+  const select=$('physicalRoom'),previous=select.value;
+  const devices=model.furniture.filter(f=>Object.hasOwn(physicalSources,f.type));
+  select.replaceChildren();
+  for(const room of rooms)select.add(new Option(roomTitle(room),room.key));
+  if(devices.some(f=>!deviceRoom(f)))select.add(new Option('未分房间','outside'));
+  const options=Array.from(select.options);
+  const preferred=options.find(option=>option.value===previous)||options.find(option=>option.text==='客厅')||options[0];
+  if(preferred)select.value=preferred.value;
+  const roomId=select.value,sensor=$('physicalPresence');
+  sensor.disabled=!rooms.some(room=>room.key===roomId);
+  sensor.value=model.occupancy?.[roomId]||'unknown';
+  const cards=[];
+  for(const device of devices){
+    if((deviceRoom(device)?.key||'outside')!==roomId)continue;
+    const action=physicalAction(device).label;
+    const name=displayName(device),source=physicalSources[device.type];
+    const state=device.type==='fridge'?stateLabel(device)+(device.state.eco?' · 节能已开启':' · 节能已关闭'):stateLabel(device);
+    cards.push('<section class="physical-device"><div><h2>'+safe(name)+'</h2><p>'+source+' · '+safe(state)+'</p></div><button class="button" type="button" data-switch="'+device.id+'" aria-label="'+safe(name+'，'+action)+'">'+action+'</button></section>');
+  }
+  $('physicalDevices').innerHTML=cards.join('')||'<p>这个房间还没有带模拟开关的设备。</p>';
+}
+function pressPhysical(event){
+  const button=event.target.closest('[data-switch]');if(!button)return;
+  const id=button.dataset.switch;
+  withCurrentPlan(function(){
+    const device=model.furniture.find(f=>f.id===id);
+    if(!device||!Object.hasOwn(physicalSources,device.type))return;
+    const values=physicalAction(device).values;
+    applyValues(device,values,physicalSources[device.type]);model.activeScene=null;
+    const stored=save();renderPhysical();
+    $('physicalStatus').textContent=displayName(device)+'已通过'+physicalSources[device.type]+'操作。'+(stored?'状态已记录。':'当前浏览器无法同步状态。');
+    $('physicalDevices').querySelector('[data-switch="'+id+'"]')?.focus({preventScroll:true});
+  });
 }
 function currentView() {return {zoom,center:fromScreen({x:width/2,y:height/2})};}
 function remember(before=structuredClone(model),view=null) {
@@ -900,7 +1177,7 @@ function commit(before,geometry=false,view=null) {
   save();renderChrome();renderRight();drawSoon();
 }
 function restore(from,to) {
-  if(!from.length)return;
+  if(!isAdmin()||!from.length)return;
   const entry=from.pop();
   to.push({model:structuredClone(model),view:entry.view?currentView():null});
   model=entry.model;
@@ -916,13 +1193,21 @@ function toast(message) {
   toastTimer=setTimeout(()=>$('toast').hidden=true,2700);
 }
 function toolTo(value) {
+  if(!isAdmin()&&value!=='select')return;
   tool=value;placing=null;start=null;windowStart=null;hover=null;selection=null;focusedRoom=null;
   renderChrome();renderRight();drawSoon();
 }
 function renderChrome() {
+  document.body.classList.toggle('member-view',!isAdmin());
+  $('activeUser').value=activeUser;
+  document.querySelector('.left.sidebar').setAttribute('aria-label',isAdmin()?'绘图工具和家具库':'我的设备');
+  renderMemberDevices();
   $('tools').querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.tool===tool)));
-  $('starter').hidden=Boolean(tool!=='select'||placing||model.walls.length||model.furniture.length);
+  $('shapeTools').querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.shape===tool)));
+  $('starter').hidden=Boolean(!isAdmin()||tool!=='select'||placing||model.walls.length||model.furniture.length);
   const hints={
+    square:'在空白处放置正方形，拖动边框可改长宽',
+    rectangle:'在空白处放置长方形，拖动边框可改长宽',
     wall:start?'点击终点落墙，继续点击可连画 · Esc 结束':'点击格点起笔 · 支持横向、纵向和 45° · 门窗稍后添加',
     door:'在墙体上点击，嵌入一扇门',
     window:windowStart?'在同一段墙上点击窗户终点 · Esc 取消':'在墙体上点击窗户起点',
@@ -930,7 +1215,7 @@ function renderChrome() {
   if(!selectedFurniture()||tool!=='select'||placing||dragType)moving=false;
   const hint=moving?'点击新位置放置家具 · Esc 取消':placing?'点击画布放置'+catalog[placing].name+' · Esc 取消':hints[tool];
   $('canvasHint').hidden=!hint;$('canvasHint').textContent=hint||'';
-  $('toolStatus').textContent=moving?'移动家具':placing?'放置'+catalog[placing].name:modes[tool][0]+'工具';
+  $('toolStatus').textContent=moving?'移动家具':placing?'放置'+catalog[placing].name:roomShapes[tool]?'放置房间':modes[tool][0]+'工具';
   $('planSummary').textContent=model.walls.length||model.furniture.length
     ? rooms.length+' 个空间 · '+model.furniture.length+' 件家具 · '+model.furniture.filter(f=>catalog[f.type].defaults).length+' 台智能设备'
     :'在网格上搭建你的智能居所';
@@ -956,8 +1241,9 @@ function switchTab(value) {
   tab=value;renderRight();
 }
 function selectItem(kind,id) {
+  if(!isAdmin()&&(kind!=='furniture'||!canControl(model.furniture.find(f=>f.id===id))))return;
   moving=false;selection={kind,id};focusedRoom=kind==='room'?id:null;tab='detail';
-  renderRight();drawSoon();
+  renderMemberDevices();renderRight();drawSoon();
 }
 function selectedFurniture() {return selection?.kind==='furniture'?model.furniture.find(f=>f.id===selection.id):null;}
 function resize() {
@@ -1019,7 +1305,7 @@ function openingPose(o) {
 function drawOpening(o,preview=false) {
   const p=openingPose(o);if(!p)return;
   const at=screen(p),length=o.width*unit(),half=length/2;
-  const attached=model.furniture.find(f=>f.openingId===o.id);
+  const attached=model.furniture.find(f=>f.openingId===o.id&&canControl(f));
   const selected=selection?.kind==='opening'&&selection.id===o.id;
   ctx.save();ctx.translate(at.x,at.y);ctx.rotate(p.angle);ctx.globalAlpha=preview?.7:1;
   const lineAt=(x,y,x2,y2,c,w,dash)=>line({x,y},{x:x2,y:y2},c,w,dash);
@@ -1033,11 +1319,15 @@ function drawOpening(o,preview=false) {
     lineAt(-half,0,-half+ (opened?0:length),opened?length:0,shade,2);
     if(opened){ctx.beginPath();ctx.arc(-half,0,length,0,Math.PI/2);ctx.lineWidth=1;ctx.strokeStyle=shade;ctx.setLineDash([3,3]);ctx.stroke();ctx.setLineDash([]);}
     if(attached?.state.locked)lineAt(half-3,-3,half-3,3,'#874126',2.5);
+    if(attached?.type==='smartLock'){
+      ctx.fillStyle=attached.state.locked?'#8c452d':'#4d7051';
+      ctx.fillRect(half-8,-3,6,6);
+    }
   }
   ctx.restore();
 }
 function lightGlow(f) {
-  if(!f.state.power||!['lamp','night','floorLamp'].includes(f.type))return;
+  if(!f.state.power||!['lamp','night','floorLamp'].includes(f.type)||!canControl(f))return;
   const p=screen(f),radius=unit()*(f.type==='night'?2.4+f.state.brightness*.028:4.4+f.state.brightness*.073);
   const rgb=lampColor(f.state.kelvin),opacity=.2+f.state.brightness*.006;
   const gradient=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,radius);
@@ -1049,11 +1339,11 @@ function lightGlow(f) {
 function dimensions(f) {
   const item=catalog[f.type];
   const o=model.openings.find(o=>o.id===f.openingId);
-  return [o?o.width:item.size[0]/.2,item.size[1]/.2];
+  return [o&&f.type!=='smartLock'?o.width:item.size[0]/.2,item.size[1]/.2];
 }
 function drawFurniture(f,ghost=false) {
   if(!ghost&&!furnitureVisible(f))return;
-  if(f.type==='smartDoor'&&f.openingId&&!ghost)return;
+  if(catalog[f.type].mount==='door'&&f.openingId&&!ghost)return;
   const p=screen(f),[w,h]=dimensions(f).map(d=>d*unit()),selected=selection?.kind==='furniture'&&selection.id===f.id;
   const compact=w<17||h<17, artW=compact&&['night','speaker'].includes(f.type)?Math.max(12,w):w,artH=compact&&['night','speaker'].includes(f.type)?Math.max(12,h):h;
   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(f.angle);ctx.globalAlpha=ghost?.62:1;
@@ -1066,7 +1356,10 @@ function drawFurniture(f,ghost=false) {
   if(!ghost&&f.type==='fridge'&&unit()>=10)pill(f.state.temperature+'°'+(f.state.eco?' · 节能':''),p.x,p.y+Math.max(8,h*.47),{size:Math.min(10,unit()*.72),background:'#edf2e6'});
   if(!ghost&&f.type==='feeder'&&Date.now()<flashUntil&&f.state.lastAt&&flashUntil-f.state.lastAt<2700)pill('+'+f.state.lastFeed+' g',p.x,p.y-h/2-9,{size:11,background:'#f8e8d9'});
 }
-function furnitureVisible(f) {return showCeilingLights||f.type!=='lamp';}
+function furnitureVisible(f) {
+  if(!isAdmin()&&catalog[f.type].defaults&&!canControl(f))return false;
+  return showCeilingLights||f.type!=='lamp';
+}
 function orderedFurniture() {
   return [
     ...model.furniture.filter(f=>catalog[f.type].floorLayer),
@@ -1095,7 +1388,7 @@ function drawRoomLabel(room) {
 }
 function positionFurnitureMenu() {
   const menu=$('furnitureMenu'),f=selectedFurniture();
-  if(!f||tool!=='select'||placing||dragType||interaction?.mode==='move'){
+  if(!isAdmin()||!f||tool!=='select'||placing||dragType||interaction?.mode==='move'){
     menu.hidden=true;return;
   }
   const {x,y}=screen(f),[w,h]=dimensions(f);
@@ -1130,7 +1423,7 @@ function draw() {
   for(const r of rooms)drawRoomLabel(r);
   if(selection?.kind==='furniture'){
     const f=selectedFurniture();
-    if(f?.type==='smartDoor'){const p=screen(f);pill(f.state.locked?'已上锁':f.state.open?'已开门':'已关门',p.x,p.y+20);}
+    if(f&&catalog[f.type].mount==='door'){const p=screen(f);pill(stateLabel(f),p.x,p.y+20);}
   }
   if(hover&&tool==='wall'){
     const p=screen(start?snappedLine(start,hover):roundPoint(hover));
@@ -1145,13 +1438,20 @@ function draw() {
     if(o)drawOpening(o,true);
   }
   if(tool==='window')drawWindowPreview();
-  if(hover&&(placing||dragType)){
+  if(hover&&roomShapes[tool]){
+    drawRoomOutline(shapeAt(tool,hover));
+  }else if(hover&&(placing||dragType)){
     const type=placing||dragType,position=placement(type,hover);
     if(position)drawFurniture({type,angle:0,...position,state:catalog[type].defaults||{}},true);
   }
   if(hover&&moving){
     const f=selectedFurniture(),position=f&&placement(f.type,hover,f.id);
     if(position)drawFurniture({...f,...position},true);
+  }
+  if(interaction?.mode==='resize')drawRoomOutline(interaction.preview);
+  else if(tool==='select'&&selection?.kind==='room'){
+    const bounds=rectangleOf(rooms.find(room=>room.key===selection.id));
+    if(bounds)drawRoomOutline(bounds);
   }
   positionFurnitureMenu();
   $('scaleLine').style.width=Math.round(unit()*5)+'px';$('zoomReset').textContent=Math.round(zoom*100)+'%';
@@ -1256,6 +1556,7 @@ function placement(type,p,ownId) {
   return {...snapped,hostId:null};
 }
 function place(type,p) {
+  if(!isAdmin())return;
   const position=placement(type,p);
   if(!position){toast(catalog[type].mount==='door'?'请靠近一扇未安装设备的门':'请靠近一扇未安装窗帘的窗户');return;}
   const before=structuredClone(model),f=newFurniture(type,position);
@@ -1263,6 +1564,169 @@ function place(type,p) {
   selection={kind:'furniture',id:f.id};focusedRoom=null;tab='detail';
   commit(before);
   toast(position.hostId?'已放置在'+catalog[model.furniture.find(f=>f.id===position.hostId).type].name+'上':'已放置'+catalog[type].name);
+}
+function shapeAt(shape,point){
+  const [width,height]=roomShapes[shape],center=roundPoint(point);
+  return {left:center.x-width/2,right:center.x+width/2,top:center.y-height/2,bottom:center.y+height/2};
+}
+function corners(b){
+  return [{x:b.left,y:b.top},{x:b.right,y:b.top},{x:b.right,y:b.bottom},{x:b.left,y:b.bottom}];
+}
+function rectangleOf(room){
+  if(!room)return null;
+  const xs=room.polygon.map(p=>p.x),ys=room.polygon.map(p=>p.y);
+  const b={left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
+  const area=(b.right-b.left)*(b.bottom-b.top)*.04;
+  return Math.abs(room.area-area)<.00001?b:null;
+}
+function roomSize(b){return ((b.right-b.left)*.2).toFixed(1)+' × '+((b.bottom-b.top)*.2).toFixed(1)+' m';}
+function drawRoomOutline(b){
+  const pts=corners(b);
+  for(let i=0;i<4;i++){
+    const a=screen(pts[i]),z=screen(pts[(i+1)%4]);
+    line(a,z,'#a75636',2,[5,3]);
+    const mid=lerp(a,z,.5);
+    ctx.fillStyle='#fff9ee';ctx.fillRect(mid.x-4,mid.y-4,8,8);
+    ctx.strokeStyle='#934429';ctx.lineWidth=1.5;ctx.strokeRect(mid.x-4,mid.y-4,8,8);
+  }
+  const at=screen({x:(b.left+b.right)/2,y:b.top});
+  pill(roomSize(b),at.x,at.y-15);
+}
+function placeRoom(shape,p){
+  if(!isAdmin())return;
+  const b=shapeAt(shape,p),points=corners(b),walls=model.walls.slice();
+  const exactKey=roomKey(points);
+  for(let i=0;i<4;i++){
+    const a=points[i],z=points[(i+1)%4];
+    const stops=new Map([[pointKey(a),a],[pointKey(z),z]]);
+    const existing=model.walls.filter(w=>cross(subtract(w.a,a),subtract(z,a))===0&&cross(subtract(w.b,a),subtract(z,a))===0);
+    for(const w of existing){
+      for(const p of [w.a,w.b]){
+        if(dist(project(p,a,z).p,p)<1e-7)stops.set(pointKey(p),p);
+      }
+    }
+    const parts=[...stops.values()].sort((first,second)=>dist(a,first)-dist(a,second));
+    for(let j=1;j<parts.length;j++){
+      const from=parts[j-1],to=parts[j],mid=lerp(from,to,.5);
+      if(!existing.some(w=>dist(project(mid,w.a,w.b).p,mid)<1e-7))walls.push({id:uid(),a:{...from},b:{...to}});
+    }
+  }
+  const next=roomsFromWalls(walls),keys=new Set(next.map(room=>room.key));
+  const nested=rooms.some(room=>pointInside(p,room.polygon)||pointInside(room.center,points));
+  if(nested||next.length!==rooms.length+1||!keys.has(exactKey)||rooms.some(room=>!keys.has(room.key))){
+    toast('请在现有房间旁的空白处放置，边墙可以相接');return;
+  }
+  const before=structuredClone(model);
+  model.walls=walls;tool='select';hover=null;focusedRoom=exactKey;selection={kind:'room',id:exactKey};tab='detail';
+  commit(before,true);toast('已放置房间，拖动四条边可调整长宽');
+}
+function resizeHandle(p){
+  if(!isAdmin()||tool!=='select'||placing||moving||selection?.kind!=='room')return null;
+  const b=rectangleOf(rooms.find(room=>room.key===selection.id));
+  if(!b)return null;
+  const tolerance=8/unit();
+  for(const edge of ['left','right','top','bottom']){
+    const vertical=edge==='left'||edge==='right';
+    const coordinate=vertical?p.x:p.y,along=vertical?p.y:p.x;
+    if(Math.abs(coordinate-b[edge])>tolerance)continue;
+    if(along<(vertical?b.top:b.left)-tolerance||along>(vertical?b.bottom:b.right)+tolerance)continue;
+    return {edge,b,axis:vertical?'x':'y'};
+  }
+  return null;
+}
+function previewResize(tx,p){
+  const b={...tx.b};
+  const value=b[tx.edge]+Math.round(p[tx.axis]-tx.p[tx.axis]);
+  if(tx.edge==='left')b.left=Math.min(b.right-2,value);
+  if(tx.edge==='right')b.right=Math.max(b.left+2,value);
+  if(tx.edge==='top')b.top=Math.min(b.bottom-2,value);
+  if(tx.edge==='bottom')b.bottom=Math.max(b.top+2,value);
+  return b;
+}
+function finishRoomResize(tx){
+  const delta=tx.preview[tx.edge]-tx.b[tx.edge];
+  if(!delta)return;
+  const vertical=tx.axis==='x';
+  function shift(point){
+    const along=vertical?point.y:point.x;
+    if(point[tx.axis]!==tx.b[tx.edge]||along<(vertical?tx.b.top:tx.b.left)||along>(vertical?tx.b.bottom:tx.b.right))return point;
+    return {...point,[tx.axis]:point[tx.axis]+delta};
+  }
+  const joints=new Map();
+  const walls=model.walls.map(w=>{
+    const a=shift(w.a),b=shift(w.b);
+    // An adjoining room can keep its own outer wall when this room gets longer.
+    if(w.a[tx.axis]===w.b[tx.axis]&&((a===w.a)!==(b===w.b))){
+      const point=a!==w.a?w.a:w.b;
+      joints.set(pointKey(point),point);
+      return w;
+    }
+    return {...w,a,b};
+  });
+  // A neighboring wall may meet the middle of a shared wall instead of its endpoint.
+  const alongAxis=vertical?'y':'x',edge=tx.b[tx.edge];
+  const sideMin=vertical?tx.b.top:tx.b.left,sideMax=vertical?tx.b.bottom:tx.b.right;
+  const anchors=walls.flatMap(w=>[w.a,w.b]);
+  for(let i=0;i<walls.length;i++){
+    const old=model.walls[i],w=walls[i],along=old.a[alongAxis];
+    if(along!==old.b[alongAxis]||along<sideMin||along>sideMax)continue;
+    const low=old.a[tx.axis]<old.b[tx.axis]?'a':'b',high=low==='a'?'b':'a';
+    if(edge<old[low][tx.axis]||edge>old[high][tx.axis]||w[low][tx.axis]>=w[high][tx.axis])continue;
+    let min=Math.min(w[low][tx.axis],edge+delta),max=Math.max(w[high][tx.axis],edge+delta);
+    for(const p of anchors){
+      if(p[alongAxis]!==along||p[tx.axis]<old[low][tx.axis]||p[tx.axis]>old[high][tx.axis])continue;
+      min=Math.min(min,p[tx.axis]);max=Math.max(max,p[tx.axis]);
+    }
+    w[low]={...w[low],[tx.axis]:min};w[high]={...w[high],[tx.axis]:max};
+  }
+  for(let i=0;i<walls.length;i++){
+    const w=walls[i],old=model.walls[i],dx=w.b.x-w.a.x,dy=w.b.y-w.a.y;
+    if(Math.sign(dx)!==Math.sign(old.b.x-old.a.x)||Math.sign(dy)!==Math.sign(old.b.y-old.a.y)||(dx&&dy&&Math.abs(dx)!==Math.abs(dy))){
+      toast('这次调整会折断或翻转相连的墙，请缩短拖动距离');return;
+    }
+  }
+  for(const point of joints.values()){
+    const moved=shift(point);
+    const connected=walls.some(w=>dist(point,project(point,w.a,w.b).p)<1e-7&&dist(moved,project(moved,w.a,w.b).p)<1e-7);
+    if(!connected)walls.push({id:uid(),a:point,b:moved});
+  }
+  const next=roomsFromWalls(walls),keys=new Set(next.map(r=>r.key)),renamed=new Map();
+  for(const room of rooms){
+    const key=keys.has(room.key)?room.key:roomKey(room.polygon.map(shift));
+    renamed.set(room.key,key);
+  }
+  const selectedKey=renamed.get(selection.id),outline=corners(tx.preview);
+  const selectedCenter=lerp(outline[0],outline[2],.5);
+  const overlaps=next.some(room=>room.key!==selectedKey&&(pointInside(room.center,outline)||pointInside(selectedCenter,room.polygon)));
+  if(selectedKey!==roomKey(outline)||overlaps||next.length!==rooms.length||new Set(renamed.values()).size!==rooms.length||[...renamed.values()].some(key=>!keys.has(key))){
+    toast('这次调整会穿过另一间房，请缩短拖动距离');return;
+  }
+  for(const w of walls){
+    const openings=model.openings.filter(o=>o.wallId===w.id).sort((a,b)=>a.t-b.t);
+    if(!openings.length)continue;
+    const old=model.walls.find(item=>item.id===w.id);
+    const length=dist(w.a,w.b);
+    if(length>=dist(old.a,old.b))continue;
+    let end=0;
+    for(const o of openings){
+      const center=o.t*length;
+      if(center-o.width/2<end-1e-7||center+o.width/2>length+1e-7){toast('墙上有门窗，请为门窗留出足够宽度');return;}
+      end=center+o.width/2;
+    }
+  }
+  const before=structuredClone(model);
+  model.walls=walls;
+  function rekey(entries){
+    return Object.fromEntries(Object.entries(entries).map(([key,value])=>[renamed.get(key)||key,value]));
+  }
+  model.roomNames=rekey(model.roomNames);model.occupancy=rekey(model.occupancy||{});
+  for(const access of Object.values(model.access||{}))access.rooms=access.rooms.map(key=>renamed.get(key)||key);
+  for(const f of model.furniture){
+    if(!f.openingId)continue;
+    const pose=openingPose(model.openings.find(o=>o.id===f.openingId)),offset=f.type==='curtain'?1:0;
+    f.x=pose.x-Math.sin(pose.angle)*offset;f.y=pose.y+Math.cos(pose.angle)*offset;f.angle=pose.angle;
+  }
+  focusedRoom=renamed.get(selection.id);selection={kind:'room',id:focusedRoom};commit(before,true);
 }
 function addWall(p) {
   if(!start){start=roundPoint(p);renderChrome();drawSoon();return;}
@@ -1276,7 +1740,7 @@ function addWall(p) {
   if(created){start=null;windowStart=null;tool='select';selectItem('room',created.key);renderChrome();askRoomName(created,true);}
 }
 function removeSelected() {
-  if(!selection||selection.kind==='room')return;
+  if(!isAdmin()||!selection||selection.kind==='room')return;
   const {kind,id}=selection,before=structuredClone(model);
   if(kind==='wall'){
     const removed=new Set(model.openings.filter(o=>o.wallId===id).map(o=>o.id));
@@ -1293,7 +1757,7 @@ function removeSelected() {
   selection=null;focusedRoom=null;commit(before,kind==='wall');toast('已删除，可撤销');
 }
 function rotateSelected(direction=1) {
-  const f=selectedFurniture();if(!f||f.openingId)return;
+  const f=selectedFurniture();if(!isAdmin()||!f||f.openingId)return;
   moving=false;
   const before=structuredClone(model),rotation=direction*Math.PI/4;
   f.angle=(f.angle+rotation+Math.PI*2)%(Math.PI*2);
@@ -1337,40 +1801,71 @@ function feed(f) {
   flashUntil=Date.now()+2400;setTimeout(drawSoon,2450);
   return grams;
 }
-function applyValues(f,values) {
+function applyValues(f,values,source) {
   const {feed:dispense,...state}=values;Object.assign(f.state,state);
   if(f.type==='smartDoor'&&f.state.locked)f.state.open=false;
   if(dispense&&f.type==='feeder')feed(f);
+  f.report={source,at:Date.now()};
 }
 function runScene(id) {
-  const scene=model.scenes.find(s=>s.id===id),entries=resolvedEntries(scene,model,rooms);
+  const scene=model.scenes.find(s=>s.id===id);
+  if(!scene||(!isAdmin()&&!grants(activeUser).scenes.includes(id))){toast('当前成员没有这个场景的权限');return;}
+  const entries=resolvedEntries(scene,model,rooms);
   if(!entries.length){toast('先布置智能设备，再为场景添加设备');return;}
+  const targets=entries.map(entry=>({device:model.furniture.find(f=>f.id===entry.id),values:entry.values}));
+  if(targets.some(target=>!canControl(target.device))){toast('缺少目标设备授权，整个场景未执行');return;}
   const before=structuredClone(model);
-  for(const entry of entries)applyValues(model.furniture.find(f=>f.id===entry.id),entry.values);
-  model.activeScene=id;commit(before);toast('已运行「'+scene.name+'」 · '+entries.length+' 台设备');
+  let count=0;
+  for(const target of targets){
+    const room=deviceRoom(target.device);
+    if(scene.onlyVacant&&model.occupancy?.[room?.key]!=='empty')continue;
+    applyValues(target.device,target.values,'场景「'+scene.name+'」');
+    count++;
+  }
+  if(!count){toast('目标房间有人或状态未知，设备保持原状');return;}
+  model.activeScene=id;commit(before);
+  const skipped=targets.length-count;
+  toast('已运行「'+scene.name+'」 · 操作 '+count+' 台'+(skipped?'，另有 '+skipped+' 台因房间有人或状态未知而保留':''));
 }
 function controlHtml(key,value,device) {
   const c=controls[key],data=' data-control="'+key+'"'+(device?' data-device="'+device+'"':'');
   if(c.type==='check')return '<label class="control"><span>'+c.label+'</span><input type="checkbox"'+data+(value?' checked':'')+'></label>';
+  if(c.type==='choice')return '<label class="field-label">'+c.label+'<select class="field-input"'+data+'>'+c.options.map(option=>'<option'+(option===value?' selected':'')+'>'+option+'</option>').join('')+'</select></label>';
   return '<label class="control range"><span class="control-heading"><span>'+c.label+'</span><output>'+value+c.unit+'</output></span><input type="range"'+data+' min="'+c.min+'" max="'+c.max+'" step="'+c.step+'" value="'+value+'"></label>';
 }
 function sceneList() {
-  return '<div class="panel-heading"><h2>一键场景</h2></div><p class="panel-subtitle">为不同生活时刻配置设备，点击播放按钮模拟联动。</p><div class="scene-list">'+model.scenes.map(s=>{
-    const count=resolvedEntries(s,model,rooms).length,active=model.activeScene===s.id;
-    return '<article class="scene-card '+(active?'active':'')+'"><span class="scene-icon" data-icon="'+s.icon+'" style="--scene-fg:'+s.fg+';--scene-bg:'+s.bg+'"></span><div class="scene-label"><strong>'+safe(s.name)+'</strong><small title="'+safe(s.desc||count+' 台设备')+'">'+safe(active?'已运行 · '+count+' 台设备':s.desc||count+' 台设备')+'</small></div><button class="scene-action icon-button" data-action="edit-scene" data-id="'+s.id+'" title="编辑'+safe(s.name)+'" aria-label="编辑'+safe(s.name)+'" data-icon="edit"></button><button class="scene-action icon-button run" data-action="run-scene" data-id="'+s.id+'" title="运行'+safe(s.name)+'" aria-label="运行'+safe(s.name)+'" data-icon="'+(active?'check':'play')+'"></button></article>';
-  }).join('')+'</div><button class="button scene-add" data-action="new-scene"><span data-icon="plus"></span>新建场景</button>';
+  const cards=[];
+  for(const s of model.scenes){
+    if(!isAdmin()&&!grants(activeUser).scenes.includes(s.id))continue;
+    const entries=resolvedEntries(s,model,rooms),active=model.activeScene===s.id;
+    const missing=entries.some(entry=>!canControl(model.furniture.find(f=>f.id===entry.id)));
+    let note=s.desc||entries.length+' 台设备';
+    if(s.onlyVacant)note+=' · 仅无人房间';
+    if(active)note='已运行 · '+note;
+    if(missing)note='缺少设备授权，整项暂不可执行';
+    const edit=isAdmin()?'<button class="scene-action icon-button" data-action="edit-scene" data-id="'+s.id+'" aria-label="编辑'+safe(s.name)+'" title="编辑场景" data-icon="edit"></button>':'';
+    const run='<button class="scene-action icon-button run" data-action="run-scene" data-id="'+s.id+'" aria-label="运行'+safe(s.name)+'" title="'+safe(missing?note:'运行场景')+'" data-icon="'+(active?'check':'play')+'"'+(missing?' disabled':'')+'></button>';
+    cards.push('<article class="scene-card '+(active?'active':'')+'"><span class="scene-icon" data-icon="'+s.icon+'" style="--scene-fg:'+s.fg+';--scene-bg:'+s.bg+'"></span><div class="scene-label"><strong>'+safe(s.name)+'</strong><small title="'+safe(note)+'">'+safe(note)+'</small></div>'+edit+run+'</article>');
+  }
+  const add=isAdmin()?'<button class="button scene-add" data-action="new-scene"><span data-icon="plus"></span>新建场景</button>':'';
+  return '<div class="panel-heading"><h2>一键场景</h2></div><div class="scene-list">'+(cards.join('')||'<p class="panel-subtitle">还没有分配给你的场景。</p>')+'</div>'+add;
 }
 function draftFrom(scene) {
+  if(!isAdmin())return;
   sceneDraft=scene?{...scene,entries:resolvedEntries(scene,model,rooms).map(e=>{
     const f=model.furniture.find(f=>f.id===e.id);
     const current=Object.fromEntries(Object.keys(catalog[f.type].defaults).map(k=>[k,f.state[k]]));
     return {id:e.id,values:{...current,...e.values}};
-  })}:{id:uid(),name:'',desc:'',...sceneAppearance(),entries:[]};
+  })}:{id:uid(),name:'',desc:'',...sceneAppearance(),entries:[],onlyVacant:false};
   renderRight();$('sceneName')?.focus({preventScroll:true});
 }
 function displayName(f) {
   const item=catalog[f.type],same=model.furniture.filter(x=>x.type===f.type);
-  const room=rooms.find(r=>pointInside(f,r.polygon)),name=room&&model.roomNames[room.key];
+  const room=deviceRoom(f),name=room&&model.roomNames[room.key];
+  if(f.type==='smartLock'){
+    const number=model.openings.filter(o=>o.type==='door').findIndex(o=>o.id===f.openingId)+1;
+    return (room?roomTitle(room)+' · ':'')+number+' 号门 · '+item.name;
+  }
   return (name?name+' · ':'')+item.name+(same.length>1?' '+(same.indexOf(f)+1):'');
 }
 function editSceneMarkup() {
@@ -1379,21 +1874,30 @@ function editSceneMarkup() {
     const f=model.furniture.find(x=>x.id===e.id);if(!f)return '';
     const keys=[...Object.keys(catalog[f.type].defaults),...(f.type==='feeder'?['feed']:[])];
     return '<section class="scene-device"><div class="scene-device-head"><strong>'+safe(displayName(f))+'</strong><button class="icon-button danger" data-action="remove-scene-device" data-id="'+e.id+'" title="移出场景" aria-label="移出'+safe(displayName(f))+'" data-icon="trash"></button></div><div class="controls">'+keys.map(k=>controlHtml(k,e.values[k]??f.state[k]??false,e.id)).join('')+'</div></section>';
-  }).join('')+'<div class="scene-editor-actions"><button class="button primary" data-action="save-scene"><span data-icon="check"></span>保存场景</button>'+(model.scenes.some(x=>x.id===s.id)?'<button class="button danger" data-action="delete-scene"><span data-icon="trash"></span>删除</button>':'')+'</div>';
+  }).join('')+'<label class="condition-label"><input type="checkbox" id="sceneOnlyVacant"'+(s.onlyVacant?' checked':'')+'>仅操作无人房间的设备</label><div class="scene-editor-actions"><button class="button primary" data-action="save-scene"><span data-icon="check"></span>保存场景</button>'+(model.scenes.some(x=>x.id===s.id)?'<button class="button danger" data-action="delete-scene"><span data-icon="trash"></span>删除</button>':'')+'</div>';
 }
 function detailMarkup() {
   const f=selectedFurniture();
+  if(!isAdmin()&&!canControl(f))return '<p class="panel-subtitle">从“我的设备”或平面图中选择要控制的电器。</p>';
   if(f){
     const item=catalog[f.type],host=model.furniture.find(o=>o.id===f.hostId),dimensionsText=dimensions(f)[0]*.2;
     const meta='宽 '+Number(dimensionsText.toFixed(2))+' m · 深 '+item.size[1]+' m · 高 '+item.size[2]+' m'+(host?'<br>放置于'+catalog[host.type].name:'');
     const fields=item.defaults?'<div class="controls">'+Object.keys(item.defaults).map(k=>controlHtml(k,f.state[k])).join('')+(f.type==='feeder'?'<div class="control"><span id="feedTotal">累计 '+(f.state.total||0)+' g</span><button class="button primary" data-action="feed">立即出食</button></div>':'')+'</div>':'';
-    return '<div class="detail-preview"><canvas id="itemPreview" aria-hidden="true" width="248" height="142"></canvas></div><div class="detail-title"><h2>'+safe(displayName(f))+'</h2>'+(item.defaults?'<span class="smart-mark" data-icon="bolt" title="智能设备"></span>':'')+'</div><p class="detail-meta">'+meta+'</p>'+fields+'<div class="detail-actions">'+(!f.openingId?'<button class="button" data-action="rotate"><span data-icon="rotate"></span>旋转 45°</button>':'')+'<button class="button danger" data-action="remove"><span data-icon="trash"></span>移除家具</button></div>';
+    return '<div class="detail-preview"><canvas id="itemPreview" aria-hidden="true" width="248" height="142"></canvas></div><div class="detail-title"><h2>'+safe(displayName(f))+'</h2>'+(item.defaults?'<span class="smart-mark" data-icon="bolt" title="智能设备"></span>':'')+'</div><p class="detail-meta">'+meta+'</p>'+fields+'<p class="device-report" id="deviceReport">'+safe(reportLabel(f))+'</p>'+(isAdmin()?'<div class="detail-actions">'+(!f.openingId?'<button class="button" data-action="rotate"><span data-icon="rotate"></span>旋转 45°</button>':'')+'<button class="button danger" data-action="remove"><span data-icon="trash"></span>移除家具</button></div>':'');
   }
   if(selection?.kind==='room'){
-    const r=rooms.find(x=>x.key===selection.id);if(r)return '<div class="panel-heading"><h2>'+safe(model.roomNames[r.key]||'未命名房间')+'</h2></div><p class="panel-subtitle">面积 '+r.area.toFixed(2)+' m²</p><button class="button" data-action="name-room"><span data-icon="edit"></span>编辑房间名称</button>';
+    const r=rooms.find(x=>x.key===selection.id);
+    if(r){
+      const b=rectangleOf(r);
+      return '<div class="panel-heading"><h2>'+safe(model.roomNames[r.key]||'未命名房间')+'</h2></div><p class="panel-subtitle">'+(b?roomSize(b)+' · ':'')+'面积 '+r.area.toFixed(2)+' m²</p>'+(b?'<p class="panel-subtitle">拖动左、右边框调整宽度，拖动上、下边框调整长度。</p>':'')+'<button class="button" data-action="name-room"><span data-icon="edit"></span>编辑房间名称</button>';
+    }
   }
   if(selection?.kind==='opening'){
-    const o=model.openings.find(x=>x.id===selection.id);if(o)return '<div class="panel-heading"><h2>'+modes[o.type][0]+'</h2></div><p class="panel-subtitle">宽度 '+(o.width*.2).toFixed(2)+' m</p><div class="detail-actions"><button class="button" data-action="flip-opening"><span data-icon="rotate"></span>翻转方向</button><button class="button danger" data-action="remove"><span data-icon="trash"></span>移除'+modes[o.type][0]+'</button></div>';
+    const o=model.openings.find(x=>x.id===selection.id);
+    if(o){
+      const install=o.type==='door'?'<button class="button primary" data-action="install-lock">安装智能门锁</button>':'';
+      return '<div class="panel-heading"><h2>'+modes[o.type][0]+'</h2></div><p class="panel-subtitle">宽度 '+(o.width*.2).toFixed(2)+' m</p><div class="detail-actions">'+install+'<button class="button" data-action="flip-opening"><span data-icon="rotate"></span>翻转方向</button><button class="button danger" data-action="remove"><span data-icon="trash"></span>移除'+modes[o.type][0]+'</button></div>';
+    }
   }
   if(selection?.kind==='wall'){
     const w=model.walls.find(x=>x.id===selection.id);if(w)return '<div class="panel-heading"><h2>墙体</h2></div><p class="panel-subtitle">长度 '+(dist(w.a,w.b)*.2).toFixed(2)+' m</p><button class="button danger" data-action="remove"><span data-icon="trash"></span>移除墙体</button>';
@@ -1415,6 +1919,7 @@ function moveFurniture(f,position) {
   for(const child of model.furniture.filter(item=>item.hostId===f.id)){child.x+=dx;child.y+=dy;}
 }
 function canvasClick(p) {
+  if(roomShapes[tool]){placeRoom(tool,p);return;}
   if(moving){
     const f=selectedFurniture(),position=f&&placement(f.type,p,f.id);
     if(!position){toast('请点击可挂载的门窗位置');return;}
@@ -1432,11 +1937,11 @@ function canvasClick(p) {
     else{windowStart={wallId:end.w.id,t:end.t,p:end.p};renderChrome();drawSoon();}
     return;
   }
-  const furniture=orderedFurniture().findLast(f=>furnitureVisible(f)&&f.type!=='smartDoor'&&hitsFurniture(p,f,6/unit()));
+  const furniture=orderedFurniture().findLast(f=>furnitureVisible(f)&&catalog[f.type].mount!=='door'&&hitsFurniture(p,f,6/unit()));
   if(furniture){selectItem('furniture',furniture.id);return;}
   const opening=nearestOpening(p,null,8/unit());
   if(opening){
-    const door=model.furniture.find(f=>f.type==='smartDoor'&&f.openingId===opening.o.id);
+    const door=model.furniture.find(f=>catalog[f.type].mount==='door'&&f.openingId===opening.o.id);
     selectItem(door?'furniture':'opening',door?.id??opening.o.id);return;
   }
   const wall=hitWall(p,5/unit());
@@ -1447,32 +1952,53 @@ function canvasClick(p) {
 }
 function updateControl(e) {
   const input=e.target,key=input.dataset.control;if(!key)return;
-  const c=controls[key],value=c.type==='check'?input.checked:Number(input.value);
+  const c=controls[key];
+  let value=input.value;
+  if(c.type==='check')value=input.checked;
+  if(c.type==='range')value=Number(input.value);
   if(c.type==='range')input.closest('.control').querySelector('output').textContent=value+c.unit;
   if(input.dataset.device){
+    if(!isAdmin())return;
     const entry=sceneDraft?.entries.find(x=>x.id===input.dataset.device);
     if(!entry)return;
-    if(key==='locked'&&value)entry.values.open=false;
+    const openControl=input.closest('.scene-device').querySelector('[data-control=open]');
+    if(key==='locked'&&value&&openControl){entry.values.open=false;openControl.checked=false;}
     if(key==='open'&&value)entry.values.locked=false;
     entry.values[key]=value;
     const row=input.closest('.scene-device');
-    if(key==='locked'&&value)row.querySelector('[data-control=open]').checked=false;
     if(key==='open'&&value)row.querySelector('[data-control=locked]').checked=false;
     return;
   }
-  const f=selectedFurniture();if(!f)return;
-  if(controlSession?.input!==input)controlSession={input,before:structuredClone(model)};
-  if(key==='open'&&value)f.state.locked=false;
-  applyValues(f,{[key]:value});model.activeScene=null;
-  if(key==='locked'&&value)$('rightContent').querySelector('[data-control=open]').checked=false;
-  if(key==='open'&&value)$('rightContent').querySelector('[data-control=locked]').checked=false;
-  if($('itemPreview'))drawThumbnail($('itemPreview'),f.type,f.state);
-  save();drawSoon();
-  if(e.type==='change'){remember(controlSession.before);controlSession=null;renderChrome();}
+  const id=selectedFurniture()?.id,actor=activeUser,finished=e.type==='change';
+  withCurrentPlan(function(){
+    const f=model.furniture.find(device=>device.id===id);
+    if(actor!==activeUser||!canControl(f)){toast('这台设备尚未授权');return;}
+    if(controlSession?.input!==input)controlSession={input,before:structuredClone(model)};
+    if(key==='open'&&value)f.state.locked=false;
+    applyValues(f,{[key]:value},'网页 · '+people[actor]);model.activeScene=null;
+    save();drawSoon();
+    if(finished){
+      remember(controlSession.before);controlSession=null;renderChrome();
+      if(selectedFurniture()?.id===id){
+        renderRight();
+        $('rightContent').querySelector('[data-control="'+key+'"]')?.focus({preventScroll:true});
+      }
+    }else if(selectedFurniture()?.id===id&&$('itemPreview')){
+      drawThumbnail($('itemPreview'),f.type,f.state);
+      $('deviceReport').textContent=reportLabel(f);
+    }
+  });
 }
 function activateRight(e) {
   const b=e.target.closest('[data-action]');if(!b)return;
   const {action,id}=b.dataset;
+  if(['run-scene','save-scene','delete-scene','feed'].includes(action)){
+    const actor=activeUser;
+    withCurrentPlan(function(){if(activeUser===actor)performRightAction(action,id);});
+  }else performRightAction(action,id);
+}
+function performRightAction(action,id){
+  if(!isAdmin()&&action!=='run-scene'&&action!=='feed')return;
   switch(action){
     case 'run-scene':runScene(id);break;
     case 'new-scene':draftFrom();break;
@@ -1480,23 +2006,37 @@ function activateRight(e) {
     case 'cancel-scene':sceneDraft=null;renderRight();break;
     case 'remove-scene-device':sceneDraft.entries=sceneDraft.entries.filter(x=>x.id!==id);renderRight();break;
     case 'save-scene': {
+      if(!sceneDraft)return;
       if(!sceneDraft.name.trim()){$('sceneName').focus();toast('请输入场景名称');return;}
+      if(!sceneDraft.entries.length){toast('请至少添加一台智能设备');return;}
       const before=structuredClone(model),index=model.scenes.findIndex(x=>x.id===sceneDraft.id);
       sceneDraft.name=sceneDraft.name.trim();sceneDraft.desc='';
       model.activeScene=null;
       if(index<0)model.scenes.push(sceneDraft);else model.scenes[index]=sceneDraft;
-      sceneDraft=null;commit(before);toast('场景已保存');break;
+      sceneDraft=null;commit(before);toast('场景已保存，可在“成员授权”中分配');break;
     }
     case 'delete-scene': {
+      if(!sceneDraft)return;
       const before=structuredClone(model);
       if(model.activeScene===sceneDraft.id)model.activeScene=null;
-      model.scenes=model.scenes.filter(x=>x.id!==sceneDraft.id);sceneDraft=null;commit(before);toast('场景已删除，可撤销');break;
+      model.scenes=model.scenes.filter(x=>x.id!==sceneDraft.id);
+      for(const access of Object.values(model.access||{}))access.scenes=access.scenes.filter(sceneId=>sceneId!==sceneDraft.id);
+      sceneDraft=null;commit(before);toast('场景已删除，可撤销');break;
     }
     case 'name-room':askRoomName(rooms.find(r=>r.key===selection.id));break;
+    case 'install-lock': {
+      const opening=model.openings.find(o=>o.id===selection?.id&&o.type==='door');
+      if(opening)place('smartLock',openingPose(opening));
+      break;
+    }
     case 'remove':removeSelected();break;
     case 'rotate':rotateSelected();break;
     case 'feed': {
-      const before=structuredClone(model),grams=feed(selectedFurniture());commit(before);toast('已出食 '+grams+' g');break;
+      const device=selectedFurniture();
+      if(!canControl(device)||device.type!=='feeder')return;
+      const before=structuredClone(model);
+      applyValues(device,{feed:true},'网页 · '+people[activeUser]);model.activeScene=null;
+      commit(before);toast('已出食 '+device.state.lastFeed+' g');break;
     }
     case 'flip-opening': {
       const o=model.openings.find(o=>o.id===selection.id),before=structuredClone(model);o.side*=-1;
@@ -1507,7 +2047,9 @@ function activateRight(e) {
   }
 }
 function changeRight(e) {
+  if(e.target.id==='sceneOnlyVacant'&&sceneDraft&&isAdmin()){sceneDraft.onlyVacant=e.target.checked;return;}
   if(e.target.id==='sceneDevice'&&e.target.value){
+    if(!isAdmin()||!sceneDraft)return;
     const f=model.furniture.find(f=>f.id===e.target.value);
     const values=Object.fromEntries(Object.keys(catalog[f.type].defaults).map(k=>[k,f.state[k]]));
     sceneDraft.entries.push({id:f.id,values});renderRight();
@@ -1520,29 +2062,34 @@ function hasPlanContent() {
   return hasFloorPlan()||JSON.stringify(model.scenes)!==JSON.stringify(blank().scenes);
 }
 function replacePlan(next,message) {
+  if(!isAdmin())return;
   const before=structuredClone(model),view=currentView();
   model=next;tool='select';placing=null;start=null;windowStart=null;hover=null;selection=null;focusedRoom=null;tab='scenes';sceneDraft=null;
   commit(before,true,view);fitPlan();toast(message);
 }
 function clearPlan() {
-  if(!hasFloorPlan())return;
+  if(!isAdmin()||!hasFloorPlan())return;
   modal({
     title:'清空房型？',
     description:'将移除所有墙体、房间名称、门窗和家具。场景列表保留，家具的场景关联会一并清除。此操作可撤销。',
     confirm:'确认清空',
     action:()=>{
       const scenes=model.scenes.map(scene=>scene.entries===null?scene:{...scene,entries:[]});
-      replacePlan({...blank(),scenes},'房型已清空，可撤销');
+      const access={};
+      for(const member of ['child','relative'])access[member]={rooms:[],devices:[],scenes:grants(member).scenes.slice()};
+      replacePlan({...blank(),scenes,access},'房型已清空，可撤销');
     },
   });
 }
 function loadExample() {
+  if(!isAdmin())return;
   const action=()=>replacePlan(decodePlan($('embeddedDemoPlan').textContent),'已载入示例房型');
   if(hasPlanContent()){
     modal({title:'载入示例房型',description:'示例将替换当前房型、家具和场景。可以通过撤销恢复。',confirm:'载入示例',action});
   }else action();
 }
 function exportPlan() {
+  if(!isAdmin())return;
   const blob=new Blob([encodePlan(model)],{type:'application/json;charset=utf-8'});
   if(blob.size>maxPlanFileSize){toast('房型文件超过 5 MB，无法导出');return;}
   const url=URL.createObjectURL(blob),link=document.createElement('a');
@@ -1551,6 +2098,7 @@ function exportPlan() {
   setTimeout(()=>URL.revokeObjectURL(url),1000);toast('已导出房型 JSON 文件');
 }
 async function importPlan(e) {
+  if(!isAdmin())return;
   const file=e.target.files[0];e.target.value='';
   if(!file)return;
   if(file.size>maxPlanFileSize){toast('请选择 5 MB 以内的房型 JSON 文件');return;}
@@ -1572,13 +2120,25 @@ function beginPointer(e) {
   if(space||e.button===1){
     e.preventDefault();interaction={mode:'pan',id:e.pointerId,at,ox,oy};canvas.style.cursor='grabbing';
   }else{
-    const f=tool==='select'&&!placing&&!moving?orderedFurniture().findLast(f=>furnitureVisible(f)&&f.type!=='smartDoor'&&hitsFurniture(p,f,3/unit())):null;
+    const handle=resizeHandle(p);
+    if(handle){
+      interaction={...handle,mode:'resize',id:e.pointerId,p,at,preview:handle.b};
+      canvas.setPointerCapture(e.pointerId);return;
+    }
+    const f=isAdmin()&&tool==='select'&&!placing&&!moving?orderedFurniture().findLast(f=>furnitureVisible(f)&&catalog[f.type].mount!=='door'&&hitsFurniture(p,f,3/unit())):null;
     interaction={mode:f?'move':'click',id:e.pointerId,at,p,f,origin:f?{x:f.x,y:f.y}:null};
   }
   canvas.setPointerCapture(e.pointerId);
 }
 function trackPointer(e) {
   const at=mouse(e),p=fromScreen(at);hover=p;
+  if(interaction?.mode==='resize'){
+    interaction.preview=previewResize(interaction,p);drawSoon();return;
+  }
+  if(!interaction&&tool==='select'&&!placing&&!moving){
+    const handle=resizeHandle(p);
+    canvas.style.cursor=space?'grab':handle?(handle.axis==='x'?'ew-resize':'ns-resize'):'default';
+  }
   const measure=v=>(Math.abs(v)<.025?0:v).toFixed(2);
   $('coordinates').textContent='X '+measure(p.x*.2)+' m　 Y '+measure(p.y*.2)+' m';
   if(interaction?.mode==='pan'){
@@ -1596,6 +2156,14 @@ function trackPointer(e) {
 function finishPointer(e,cancelled=false) {
   if(interaction?.id!==e.pointerId)return;
   const tx=interaction;interaction=null;
+  if(tx.mode==='resize'){
+    if(!cancelled){
+      tx.preview=previewResize(tx,fromScreen(mouse(e)));
+      if(dist(tx.at,mouse(e))<3)canvasClick(fromScreen(mouse(e)));
+      else finishRoomResize(tx);
+    }
+    renderChrome();drawSoon();return;
+  }
   if(tx.before){
     if(cancelled){model=tx.before;renderRight();drawSoon();return;}
     tab='detail';commit(tx.before);return;
@@ -1604,9 +2172,55 @@ function finishPointer(e,cancelled=false) {
   renderChrome();drawSoon();
 }
 
+window.addEventListener('storage',function(event){if(event.key===storageKey)syncStoredPlan();});
+if(physicalView){
+  document.body.classList.add('physical-view');$('physicalPanel').hidden=false;
+  document.title='现场开关模拟器 · 栖居';
+  $('physicalRoom').onchange=renderPhysical;
+  $('physicalDevices').onclick=pressPhysical;
+  $('physicalPresence').onchange=function(){
+    const roomId=$('physicalRoom').value,value=$('physicalPresence').value;
+    withCurrentPlan(function(){
+      if(!rooms.some(room=>room.key===roomId))return;
+      model.occupancy[roomId]=value;
+      const stored=save();renderPhysical();$('physicalStatus').textContent=stored?'房间占用状态已上报。':'当前浏览器无法同步状态。';
+    });
+  };
+  renderPhysical();return;
+}
 hydrate();
+$('manageAccess').onclick=openAccess;
+$('accessForm').onchange=changeAccess;
+$('accessForm').onsubmit=saveAccess;
+$('cancelAccess').onclick=function(){$('accessDialog').close();};
+$('accessDialog').onclose=function(){accessDraft=null;};
+$('activeUser').onchange=function(){
+  activeUser=this.value;
+  try{sessionStorage.setItem('habitat-demo-user',activeUser);}catch{}
+  controlSession=null;interaction=null;moving=false;dragType=null;sceneDraft=null;tab='scenes';toolTo('select');
+  toast('已切换至'+people[activeUser]+(isAdmin()?'（管理员）':'（普通成员）'));
+};
+$('memberDeviceList').onclick=function(event){
+  const button=event.target.closest('[data-pick]');
+  if(button)selectItem('furniture',button.dataset.pick);
+};
 $('tools').innerHTML=Object.entries(modes).map(([id,[label,glyph]])=>'<button class="tool-button" data-tool="'+id+'" title="'+(id==='door'||id==='window'?'在墙体中添加':'')+label+'" aria-pressed="false">'+icon(glyph)+label+'</button>').join('');
 $('tools').onclick=e=>{const b=e.target.closest('[data-tool]');if(b)toolTo(b.dataset.tool);};
+$('shapeTools').onclick=e=>{
+  const button=e.target.closest('[data-shape]');
+  if(button)toolTo(button.dataset.shape);
+};
+$('shapeTools').ondragstart=e=>{
+  const button=e.target.closest('[data-shape]');
+  if(!button||!isAdmin())return;
+  dragType=button.dataset.shape;toolTo(dragType);
+  e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('text/plain',dragType);
+};
+$('shapeTools').ondragend=()=>{
+  dragType=null;hover=null;
+  if(roomShapes[tool])toolTo('select');
+  drawSoon();
+};
 $('filters').onclick=e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;renderCatalog();}};
 $('search').oninput=renderCatalog;
 $('catalog').onclick=e=>{
@@ -1631,7 +2245,10 @@ stage.ondragover=e=>{
 stage.ondragleave=e=>{if(!stage.contains(e.relatedTarget)){hover=null;drawSoon();}};
 stage.ondrop=e=>{
   if(!dragType)return;
-  e.preventDefault();place(dragType,fromScreen(mouse(e)));dragType=null;hover=null;document.body.classList.remove('dragging');drawSoon();
+  e.preventDefault();
+  const type=dragType,point=fromScreen(mouse(e));dragType=null;hover=null;
+  if(roomShapes[type])placeRoom(type,point);else place(type,point);
+  document.body.classList.remove('dragging');drawSoon();
 };
 canvas.addEventListener('pointerdown',beginPointer);
 canvas.addEventListener('pointermove',trackPointer);
@@ -1670,12 +2287,14 @@ $('rightContent').oninput=e=>{
 };
 $('rightContent').onchange=changeRight;
 document.addEventListener('keydown',e=>{
-  if($('dialog').open||e.target.matches('input,select,textarea,[contenteditable]'))return;
+  if($('dialog').open||$('accessDialog').open||e.target.matches('input,select,textarea,[contenteditable]'))return;
   if(e.code==='Space'&&!e.target.closest('button')){e.preventDefault();space=true;canvas.style.cursor='grab';}
   if(e.key==='Escape'){
+    if(interaction?.mode==='resize'){interaction=null;drawSoon();return;}
     if(placing||windowStart||moving){placing=null;windowStart=null;moving=false;renderChrome();drawSoon();}
     else toolTo('select');
   }
+  if(!isAdmin())return;
   if(e.key==='Delete'||e.key==='Backspace'){if(selection?.kind!=='room'&&selection){e.preventDefault();removeSelected();}}
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(e.shiftKey)restore(redo,undo);else restore(undo,redo);}
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='y'){e.preventDefault();restore(redo,undo);}
