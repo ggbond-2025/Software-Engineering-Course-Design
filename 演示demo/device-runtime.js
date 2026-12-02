@@ -28,11 +28,11 @@ const HabitatDevices = {
     if(report.takeover&&plan.level===2)link.holdUntil=report.at+(holdSeconds??plan.policy.hold)*1000;
     return true;
   },
-  apply(plan,device,values,source,actor=null,requestId=null,takeover=false,holdSeconds=null) {
+  apply(plan,device,values,source,actor=null,requestId=null,takeover=false,holdSeconds=null,deliver=true) {
     const link=this.link(plan,device),at=this.now(plan);
     const {feed,...patch}=values;
     const state={...link.current.values,...patch};
-    if(device.type==='smartDoor'){
+    if(Object.hasOwn(state,'open')&&Object.hasOwn(state,'locked')){
       if(patch.open)state.locked=false;
       if(state.locked)state.open=false;
     }
@@ -44,32 +44,38 @@ const HabitatDevices = {
     const report={seq:link.current.seq+1,at,values:state,patch:values,source,actor,requestId,takeover};
     link.previous=link.current;
     link.current=report;
-    this.report(plan,device,report,false,holdSeconds);
+    if(deliver)this.report(plan,device,report,false,holdSeconds);
     return report;
+  },
+  snapshot(plan,device,reconnect=false) {
+    const link=this.link(plan,device);
+    const source=reconnect?'重连核实':'查询设备快照';
+    const report={seq:link.current.seq,values:{...link.current.values},source,at:this.now(plan)};
+    return this.report(plan,device,report,reconnect);
   },
   reconnect(plan,device) {
     const link=this.link(plan,device);
     link.online=true;
-    const report={...link.current,source:'重连核实',at:this.now(plan),actor:null,requestId:null,takeover:false};
-    this.report(plan,device,report,true);
+    this.snapshot(plan,device,true);
   },
   queue(plan,device,request) {
     const previous=plan.commands.find(row=>row.id===request.id);
-    if(previous&&['pending','ok'].includes(previous.status))return previous;
+    if(previous&&previous.status!=='failed')return previous;
     const link=this.link(plan,device);
     const at=this.now(plan);
-    const command=previous||{...request,deviceId:device.id,at,attempt:0};
+    const command=previous||{...request,deviceId:device.id,at,attempt:0,executions:0};
     command.attempt++;
     command.status='pending';
     command.finishedAt=null;
     command.reason='等待设备回报';
     command.outcome=link.online?link.mode:'silent';
-    command.due=at+(command.outcome==='silent'?1600:220);
+    command.due=at+(['silent','lost','delayed'].includes(command.outcome)?1600:450);
     link.mode='normal';
     if(!previous)plan.commands.push(command);
     return command;
   },
   settle(plan,command) {
+    if(command.status!=='pending')return;
     const device=this.find(plan,command.deviceId);
     if(!device){
       command.status='denied';command.reason='设备已移除';command.finishedAt=this.now(plan);return;
@@ -80,12 +86,42 @@ const HabitatDevices = {
     }else if(command.outcome==='reject'){
       command.status='failed';command.reason='模拟器拒绝执行';
     }else{
-      const report=this.apply(plan,device,command.values,command.source,command.actor,command.id,command.takeover,command.holdSeconds);
-      command.status='ok';
-      command.reason='设备已确认';
-      command.seq=report.seq;
+      const deliver=command.outcome==='normal';
+      const report=this.apply(plan,device,command.values,command.source,command.actor,command.id,command.takeover,command.holdSeconds,deliver);
+      command.executions=(command.executions||0)+1;
+      if(deliver){
+        command.status='ok';command.reason='设备已确认';command.seq=report.seq;
+      }else{
+        command.receipt=report;
+        command.status='timeout';command.reason='超时，结果未确认';
+      }
     }
+    if(command.status==='timeout')command.lastConfirmedAt=device.report.at;
     command.finishedAt=this.now(plan);
+  },
+  checkReceipt(plan,device,command,deliverLate=false) {
+    const link=this.link(plan,device);
+    if(command.status!=='timeout'||command.deviceId!==device.id)return;
+    const at=this.now(plan);
+    command.checkedAt=at;
+    if(!link.online){command.reason='设备离线，原请求结果未确认';return;}
+    let receipt=link.history.find(row=>row.requestId===command.id);
+    if(deliverLate||command.outcome==='lost')receipt=command.receipt||receipt;
+    if(receipt?.requestId!==command.id){
+      this.snapshot(plan,device);
+      command.reason='已核对当前快照，原请求仍未确认';
+      return;
+    }
+    // A receipt can confirm an old request even after a newer device state arrived.
+    this.report(plan,device,{...receipt,at,takeover:false});
+    if(receipt.takeover&&plan.level===2&&link.confirmed===receipt.seq)
+      link.holdUntil=Math.max(link.holdUntil,at+(command.holdSeconds??plan.policy.hold)*1000);
+    command.status='ok';command.finishedAt=at;command.seq=receipt.seq;
+    command.reason=deliverLate?'原请求的迟到回执已确认':'查到原请求成功回执，已确认';
+    for(const run of plan.runs){
+      const row=run.rows.find(item=>item.commandId===command.id);
+      if(row){row.lateAt=at;row.receiptSeq=receipt.seq;}
+    }
   },
 };
 

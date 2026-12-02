@@ -38,7 +38,7 @@ function climateDecision(weather, reading, state, fixedTarget) {
   if(heating&&data.temperature>=target||!heating&&data.temperature<=target)power=false;
   const inBand=heating?data.temperature>start&&data.temperature<target:data.temperature<start&&data.temperature>target;
   const basis=fixedTarget===null?'基准 '+base+' ℃'+(adjustments.length?'，'+adjustments.join('，'):''):'固定当轮目标 '+fixedTarget+' ℃';
-  return {values:{power,heating,roomTemperature:target},
+  return {values:{power,acMode:heating?'制热':'制冷',roomTemperature:target},
     reason:(heating?'冬季':'夏季')+' · '+shown+'。'+basis+'，目标 '+target+' ℃。'+
     (heating?'≤':'≥')+start+' ℃ 启动，'+(heating?'≥':'≤')+target+' ℃ 停止。'+
     (inBand?'处于缓冲区，保持':'本次决策')+(power?'开启。':'关闭。')};
