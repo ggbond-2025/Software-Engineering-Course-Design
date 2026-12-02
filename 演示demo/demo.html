@@ -249,6 +249,7 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
   #physicalStatus:empty{display:none}
   #physicalStatus{padding:9px 12px;background:var(--green-tint);border-radius:8px}
   #physicalEffect .workflow-log{max-height:none}
+  #deviceSceneHistory li small{display:block}
   #physicalReadings>.workflow-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   #readingExamples{align-items:center;margin-top:0}
   #readingExamples small{color:var(--muted)}
@@ -434,7 +435,7 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
       </div>
       <div class="canvas-stage" id="stage">
         <canvas id="plan" aria-label="房型画布，支持绘制墙体、放置和选择家具" tabindex="0"></canvas>
-        <div id="plan3d" hidden><div id="plan3dHint" class="canvas-hint">拖动旋转 · 滚轮缩放 · 点击查看物品</div><p id="plan3dMessage" role="status" hidden></p></div>
+        <div id="plan3d" hidden><div id="plan3dHint" class="canvas-hint">只读预览 · 拖动旋转 · 滚轮缩放 · 点击查看物品</div><p id="plan3dMessage" role="status" hidden></p></div>
         <form class="room-name" id="roomNameForm" hidden>
           <input id="roomNameInput" aria-label="房间名称" maxlength="24" placeholder="输入房间名称">
         </form>
@@ -489,7 +490,7 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
   <dialog id="accessDialog" class="dialog access-dialog" aria-labelledby="accessTitle">
     <form id="accessForm">
       <h2 id="accessTitle">成员授权</h2>
-      <p>成员默认可浏览户型、使用客厅吸顶灯。勾选场景时会补选该场景所需的电器。保存前可调整各项授权。</p>
+      <p>场景和设备分别授权。成员运行场景还须具备每台目标设备所需的权限，可按房间或单台设备授予。</p>
       <span class="field-label">成员</span><div class="choice-picker" id="accessMember">
         <button type="button" class="button choice-trigger" aria-label="选择成员" aria-expanded="false" aria-controls="memberMenu"><span></span><span data-icon="chevron"></span></button>
         <div class="choice-menu" id="memberMenu" role="group" aria-label="成员选项" hidden></div>
@@ -1025,6 +1026,20 @@ function blank() {
 function newFurniture(type,position,properties={}) {
   return {id:uid(),type,angle:0,...position,state:{...catalog[type].defaults},...properties};
 }
+function sceneUsesTemperature(entry){
+  return entry.climate===true||Object.hasOwn(entry.values||{},'roomTemperature')||['制冷','制热'].includes(entry.values?.acMode);
+}
+function supportsSceneClimate(type){
+  return ['power','acMode','roomTemperature'].every(key=>Object.hasOwn(type.defaults,key)&&propertyControl(type,key).writable);
+}
+function setSeasonalClimate(entry,enabled){
+  entry.climate=enabled;
+  if(enabled){
+    delete entry.values.power;
+    delete entry.values.acMode;
+    delete entry.values.roomTemperature;
+  }
+}
 function resolvedEntries(scene,model,rooms) {
   if(scene.entries!==null)return scene.entries;
   const entries=[];
@@ -1270,7 +1285,8 @@ function readRuntime(plan,furniture,types,roomIds){
     requireValid(latest?.seq===link.confirmed&&current.seq>=link.confirmed&&(!previous||previous.seq<current.seq)&&
       history.every((row,i)=>i===0||(row.seq>=history[i-1].seq&&row.at>=history[i-1].at)),'设备 '+id+' 的回报排序无效。');
     device.state={...latest.values};device.report={source:latest.source,at:latest.at};
-    runtime.links[id]={online:link.online,mode:link.mode,confirmed:link.confirmed,holdUntil:link.holdUntil,current,previous,history};
+    runtime.links[id]={online:link.online,...(link.offlineManual===true?{offlineManual:true}:{}),mode:link.mode,confirmed:link.confirmed,holdUntil:link.holdUntil,current,previous,history};
+    if(typeof link.ruleSignature==='string')runtime.links[id].ruleSignature=link.ruleSignature;
   }
   runtime.commands=[...index(plan.commands,function(row){
     const device=furniture.get(row.deviceId);
@@ -1337,15 +1353,25 @@ function readRuntime(plan,furniture,types,roomIds){
         (row.commandId==null||validId(row.commandId)),'场景逐项结果无效。');
       return {...row,values:device?settings(row.values,types[device.type],true):{}};
     });
-    return {...run,rows:[...rows.values()]};
+    if(run.firstSummary)requireValid(['success','partial','incomplete'].includes(run.firstSummary.status)&&numberIn(run.firstSummary.at,run.at,8.64e15),'首次场景汇总无效。');
+    const restored={...run,rows:[...rows.values()]};
+    HabitatDevices.updateSceneReceipts(restored);
+    return restored;
   }).values()];
   requireValid(record(plan.rules)&&record(plan.preferences)&&Array.isArray(plan.ruleLog)&&plan.ruleLog.length<=100,'环境规则或个人偏好记录无效。');
   for(const [room,row] of Object.entries(plan.rules)){
     requireValid(roomIds.has(room)&&record(row),'环境规则引用了无效房间。');
     const rule={};
-    for(const [key,capability] of [['light','brightness'],['fan','power'],['ac','roomTemperature']]){
-      const id=row[key];
-      if(!id)continue;
+    for(const key of ['light','fan','ac']){
+      const saved=row[key];
+      if(saved==null)continue;
+      const ids=typeof saved==='string'?[saved]:saved;
+      requireValid(Array.isArray(ids)&&ids.every(validId)&&new Set(ids).size===ids.length,'房间规则的设备列表无效。');
+      if(!ids.length)continue;
+      rule[key]=[...ids];
+    }
+    for(const [key,id] of ruleTargets(rule)){
+      const capability={light:'brightness',fan:'power',ac:'roomTemperature'}[key];
       const type=types[furniture.get(id)?.type];
       requireValid(type?.defaults&&Object.hasOwn(type.defaults,capability)&&(key!=='fan'||type.automation==='ventilation'),'环境规则设备 '+id+' 的能力不匹配。');
       if(key==='light')commandSettings({power:true,brightness:(runtime.roomPolicies[room]??runtime.policy).brightness},type);
@@ -1355,7 +1381,6 @@ function readRuntime(plan,furniture,types,roomIds){
         const fixedTarget=runtime.roomPolicies[room]?.fixedTarget;
         if(fixedTarget!=null)commandSettings({roomTemperature:fixedTarget},type);
       }
-      rule[key]=id;
     }
     runtime.rules[room]=rule;
   }
@@ -1484,7 +1509,7 @@ function decodePlan(text) {
   let livingRoomId=plan.livingRoomId;
   // The original family sample used this polygon signature as its living room ID, even after a rename.
   const legacySampleRoom='-30,-5|-30,25|30,-5|30,1|6,1|6,25';
-  if(livingRoomId===undefined&&furniture.get('living-light')?.type==='lamp'&&roomIds.has(legacySampleRoom)){
+  if(livingRoomId===undefined&&isCeilingLamp(furniture.get('living-light'),types)&&roomIds.has(legacySampleRoom)){
     livingRoomId=legacySampleRoom;
   }
   for(const row of plan.furniture){
@@ -1511,10 +1536,15 @@ function decodePlan(text) {
         if(!device&&legacy)continue;
         requireValid(device&&types[device.type].defaults&&!devices.has(device.id),'场景 '+row.id+' 的设备 '+entry.id+' 无效或重复。');
         devices.add(device.id);
-        const delay=entry.delay??0,climate=entry.climate===true;
+        const delay=entry.delay??0;
+        const type=types[device.type];
+        const supportsClimate=supportsSceneClimate(type);
+        const climate=supportsClimate&&sceneUsesTemperature(entry);
         requireValid(Number.isInteger(delay)&&numberIn(delay,0,120),'场景 '+row.id+' 的延时无效。');
-        if(climate)requireValid(['power','acMode','roomTemperature'].every(key=>Object.hasOwn(types[device.type].defaults,key)&&propertyControl(types[device.type],key).writable),'场景 '+row.id+' 的温控目标无效。');
-        entries.push({id:device.id,values:commandSettings(entry.values,types[device.type]),delay,climate});
+        if(entry.climate===true)requireValid(supportsClimate,'场景 '+row.id+' 的温控目标无效。');
+        const action={id:device.id,values:commandSettings(entry.values,type),delay};
+        setSeasonalClimate(action,climate);
+        entries.push(action);
       }
     }
     const condition=row.condition??null;
@@ -1639,7 +1669,7 @@ function setEditing(value){
   displayedRunId=null;
   editing=value&&isAdmin();
   if(editing){setPlanView(false);setEditStep('layout');return;}
-  tab='scenes';interaction=null;moving=false;dragType=null;sceneDraft=null;
+  tab=show3d?'detail':'scenes';interaction=null;moving=false;dragType=null;sceneDraft=null;
   toolTo('select');
 }
 function setPlanView(next){
@@ -1649,7 +1679,8 @@ function setPlanView(next){
   $('plan3d').hidden=!show3d;
   $('show2d').setAttribute('aria-pressed',String(!show3d));
   $('show3d').setAttribute('aria-pressed',String(show3d));
-  renderChrome();
+  if(show3d)tab='detail';
+  renderChrome();renderRight();
   if(show3d)renderPlan3d();
   else drawSoon();
 }
@@ -1808,11 +1839,14 @@ function deviceRoom(device){
 }
 
 function grants(member){return model.access?.[member]||{rooms:[],devices:[],scenes:[]};}
+function isCeilingLamp(device,types=catalog){
+  return device&&(device.type==='lamp'||types[device.type]?.art==='lamp');
+}
 function basicDevice(device){
-  if(device.type!=='lamp'||device.placed===false)return false;
+  if(!isCeilingLamp(device)||device.placed===false)return false;
   const room=deviceRoom(device);
   if(!room||room.key!==model.livingRoomId)return false;
-  return model.furniture.find(item=>item.type==='lamp'&&item.placed!==false&&deviceRoom(item)?.key===room.key)?.id===device.id;
+  return model.furniture.find(item=>isCeilingLamp(item)&&item.placed!==false&&deviceRoom(item)?.key===room.key)?.id===device.id;
 }
 function deviceGranted(device,access){
   if(!device||device.placed===false)return false;
@@ -1992,15 +2026,6 @@ function changeAccess(event){
   if(input.checked)access[group].push(input.value);
   else access[group]=access[group].filter(id=>id!==input.value);
   grantEdits.push({member,group,id:input.value,allowed:input.checked});
-  if(group==='scenes'&&input.checked){
-    const scene=model.scenes.find(row=>row.id===input.value);
-    if(scene)for(const entry of resolvedEntries(scene,model,rooms)){
-      const device=model.furniture.find(item=>item.id===entry.id);
-      if(!device||device.placed===false||access.devices.includes(entry.id)||access.rooms.includes(deviceRoom(device)?.key))continue;
-      access.devices.push(entry.id);
-      grantEdits.push({member,group:'devices',id:entry.id,allowed:true});
-    }
-  }
   const value=input.value;
   showGrantOptions();
   for(const checkbox of $('accessForm').querySelectorAll('input[data-grant]')){
@@ -2070,7 +2095,8 @@ function renderPhysical(){
   $('tryHumidity').hidden=!(targets.fan||targets.ac)||policy.highHumidity===100;
   $('tryHumidity').textContent=targets.fan?'无人、湿度高':'有人、湿度高';
   $('readingExamples').hidden=model.level!==2||($('tryLowLight').hidden&&$('tryHumidity').hidden);
-  const log=model.ruleLog.filter(row=>row.roomId===roomId&&row.at>=model.sensors[roomId]?.at&&Object.values(model.rules[roomId]||{}).includes(row.deviceId)).reverse();
+  const devicesInRules=new Set(Object.values(targets).flat());
+  const log=model.ruleLog.filter(row=>row.roomId===roomId&&row.at>=model.sensors[roomId]?.at&&devicesInRules.has(row.deviceId)).reverse();
   const latest=log.filter((row,i)=>log.findIndex(item=>item.deviceId===row.deviceId)===i);
   $('physicalEffect').innerHTML=model.level!==2||!room?'':'<h2>房间的自动反应</h2>'+(latest.length?'<ul class="workflow-log">'+ruleLogItems(latest)+'</ul>':
     '<p>'+(Object.keys(model.rules[roomId]||{}).length?'应用一次环境变化，查看设备的反应。':'这个房间还没有启用规则。可回到「编辑房屋 → 环境策略」选择设备并保存。')+'</p>');
@@ -2161,7 +2187,7 @@ function operateSimulator(id,action,values){
       }
       return '已断连，网页保留上次确认状态。';
     }
-    HabitatDevices.reconnect(model,device);return '已重连并核实当前实际状态。';
+    HabitatDevices.reconnect(model,device,roomPolicy(deviceRoom(device)?.key).hold);return '已重连并核实当前实际状态。';
   }
   if(action==='old'){
     if(!link.previous||!HabitatDevices.report(model,device,link.previous))return '已忽略旧回报，确认状态保持。';
@@ -2220,7 +2246,10 @@ function pruneReferences(){
   }
   for(const id of Object.keys(model.links))if(!ids.has(id))delete model.links[id];
   for(const rule of Object.values(model.rules)){
-    for(const key of Object.keys(rule))if(!ids.has(rule[key]))delete rule[key];
+    for(const key of Object.keys(rule)){
+      rule[key]=rule[key].filter(id=>ids.has(id));
+      if(!rule[key].length)delete rule[key];
+    }
   }
   for(const prefs of Object.values(model.preferences))for(const id of Object.keys(prefs))if(!ids.has(id))delete prefs[id];
   model.ruleLog=model.ruleLog.filter(row=>roomIds.has(row.roomId));
@@ -2310,7 +2339,7 @@ function renderChrome() {
     else button.removeAttribute('aria-current');
   });
   for(const [step,config] of Object.entries(editSteps))$(config.panel).hidden=!edit||step!==editStep;
-  $('dailyTabs').hidden=edit;
+  $('dailyTabs').hidden=edit||show3d;
   $('editInspector').hidden=!edit;
   $('editInspector').textContent=editSteps[editStep].inspector;
   document.querySelector('.history').hidden=!edit;
@@ -3134,7 +3163,10 @@ function updatePending(){
     for(const command of model.commands){
       if(command.status!=='pending'||command.due>HabitatDevices.now(model))continue;
       const device=HabitatDevices.find(model,command.deviceId);
-      if(device&&command.origin==='rule'&&model.links[device.id].holdUntil>HabitatDevices.now(model)){
+      const ruleRemoved=command.origin==='rule'&&device&&!Object.values(model.rules[deviceRoom(device)?.key]||{}).flat().includes(device.id);
+      if(ruleRemoved){
+        command.status='denied';command.reason='设备已移出房间规则，自动命令已取消。';command.finishedAt=HabitatDevices.now(model);
+      }else if(device&&command.origin==='rule'&&model.links[device.id].holdUntil>HabitatDevices.now(model)){
         command.status='denied';command.reason='手动接管中，已取消自动命令。';command.finishedAt=HabitatDevices.now(model);
       }else HabitatDevices.settle(model,command);
       command.attemptLog??=[];
@@ -3176,7 +3208,7 @@ function numericHistoryFields(f){
   const item=catalog[f.type],fields={};
   for(const key of Object.keys(item.defaults||{})){
     const field=propertyControl(item,key);
-    if(field.type==='range')fields[key]=field;
+    if(field.type==='range'&&canUseControls(f,[key]))fields[key]=field;
   }
   if(fields.portion){
     if(Number.isFinite(f.state.total))fields.total={label:'累计出食量',unit:fields.portion.unit,min:0};
@@ -3189,13 +3221,15 @@ function historyMarkup(f){
   const link=model.links[f.id];
   if(!link)return '';
   const commands=model.commands.filter(row=>row.deviceId===f.id&&(isAdmin()||row.actor===activeUser)).slice(-10).reverse();
-  const item=catalog[f.type];
-  const results=commands.map(row=>'<li><strong>'+safe(row.reason)+'</strong> · '+safe(timeLabel(row.checkedAt||row.finishedAt||row.at))+'<br>'+safe(valueSummary(row.values,item))+
+  const results=commands.map(row=>'<li><strong>'+safe(row.reason)+'</strong> · '+safe(timeLabel(row.checkedAt||row.finishedAt||row.at))+'<br>'+safe(visibleValueSummary(f,row.values))+
     '<br>请求 '+safe(row.id)+' · 下发 '+row.attempt+' 次'+(row.seq?' · 确认版本 '+row.seq:'')+
     (row.status==='timeout'?'<br>超时时的上次确认 '+safe(timeLabel(row.lastConfirmedAt||f.report.at)):'')+
     (row.attemptLog||[]).filter(attempt=>attempt.number<row.attempt||row.checkedAt&&attempt.status==='timeout').map(attempt=>'<br>'+safe('尝试 '+attempt.number+' · '+timeLabel(attempt.at)+' · '+attempt.reason)).join('')+
-    (row.actor===activeUser&&['failed','timeout'].includes(row.status)?'<br><button class="button" data-action="retry-command" data-id="'+row.id+'">'+(row.status==='timeout'?'查询原回执或快照':'重试操作')+'</button>':'')+'</li>').join('');
-  const entries=link.history.slice(-20).reverse().map(row=>'<li>'+safe(timeLabel(row.at)+' · '+row.source)+'<br>'+safe(valueSummary(Object.keys(row.patch||{}).length?row.patch:row.values,item))+'</li>').join('');
+    (row.actor===activeUser&&canUseControls(f,Object.keys(row.values))&&['failed','timeout'].includes(row.status)?'<br><button class="button" data-action="retry-command" data-id="'+row.id+'">'+(row.status==='timeout'?'查询原回执或快照':'重试操作')+'</button>':'')+'</li>').join('');
+  const entries=link.history.slice(-20).reverse().map(row=>{
+    const values=visibleValueSummary(f,Object.keys(row.patch||{}).length?row.patch:row.values);
+    return values?'<li>'+safe(timeLabel(row.at)+' · '+row.source)+'<br>'+safe(values)+'</li>':'';
+  }).join('');
   let curves='';
   for(const [key,field] of Object.entries(numericHistoryFields(f))){
     curves+='<p>'+safe(field.label+(field.unit?'（'+field.unit.trim()+'）':''))+'</p><canvas class="state-curve" data-curve="'+safe(key)+'" width="300" height="82"></canvas>';
@@ -3216,6 +3250,13 @@ function valueSummary(values,item){
     const field=controls[key];
     return field.label+' '+settingLabel(key,value,item);
   }).join('，');
+}
+function visibleValueSummary(device,values){
+  const readable={};
+  for(const [key,value] of Object.entries(values)){
+    if(canUseControls(device,[key]))readable[key]=value;
+  }
+  return valueSummary(readable,catalog[device?.type]);
 }
 function drawHistoryCurves(f){
   const fields=numericHistoryFields(f);
@@ -3251,13 +3292,6 @@ function drawHistoryCurves(f){
 
 function hasSceneGrant(id,actor){
   return actor==='father'||actor==='mother'||grants(actor).scenes.includes(id);
-}
-function sceneTotals(run){
-  const count=run.rows.filter(row=>row.status==='ok').length;
-  if(run.rows.some(row=>row.status==='waiting'||row.status==='pending'))return 'running';
-  if(count===run.rows.length&&count>0)return 'success';
-  if(count>0)return 'partial';
-  return 'incomplete';
 }
 function respondScene(run,status,reason){
   run.status=status;
@@ -3320,7 +3354,7 @@ function advanceScenes(){
         row.status='skipped';row.reason=presence==='occupied'?'房间有人，保留设备状态。':'占用未知，保留设备状态。';continue;
       }
       let values=row.values;
-      if(row.climate){
+      if(sceneUsesTemperature(row)){
         const decision=climateDecision(model.weather,model.sensors[room?.key],device.state,roomPolicy(room?.key).fixedTarget);
         row.reason=decision.reason;
         if(!decision.values){row.status='skipped';continue;}
@@ -3331,7 +3365,7 @@ function advanceScenes(){
       if(command.status==='pending'){row.values=command.values;row.commandId=command.id;row.sentAt=at;}
       else row.reason+=(row.reason?' ':'')+command.reason;
     }
-    run.status=sceneTotals(run);
+    run.status=HabitatDevices.sceneTotals(run);
     if(run.status!=='running')run.finishedAt=at;
   }
   return changed;
@@ -3340,7 +3374,11 @@ const runLabels={running:'执行中',success:'全部成功',partial:'部分完�
 const actionLabels={waiting:'等待下发',pending:'等待回报',ok:'成功',failed:'失败',timeout:'超时未确认',denied:'拒绝执行',skipped:'已跳过'};
 function lateSceneReceipt(row){
   if(!row.lateAt)return '';
-  return '<small>后续确认 · '+safe(timeLabel(row.lateAt))+' · 回报版本 '+safe(row.receiptSeq)+'</small>';
+  return '<small>曾超时，后确认成功 · '+safe(timeLabel(row.lateAt))+' · 回报版本 '+safe(row.receiptSeq)+'</small>';
+}
+function sceneSummaryHistory(run){
+  if(!run.firstSummary)return '';
+  return '<small>首次汇总 · '+safe(timeLabel(run.firstSummary.at))+' · '+runLabels[run.firstSummary.status]+'</small>';
 }
 function sceneRunMarkup(run){
   if(!run)return '';
@@ -3350,14 +3388,14 @@ function sceneRunMarkup(run){
     const target=HabitatDevices.find(model,row.id);
     const device=canControl(target)?
       '<button type="button" data-action="find-device" data-id="'+safe(row.id)+'" title="查看设备状态和历史">'+name+'</button>':name;
-    const params=valueSummary(row.values,catalog[target?.type]);
+    const params=visibleValueSummary(target,row.values);
     items.push('<li><div>'+device+'<span class="outcome '+row.status+'">'+actionLabels[row.status]+'</span></div>'+
       (params?'<small>'+(row.status==='ok'?'':'目标：')+safe(params)+'</small>':'')+
       (row.reason&&row.reason!==actionLabels[row.status]?'<small>'+safe(row.reason)+'</small>':'')+lateSceneReceipt(row)+'</li>');
   }
   return '<section class="scene-result" id="sceneResult" aria-label="本次场景进度与结果" aria-live="polite"><h3>'+safe(run.name)+
     '<span class="outcome">'+runLabels[run.status]+'</span></h3>'+
-    (run.finishedAt?'<small>汇总于 '+safe(timeLabel(run.finishedAt))+'</small>':'')+'<ul>'+items.join('')+'</ul></section>';
+    (run.finishedAt?'<small>汇总于 '+safe(timeLabel(run.finishedAt))+'</small>':'')+sceneSummaryHistory(run)+'<ul>'+items.join('')+'</ul></section>';
 }
 function deviceSceneHistory(device){
   const items=[];
@@ -3365,10 +3403,10 @@ function deviceSceneHistory(device){
     if(run.actor!==activeUser&&!isAdmin())continue;
     const row=run.rows.find(item=>item.id===device.id);
     if(!row)continue;
-    const params=valueSummary(row.values,catalog[device.type]);
+    const params=visibleValueSummary(device,row.values);
     items.push('<li><strong>'+safe(run.name)+'</strong> · '+actionLabels[row.status]+'<br>'+safe(timeLabel(run.at))+
       (params?'<br>目标：'+safe(params):'')+(row.reason?'<br>'+safe(row.reason):'')+
-      (run.finishedAt?'<br>汇总于 '+safe(timeLabel(run.finishedAt))+' · '+runLabels[run.status]:'')+lateSceneReceipt(row)+'</li>');
+      (run.finishedAt?'<br>汇总于 '+safe(timeLabel(run.finishedAt))+' · '+runLabels[run.status]:'')+lateSceneReceipt(row)+sceneSummaryHistory(run)+'</li>');
   }
   if(!items.length)return '';
   return '<details class="workflow-detail" id="deviceSceneHistory"><summary>场景操作历史</summary><ul class="workflow-log">'+items.join('')+'</ul></details>';
@@ -3432,10 +3470,12 @@ function editSceneMarkup() {
     '<label class="field-label">需要的占用状态<select class="field-input" id="sceneConditionPresence"><option value="occupied">有人</option><option value="empty"'+(s.condition?.presence==='empty'?' selected':'')+'>无人</option></select></label>';
   return '<div class="panel-heading"><h2>配置场景</h2><button class="icon-button" data-action="cancel-scene" title="返回场景列表" aria-label="返回场景列表" data-icon="x"></button></div><label class="field-label">场景名称<input id="sceneName" class="field-input" value="'+safe(s.name)+'" maxlength="24" placeholder="例如：电影时间"></label><label class="field-label">添加智能设备<select class="field-input" id="sceneDevice" '+(available.length?'':'disabled')+'><option value="">'+(available.length?'选择设备':'没有其他可添加的设备')+'</option>'+available.map(f=>'<option value="'+f.id+'">'+safe(displayName(f))+'</option>').join('')+'</select></label>'+condition+s.entries.map(e=>{
     const f=model.furniture.find(x=>x.id===e.id);if(!f)return '';
-    const keys=sceneControls(f);
+    const availableKeys=sceneControls(f);
+    const seasonal=supportsSceneClimate(catalog[f.type]);
+    const keys=availableKeys.filter(key=>key!=='roomTemperature'&&(!e.climate||!['power','acMode'].includes(key)));
     return '<section class="scene-device"><div class="scene-device-head"><strong>'+safe(displayName(f))+'</strong><button class="icon-button danger" data-action="remove-scene-device" data-id="'+e.id+'" title="移出场景" aria-label="移出'+safe(displayName(f))+'" data-icon="trash"></button></div><div class="controls">'+keys.map(k=>'<div class="workflow-detail"><label class="condition-label"><input type="checkbox" data-param="'+k+'" data-entry="'+e.id+'"'+(Object.hasOwn(e.values,k)?' checked':'')+'>下发'+controls[k].label+'</label>'+
       controlHtml(k,e.values[k]??f.state[k]??false,f,true)+'</div>').join('')+'</div><label class="field-label">延时（秒）<input class="field-input" type="number" step="1" min="0" max="120" data-delay="'+e.id+'" value="'+(e.delay||0)+'"></label>'+
-      (keys.includes('roomTemperature')&&keys.includes('power')&&keys.includes('acMode')?'<label class="condition-label"><input type="checkbox" data-climate="'+e.id+'"'+(e.climate?' checked':'')+'>按季节与读数动态温控</label>':'')+'</section>' ;
+      (seasonal?'<label class="condition-label"><input type="checkbox" data-climate="'+e.id+'"'+(e.climate?' checked':'')+'>按季节与读数动态温控</label>':'')+'</section>' ;
   }).join('')+'<label class="condition-label"><input type="checkbox" id="sceneOnlyVacant"'+(s.onlyVacant?' checked':'')+'>仅操作无人房间的设备</label><div class="scene-editor-actions"><button class="button primary" data-action="save-scene"><span data-icon="check"></span>保存场景</button>'+(model.scenes.some(x=>x.id===s.id)?'<button class="button danger" data-action="delete-scene"><span data-icon="trash"></span>删除</button>':'')+'</div>';
 }
 function detailMarkup() {
@@ -3448,6 +3488,10 @@ function detailMarkup() {
     if(!edit&&!canControl(f)){
       const room=deviceRoom(f);
       return '<div class="detail-preview"><canvas id="itemPreview" aria-hidden="true" width="248" height="142"></canvas></div><div class="detail-title"><h2>'+safe(displayName(f))+'</h2></div><p class="detail-meta">'+safe((room?roomTitle(room)+' · ':'')+item.group)+'</p>'+(item.defaults?'<p class="panel-subtitle">当前成员没有这台设备的操作权限。</p>':'');
+    }
+    if(show3d){
+      const state=item.defaults?'<p class="device-report">'+safe(visibleValueSummary(f,f.state)+' ｜ '+reportLabel(f))+'</p>':'';
+      return '<div class="detail-preview"><canvas id="itemPreview" aria-hidden="true" width="248" height="142"></canvas></div><div class="detail-title"><h2>'+safe(displayName(f))+'</h2></div><p class="detail-meta">'+meta+'</p>'+state;
     }
     const fields=item.defaults&&!edit?'<div class="controls">'+Object.keys(item.defaults).filter(k=>canUseControls(f,[k])).map(k=>controlHtml(k,f.state[k],f)).join('')+(Object.hasOwn(item.defaults,'portion')?'<div class="control"><span id="feedTotal">累计 '+safe(settingLabel('portion',f.state.total||0,item))+'</span><button class="button primary" data-action="feed">立即出食</button></div>':'')+'</div>':'';
     return '<div class="detail-preview"><canvas id="itemPreview" aria-hidden="true" width="248" height="142"></canvas></div><div class="detail-title"><h2>'+safe(displayName(f))+'</h2>'+(item.defaults?'<span class="smart-mark" data-icon="bolt" title="智能设备"></span>':'')+'</div>'+
@@ -3489,7 +3533,7 @@ function detailMarkup() {
 let environmentRoom=null;
 const assistantSessions=new Map();
 function assistantSession(actor=activeUser){
-  if(!assistantSessions.has(actor))assistantSessions.set(actor,{target:null,messages:[],suggestion:null,text:'',offered:new Map()});
+  if(!assistantSessions.has(actor))assistantSessions.set(actor,{target:null,pendingBrightness:null,messages:[],suggestion:null,text:'',offered:new Map()});
   return assistantSessions.get(actor);
 }
 function assistantSay(actor,text,who='管家'){
@@ -3520,21 +3564,43 @@ function assistantMarkup(){
     confirmation+'<form id="assistantForm"><label class="field-label">对管家说<input name="message" id="assistantInput" class="field-input" maxlength="100" value="'+safe(session.text)+'" required></label><button class="button primary" type="submit">发送</button></form>'+
     '<div class="workflow-actions"><button class="button" data-action="assistant-suggest">找亮度建议</button>'+(isAdmin()?'<button class="button" data-action="assistant-family">全家场景建议</button>':'')+'</div>'+notices+preference;
 }
-function assistantFind(text,actor){
-  const session=assistantSession(actor);
-  const devices=model.furniture.filter(f=>f.placed!==false&&catalog[f.type].defaults);
+function assistantCandidates(text,devices){
   const exact=devices.filter(f=>text.includes(displayName(f))||text.includes(f.id));
-  if(exact.length)return exact.length===1?{device:exact[0]}:{ambiguous:true};
   const places=rooms.filter(room=>text.includes(roomTitle(room)));
-  const keywords=[['阅读灯','brightness'],['吸顶灯','brightness'],['灯','brightness'],['窗帘','curtain'],['空调','roomTemperature'],['冰箱','freezer'],['门锁','locked'],['电饭煲','riceMode'],['电视','volume'],['排风','power']];
+  if(places.length>1)return [];
+  if(exact.length)return exact.filter(f=>!places.length||places.includes(deviceRoom(f)));
+  const keywords=[['阅读灯','brightness'],['吸顶灯','brightness'],['落地灯','brightness'],['灯','brightness'],['窗帘','curtain'],['空调','roomTemperature'],['冰箱','freezer'],['门锁','locked'],['电饭煲','riceMode'],['电视','volume'],['排风','power']];
   const named=keywords.find(([name])=>text.includes(name));
-  if(places.length||named){
-    const matches=devices.filter(f=>(!places.length||places.includes(deviceRoom(f)))&&(!named||Object.hasOwn(f.state,named[1]))&&
-      (!['阅读灯','吸顶灯','排风'].includes(named?.[0])||displayName(f).includes(named[0])||catalog[f.type].name.includes(named[0])));
-    if(matches.length===1)return {device:matches[0]};
-    return {ambiguous:true};
+  if(!places.length&&!named)return null;
+  return devices.filter(f=>(!places.length||places.includes(deviceRoom(f)))&&(!named||Object.hasOwn(f.state,named[1]))&&
+    (!['阅读灯','吸顶灯','落地灯','排风'].includes(named?.[0])||displayName(f).includes(named[0])||catalog[f.type].name.includes(named[0])));
+}
+function assistantFind(text,actor){
+  const devices=model.furniture.filter(f=>f.placed!==false&&catalog[f.type].defaults);
+  // Keep a complete device name together even when its name contains a conjunction.
+  const exact=devices.filter(f=>text.includes(displayName(f)));
+  if(exact.length>1)return {ambiguous:true};
+  if(exact.length===1)text=text.replaceAll(displayName(exact[0]),exact[0].id);
+  let target=null;
+  const alternatives=/或|还是/.test(text)&&brightnessIntent(text)!==null;
+  for(const phrase of text.split(/或者|或是|还是|以及|还有|[或和与跟及、，,]/)){
+    const matches=assistantCandidates(phrase,devices);
+    if(matches===null){
+      if(alternatives)return {ambiguous:true};
+      continue;
+    }
+    if(matches.length!==1||target&&target.id!==matches[0].id)return {ambiguous:true};
+    target=matches[0];
   }
-  return {device:HabitatDevices.find(model,session.target)};
+  return {device:target||HabitatDevices.find(model,assistantSession(actor).target)};
+}
+function brightnessIntent(text){
+  if(/[？?]|是否|是不是|有没有|有没|多少|多亮|查询|查看|查一下|想知道|请问|[吗么][呀啊呢。！!\s]*$/u.test(text))return null;
+  const explicit=text.match(/(?:到|至|为|成)\s*(\d{1,3})\s*[%％]/);
+  if(explicit)return {value:Number(explicit[1])};
+  if(/亮一点|调亮/.test(text))return {delta:10};
+  if(/暗一点|调暗/.test(text))return {delta:-10};
+  return null;
 }
 function showPreferenceField(form){
   const device=HabitatDevices.find(model,form.elements.device.value);
@@ -3596,22 +3662,27 @@ function assistantSubmit(event){
     const session=assistantSession(actor);
     session.text='';assistantSay(actor,text,actorName(actor));
     const {device,ambiguous}=assistantFind(text,actor);
+    let intent=brightnessIntent(text);
+    if(device&&session.pendingBrightness&&!intent){
+      const reply=text.replace(/^(我指的是|我说的是|是|就选|选)/,'').replace(/[。！!\s]+$/u,'');
+      if(reply===displayName(device)||reply===device.id||reply.replace('的','')===displayName(device))intent=session.pendingBrightness;
+    }
+    const askingAdvice=/建议|推荐|习惯/.test(text);
+    session.pendingBrightness=!device&&!askingAdvice?intent:null;
     if(!device||!canControl(device,actor))session.target=null;
     if(device&&!canControl(device,actor))assistantSay(actor,'当前成员无权查看或调节这台设备。');
-    else if(/建议|推荐|习惯/.test(text)){
+    else if(askingAdvice){
       if(ambiguous)assistantSay(actor,'请补充房间和设备名称，我再查找对应建议。');
       else suggestBrightness(actor,device);
     }else if(!device||ambiguous){
       assistantSay(actor,'你指的是哪台设备？请说出房间和设备名称。');
     }else{
       session.target=device.id;
-      const explicit=text.match(/(?:到|至|为|成)\s*(\d{1,3})\s*[%％]/);
-      const lighter=/亮一点|调亮/.test(text),dimmer=/暗一点|调暗/.test(text);
-      if(explicit||lighter||dimmer){
+      if(intent){
         if(!Object.hasOwn(device.state,'brightness'))assistantSay(actor,'这台设备没有亮度调节能力。');
         else {
           const field=propertyControl(catalog[device.type],'brightness');
-          const value=explicit?Number(explicit[1]):clamp(device.state.brightness+(lighter?10:-10),field.min,field.max);
+          const value=intent.value??clamp(device.state.brightness+intent.delta,field.min,field.max);
           if(numberIn(value,field.min,field.max))requestAssistant(actor,device.id,value);
           else assistantSay(actor,'请输入 '+field.min+'～'+field.max+field.unit+' 的亮度。');
         }
@@ -3660,7 +3731,7 @@ function assistantAction(action,id){
     const session=assistantSession(actor),suggestion=session.suggestion;
     switch(action){
       case 'assistant-reset':
-        session.messages=[];session.target=null;session.text='';session.suggestion=null;break;
+        session.messages=[];session.target=null;session.pendingBrightness=null;session.text='';session.suggestion=null;break;
       case 'assistant-suggest':suggestBrightness(actor,HabitatDevices.find(model,session.target));break;
       case 'assistant-family':proposeFamilyScene(actor);break;
       case 'assistant-reject':
@@ -3687,6 +3758,11 @@ function assistantAction(action,id){
     }
     redrawState();
   });
+}
+function* ruleTargets(rule){
+  for(const [kind,ids] of Object.entries(rule)){
+    for(const id of ids)yield [kind,id];
+  }
 }
 function roomPolicy(roomId){
   return {...model.policy,...model.roomPolicies[roomId]};
@@ -3716,16 +3792,17 @@ function environmentMarkup(){
     const compatible=model.furniture.filter(f=>canControl(f,'system')&&Object.hasOwn(f.state,capability)&&
       needed.every(k=>propertyControl(catalog[f.type],k).writable)&&(key!=='fan'||catalog[f.type].automation==='ventilation'));
     const devices=compatible.filter(f=>deviceRoom(f)?.key===environmentRoom);
-    const chosen=devices.find(f=>f.id===rule[key]);
-    const options=[option('','不启用'),...devices.map(f=>option(f.id,displayName(f)))].join('').replace('value="'+rule[key]+'"','value="'+rule[key]+'" selected');
+    const selectedIds=rule[key]||[];
+    const chosen=devices.filter(f=>selectedIds.includes(f.id));
+    const options=devices.map(f=>'<label class="condition-label"><input type="checkbox" id="rule-device-'+key+'-'+safe(f.id)+'" data-rule="'+key+'" value="'+safe(f.id)+'"'+(selectedIds.includes(f.id)?' checked':'')+'>'+safe(displayName(f))+'</label>').join('');
     if(!devices.length){
       const locations=[...new Set(compatible.map(f=>deviceRoom(f)).filter(Boolean).map(roomTitle))];
       unavailable.push('<p><strong>'+title+'</strong><br>在本房间布放'+equipment+'后即可启用。'+safe(locations.length?'可用房间有'+locations.join('、')+'。':'')+'</p>');
       return '';
     }
-    const content=(chosen?'':'<p>'+safe(description)+'</p>')+'<label class="field-label">使用哪台设备<select class="field-input" data-rule="'+key+'">'+options+'</select></label>'+fields;
+    const content=(chosen.length?'':'<p>'+safe(description)+'</p>')+'<fieldset class="grant-group"><legend>参与设备（可多选）</legend>'+options+'</fieldset>'+fields;
     return '<details class="workflow-detail rule-card" id="rule-'+key+'"><summary>'+title+'<small>'+
-      safe(chosen?displayName(chosen)+' · '+description:'未启用')+'</small></summary>'+content+'</details>';
+      safe(chosen.length?chosen.map(displayName).join('、')+' · '+description:'未启用')+'</small></summary>'+content+'</details>';
   }
   const version='<details id="versionOptions" class="workflow-detail"><summary>版本与备份 · V'+model.level+'.0</summary><div class="workflow-actions">'+
     '<button class="button" data-action="backup">下载备份</button>'+(!advanced?'<button class="button" data-action="failed-upgrade" data-simulation-tool>模拟升级失败</button>':'')+
@@ -3766,7 +3843,11 @@ function saveEnvironment(event){
   if(!canEdit())return;
   const target=$('fixedTarget').value;
   const rule={};
-  for(const input of event.target.querySelectorAll('[data-rule]'))if(input.value)rule[input.dataset.rule]=input.value;
+  for(const input of event.target.querySelectorAll('[data-rule]:checked')){
+    const kind=input.dataset.rule;
+    if(!rule[kind])rule[kind]=[];
+    rule[kind].push(input.value);
+  }
   const fields={light:'brightness',fan:'power',ac:'roomTemperature'};
   const room=environmentRoom,level=model.level,instance=model.instance,policy={};
   const fixedTarget=target===''?null:Number(target);
@@ -3780,7 +3861,7 @@ function saveEnvironment(event){
   withCurrentPlan(function(){
     if(!canEdit()||level!==model.level||instance!==model.instance||(room&&!rooms.some(r=>r.key===room))){toast('房间或版本已变更，请重新选择房间。');return;}
     if(room&&model.level===2){
-      for(const [key,id] of Object.entries(rule)){
+      for(const [key,id] of ruleTargets(rule)){
         const f=HabitatDevices.find(model,id);
         if(!f||!Object.hasOwn(f.state,fields[key])||deviceRoom(f)?.key!==room||(key==='fan'&&catalog[f.type].automation!=='ventilation')){toast('规则中的目标设备已不在这个房间。');return;}
         try{
@@ -3790,6 +3871,11 @@ function saveEnvironment(event){
         }catch(error){toast(error.message);return;}
       }
       policy.fixedTarget=fixedTarget;
+      const previousTargets=Object.values(model.rules[room]||{}).flat();
+      const nextTargets=Object.values(rule).flat();
+      for(const id of nextTargets){
+        if(!previousTargets.includes(id)&&model.links[id])delete model.links[id].ruleSignature;
+      }
       model.rules[room]=rule;model.roomPolicies[room]=policy;
     }else model.policy.fixedTarget=fixedTarget;
     advanceRules();
@@ -3847,7 +3933,10 @@ function roomRuleDecision(key,device,roomId,reading,presence,vacant){
   if(vacant){
     return {values:leavingDry?{power:false,acMode:seasonalMode}:{power:false},reason:'持续无人达到 '+policy.vacancy+' 秒，关闭设备。'};
   }
-  if(leavingDry&&presence!=='occupied')return {values:{power:false,acMode:seasonalMode},reason:'湿度回落，结束除湿。等待房间有人后再调温。'};
+  if(leavingDry&&presence!=='occupied'){
+    const waiting=presence==='empty'?'连续无人尚未达到 '+policy.vacancy+' 秒':'房间占用未知';
+    return {values:{acMode:seasonalMode},reason:'湿度回落至 '+reading.humidity+'%，退出除湿。'+waiting+'，保持原启停状态。'};
+  }
   if(presence!=='occupied')return {reason:presence==='empty'?'持续无人时长尚未达到。':'占用未知，保留设备状态。'};
   if(key==='light'){
     if(reading.lux!=null&&reading.lux<policy.lowLux){
@@ -3862,7 +3951,7 @@ function roomRuleDecision(key,device,roomId,reading,presence,vacant){
   }
   const decision=climateDecision(model.weather,reading,device.state,policy.fixedTarget);
   if(leavingDry&&!decision.values){
-    decision.values={power:false,acMode:seasonalMode};
+    decision.values={acMode:seasonalMode};
     decision.reason='湿度回落，结束除湿。'+decision.reason.replace('保留空调状态。','');
   }
   return decision;
@@ -3875,15 +3964,14 @@ function ruleUpdates(){
     if(!reading)continue;
     const policy=roomPolicy(roomId);
     const presence=model.occupancy[roomId],vacant=presence==='empty'&&reading.emptySince!=null&&at-reading.emptySince>=policy.vacancy*1000;
-    for(const [key,id] of Object.entries(targets)){
+    for(const [key,id] of ruleTargets(targets)){
       const device=HabitatDevices.find(model,id);
       if(!canControl(device,'system')||deviceRoom(device)?.key!==roomId)continue;
       const link=model.links[id]||HabitatDevices.link(model,device);
       const holding=link.holdUntil>at;
       const signature=JSON.stringify([reading.at,presence,vacant,holding,link.holdUntil,link.online,key,
         model.weather.season,model.weather.outdoor,Object.values(policy)]);
-      const previous=model.ruleLog.findLast(row=>row.roomId===roomId&&row.deviceId===id);
-      if(previous?.signature===signature)continue;
+      if(link.ruleSignature===roomId+'|'+signature)continue;
       const decision=holding?{reason:'手动操作或场景已生效，'+timeLabel(link.holdUntil).slice(0,8)+' 前暂停自动调节。'}:
         !link.online?{reason:'设备离线，等待核实后重新判断。'}:roomRuleDecision(key,device,roomId,reading,presence,vacant);
       if(decision.values&&Object.entries(decision.values).every(([field,value])=>device.state[field]===value)){
@@ -3903,6 +3991,7 @@ function advanceRules(){
       if(command.status==='pending')row.commandId=command.id;
       else row.reason+=' '+command.reason;
     }
+    model.links[row.deviceId].ruleSignature=row.roomId+'|'+row.signature;
     model.ruleLog.push(row);
   }
   if(model.ruleLog.length>100)model.ruleLog.splice(0,model.ruleLog.length-100);
@@ -3911,7 +4000,7 @@ function advanceRules(){
 function renderRight() {
   const notice=$('assistantNotice');
   notice.hidden=true;
-  if(model.level===2&&!canEdit()){
+  if(model.level===2&&!canEdit()&&!show3d){
     const session=assistantSession();
     if(session.suggestion&&!canControl(HabitatDevices.find(model,session.suggestion.id)))session.suggestion=null;
     suggestBrightness(activeUser,null,true);
@@ -3930,15 +4019,18 @@ function renderRight() {
     for(const node of content.querySelectorAll('details[id]'))disclosures.set(node.id,node.open);
   }
   const oldForm=$('environmentForm');
-  const edits=oldForm?Array.from(oldForm.querySelectorAll('[data-edited]'),field=>[field.id?'#'+field.id:'[data-rule="'+field.dataset.rule+'"]',field.value]):[];
-  $('rightContent').innerHTML=tab==='scenes'?(sceneDraft?editSceneMarkup():sceneList()):tab==='detail'?detailMarkup():tab==='environment'?environmentMarkup():assistantMarkup();
+  const edits=oldForm?Array.from(oldForm.querySelectorAll('[data-edited]')):[];
+  $('rightContent').innerHTML=show3d?detailMarkup():tab==='scenes'?(sceneDraft?editSceneMarkup():sceneList()):tab==='detail'?detailMarkup():tab==='environment'?environmentMarkup():assistantMarkup();
   content.dataset.context=[model.instance,model.level,activeUser,tab,tab==='detail'?f?.id:'',tab==='environment'?environmentRoom:''].join('/');
   const form=$('environmentForm');
   if($('assistantPreference'))showPreferenceField($('assistantPreference'));
   if(form&&oldForm&&form.dataset.context===oldForm.dataset.context){
-    for(const [selector,value] of edits){
-      const field=form.querySelector(selector);
-      if(field){field.value=value;field.dataset.edited='true';}
+    for(const edited of edits){
+      const field=form.elements.namedItem(edited.id);
+      if(!field)continue;
+      if(field.type==='checkbox')field.checked=edited.checked;
+      else field.value=edited.value;
+      field.dataset.edited='true';
     }
   }
   hydrate($('rightContent'));
@@ -4070,6 +4162,10 @@ function performRightAction(action,id){
       if(!sceneDraft)return;
       if(!sceneDraft.name.trim()){$('sceneName').focus();toast('请输入场景名称');return;}
       if(!sceneDraft.entries.length){toast('请至少添加一台智能设备');return;}
+      for(const entry of sceneDraft.entries){
+        const device=HabitatDevices.find(model,entry.id);
+        if(device&&sceneUsesTemperature(entry)&&supportsSceneClimate(catalog[device.type]))setSeasonalClimate(entry,true);
+      }
       if(sceneDraft.entries.some(entry=>!entry.climate&&!Object.keys(entry.values).length)){toast('请为每台设备启用至少一个参数。');return;}
       if(sceneDraft.entries.some(entry=>!numberIn(entry.delay??0,0,120)||!Number.isInteger(entry.delay??0))){toast('动作延时须是 0～120 秒的整数。');return;}
       const before=structuredClone(model),index=model.scenes.findIndex(x=>x.id===sceneDraft.id);
@@ -4128,7 +4224,10 @@ function changeRight(e) {
       const entry=sceneDraft.entries.find(row=>row.id===(input.dataset.entry||input.dataset.delay||input.dataset.climate));
       if(!entry)return;
       if(input.dataset.delay)entry.delay=input.value===''?-1:Number(input.value);
-      if(input.dataset.climate)entry.climate=input.checked;
+      if(input.dataset.climate){
+        setSeasonalClimate(entry,input.checked);
+        renderRight();
+      }
       if(input.dataset.param){
         const key=input.dataset.param;
         if(input.checked)entry.values[key]=HabitatDevices.find(model,entry.id)?.state[key]??false;
@@ -4142,7 +4241,8 @@ function changeRight(e) {
   if(e.target.id==='sceneDevice'&&e.target.value){
     if(!isAdmin()||!sceneDraft)return;
     const f=model.furniture.find(f=>f.id===e.target.value);
-    sceneDraft.entries.push({id:f.id,values:{},delay:0,climate:false});renderRight();
+    const climate=supportsSceneClimate(catalog[f.type]);
+    sceneDraft.entries.push({id:f.id,values:{},delay:0,climate});renderRight();
   }else updateControl(e);
 }
 function hasFloorPlan() {
@@ -4224,7 +4324,7 @@ async function importPlan(e) {
       for(const row of run.rows){
         if(row.status==='pending'||row.status==='waiting'){row.status='denied';row.reason='由文件恢复，待执行动作已结束。';}
       }
-      run.status=sceneTotals(run);
+      run.status=HabitatDevices.sceneTotals(run);
     }
     replacePlan(next,'已导入房型 · '+next.furniture.length+' 件家具');
   };
@@ -4400,9 +4500,38 @@ function editTemplate(group){
 }
 function exportLedger(){
   syncStoredPlan();
-  const items=model.furniture.map(f=>({...f,name:displayName(f),roomId:deviceRoom(f)?.key??null}));
-  try{downloadJson(JSON.stringify({format:'habitat-inventory',version:2,coordinateSystem,items},null,2),'栖居-物品台账.json');$('ledgerMessage').textContent='已导出台账 '+items.length+' 件。';}
+  const items=model.furniture.map(f=>({id:f.id,name:f.name,type:f.type,roomId:deviceRoom(f)?.key??null,x:f.x,y:f.y,angle:f.angle,state:f.state,report:f.report}));
+  const roomNames={};
+  for(const id of Object.keys(model.roomOutlines))roomNames[id]=roomTitle({key:id});
+  const file={format:'habitat-inventory',version:3,coordinateSystem,roomNames,templates:model.templates,items};
+  try{downloadJson(JSON.stringify(file,null,2),'栖居-物品台账.json');$('ledgerMessage').textContent='已导出台账 '+items.length+' 件。门窗绑定随完整房型导出。';}
   catch(error){$('ledgerMessage').textContent=error.message;}
+}
+function ledgerRoom(row,names){
+  const id=row.roomId;
+  if(id==null)return null;
+  if(names)requireValid(Object.hasOwn(names,id)&&typeof names[id]==='string','物品 '+row.id+' 的来源房间无效。');
+  if(Object.hasOwn(model.roomOutlines,id))return id;
+  if(names){
+    const matches=Object.keys(model.roomOutlines).filter(key=>model.roomNames[key]===names[id]);
+    if(matches.length===1)return matches[0];
+  }
+  throw new Error('物品 '+row.id+' 找不到唯一匹配的房间 '+(names?.[id]||id)+'。');
+}
+function ledgerTemplateDefinition(template){
+  const defaults=templateSources[template.base].defaults||{};
+  const fields=Object.keys(defaults).map(key=>[template.defaults?.[key]??defaults[key],propertyControl(template,key)]);
+  return JSON.stringify([template.base,template.name,template.group,template.size,template.glyph,fields]);
+}
+function ledgerTypes(templates){
+  const matches=new Map();
+  for(const source of templateCatalog(templates).templates){
+    const definition=ledgerTemplateDefinition(source);
+    const candidates=model.templates.filter(t=>ledgerTemplateDefinition(t)===definition);
+    const target=candidates.find(t=>t.id===source.id)||(candidates.length===1?candidates[0]:null);
+    if(target)matches.set(source.id,target.id);
+  }
+  return matches;
 }
 async function importLedger(event){
   const file=event.target.files[0];event.target.value='';
@@ -4411,21 +4540,39 @@ async function importLedger(event){
   try{
     requireValid(file.size<=maxPlanFileSize,'请选择 5 MB 以内的台账文件。');
     const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
-    requireValid(data?.format==='habitat-inventory'&&(data.version===1||data.version===2&&data.coordinateSystem===coordinateSystem),'请选择栖居的物品台账 JSON 文件。');
+    requireValid(data?.format==='habitat-inventory'&&(data.version===1||[2,3].includes(data.version)&&data.coordinateSystem===coordinateSystem),'请选择栖居的物品台账 JSON 文件。');
+    if(data.version===3)requireValid(record(data.roomNames)&&Array.isArray(data.templates),'台账缺少房间或类型配置。');
     await withCurrentPlan(function(){
       if(!canEdit()||houseId!==target)return;
+      const types=data.version===3?ledgerTypes(data.templates):null;
+      const merged=new Map(model.furniture.map(f=>[f.id,f]));
+      let awaiting=0;
       const ids=index(data.items,function(row){
-        position(row);
-        if(data.version===1)return {...row,x:row.x+model.legacyOffset.x,y:row.y+model.legacyOffset.y};
-        return row;
+        const point=position(row);
+        if(data.version===1){point.x+=model.legacyOffset.x;point.y+=model.legacyOffset.y;}
+        const roomId=ledgerRoom(row,data.version===3?data.roomNames:null);
+        let type=row.type;
+        if(types&&!Object.hasOwn(builtInCatalog,type))type=types.get(type);
+        requireValid(Object.hasOwn(catalog,type),'物品 '+row.id+' 找不到匹配的类型 '+row.type+'。');
+        const existing=merged.get(row.id);
+        if(existing)requireValid(existing.type===type,'物品 '+row.id+' 的类型与当前记录冲突。');
+        const item={...row,...point,type,roomId,placed:false,openingId:null,hostId:null};
+        if(existing&&existing.placed!==false){
+          // A ledger can update an item. Only a layout can change its door, window or support.
+          if(existing.openingId||existing.hostId){
+            requireValid(existing.x===point.x&&existing.y===point.y,'物品 '+row.id+' 已绑定门窗或承载物，请在户型图中移动。');
+          }
+          Object.assign(item,{placed:true,openingId:existing.openingId,hostId:existing.hostId,angle:existing.angle});
+        }else awaiting++;
+        merged.set(row.id,item);
+        return item;
       });
-      const merged=model.furniture.filter(f=>!ids.has(f.id)).concat([...ids.values()]);
-      const draft={...model,furniture:merged};
+      const draft={...model,furniture:[...merged.values()]};
       const next=decodePlan(encodePlan(draft));
       const before=structuredClone(model);model.furniture=next.furniture;
       if(!save()){model=before;throw new Error('浏览器存储写入失败。');}
       remember(before);redrawState();renderLedger();
-      $('ledgerMessage').textContent='已导入 '+ids.size+' 件，按标识合并。';
+      $('ledgerMessage').textContent='已导入 '+ids.size+' 件，按标识合并。'+(awaiting?'其中 '+awaiting+' 件待布放。':'');
     });
   }catch(error){$('ledgerMessage').textContent='导入失败，台账保留原数据。'+(error instanceof SyntaxError?' JSON 格式无效。':error.message);}
 }
@@ -4603,7 +4750,7 @@ $('cancelAccess').onclick=function(){$('accessDialog').close();};
 $('accessDialog').onclose=function(){accessDraft=null;};
 $('activeUser').onchange=function(){
   const previousSession=assistantSession();
-  previousSession.target=null;previousSession.text='';
+  previousSession.target=null;previousSession.pendingBrightness=null;previousSession.text='';
   activeUser=this.value;
   try{sessionStorage.setItem('habitat-demo-user',activeUser);}catch{}
   $('dailyRoom').value='';setEditing(false);

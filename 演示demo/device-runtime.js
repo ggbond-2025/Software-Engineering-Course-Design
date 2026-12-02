@@ -44,6 +44,7 @@ const HabitatDevices = {
     const report={seq:link.current.seq+1,at,values:state,patch:values,source,actor,requestId,takeover};
     link.previous=link.current;
     link.current=report;
+    if(!link.online&&takeover&&plan.level===2)link.offlineManual=true;
     if(deliver)this.report(plan,device,report,false,holdSeconds);
     return report;
   },
@@ -53,10 +54,12 @@ const HabitatDevices = {
     const report={seq:link.current.seq,values:{...link.current.values},source,at:this.now(plan)};
     return this.report(plan,device,report,reconnect);
   },
-  reconnect(plan,device) {
+  reconnect(plan,device,holdSeconds=plan.policy.hold) {
     const link=this.link(plan,device);
     link.online=true;
     this.snapshot(plan,device,true);
+    if(link.offlineManual&&plan.level===2)link.holdUntil=device.report.at+holdSeconds*1000;
+    delete link.offlineManual;
   },
   queue(plan,device,request) {
     const previous=plan.commands.find(row=>row.id===request.id);
@@ -99,6 +102,28 @@ const HabitatDevices = {
     if(command.status==='timeout')command.lastConfirmedAt=device.report.at;
     command.finishedAt=this.now(plan);
   },
+  sceneTotals(run){
+    const count=run.rows.filter(row=>row.status==='ok').length;
+    if(run.rows.some(row=>row.status==='waiting'||row.status==='pending'))return 'running';
+    if(count===run.rows.length&&count>0)return 'success';
+    if(count>0)return 'partial';
+    return 'incomplete';
+  },
+  updateSceneReceipts(run){
+    let changed=false;
+    let latest=run.finishedAt||0;
+    for(const row of run.rows){
+      if(!row.lateAt||!row.receiptSeq||!['timeout','pending'].includes(row.status))continue;
+      row.status='ok';
+      row.reason=(row.reason||'').replace('超时，结果未确认','').trim();
+      latest=Math.max(latest,row.lateAt);
+      changed=true;
+    }
+    if(!changed)return;
+    if(run.finishedAt&&!run.firstSummary)run.firstSummary={status:run.status,at:run.finishedAt};
+    run.status=this.sceneTotals(run);
+    if(run.status!=='running')run.finishedAt=latest;
+  },
   checkReceipt(plan,device,command,deliverLate=false) {
     const link=this.link(plan,device);
     if(command.status!=='timeout'||command.deviceId!==device.id)return;
@@ -120,7 +145,7 @@ const HabitatDevices = {
     command.reason=deliverLate?'原请求的迟到回执已确认':'查到原请求成功回执，已确认';
     for(const run of plan.runs){
       const row=run.rows.find(item=>item.commandId===command.id);
-      if(row){row.lateAt=at;row.receiptSeq=receipt.seq;}
+      if(row){row.lateAt=at;row.receiptSeq=receipt.seq;this.updateSceneReceipts(run);}
     }
   },
 };
