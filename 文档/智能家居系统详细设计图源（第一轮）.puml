@@ -1,0 +1,58 @@
+@startuml ledger_model
+skinparam backgroundColor white
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 16
+skinparam defaultFontColor #253B49
+skinparam shadowing false
+skinparam dpi 220
+skinparam classBackgroundColor #FAFCFD
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam classBorderColor #4D6676
+skinparam arrowColor #425E70
+skinparam linetype polyline
+skinparam nodesep 95
+skinparam ranksep 52
+hide empty members
+hide circle
+class "房屋" as H
+class "房间" as R
+class "类型模板" as T
+class "能力配置" as C
+class "台账物品" as I
+class "设备实例" as D
+H "1" -right- "0..*" R
+H "1" -down- "0..*" T
+T "1" -down- "0..*" C
+T "1" -right- "0..*" I
+R "0..1" -down- "0..*" I
+I "1" -down- "0..1" D
+@enduml
+
+@startuml ledger_import
+skinparam backgroundColor white
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 16
+skinparam defaultFontColor #253B49
+skinparam shadowing false
+skinparam dpi 180
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam arrowColor #425E70
+skinparam sequenceMessageAlign center
+hide footbox
+participant "台账页面" as UI
+participant "FastAPI 业务模块" as API
+database "SQLite 数据接口" as DB
+UI -> API : 提交台账文件
+API -> API : 核对会话和房屋，解析并检查字段
+API -> DB : 开启写事务，读取目标房间、模板及既有标识
+API -> API : 逐条核对引用、标识与绑定
+alt 全部有效
+  API -> DB : 写入物品与设备实例，提交事务
+  API --> UI : 返回处理条数，重新查询
+else 引用冲突或写入失败
+  API -> DB : 回滚本次事务
+  API --> UI : 返回错误位置和原因，原台账保留
+end
+@enduml

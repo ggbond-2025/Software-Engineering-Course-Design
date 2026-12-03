@@ -1,0 +1,152 @@
+@startuml architecture
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+skinparam nodesep 28
+skinparam ranksep 25
+rectangle "展示层\nReact 页面" as ui
+rectangle "策略层\n意图转动作计划" as policy
+rectangle "控制层\n校验、调度与确认" as control
+rectangle "设备层\n适配器与模拟器" as devices
+rectangle "数据层\n查询与事务接口" as data
+ui -right-> policy
+policy -right-> control
+control -right-> devices
+ui -down-> data : 经业务 API
+policy -down-> data
+control -down-> data
+devices -down-> data : 适配器读配置
+@enduml
+
+@startuml model
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+hide empty members
+hide circle
+skinparam linetype polyline
+skinparam nodesep 32
+skinparam ranksep 37
+class "类型模板" as tpl {
+  类型标识
+}
+class "能力配置" as cap {
+  键、类型、范围
+  单位、读写性
+}
+class "台账物品" as item {
+  物品标识
+}
+class "设备实例" as dev {
+  设备标识、在线状态
+}
+class "控制命令" as cmd {
+  请求标识、能力、目标值
+}
+class "确认回报" as rpt {
+  设备版本、确认时间
+  来源、实际值
+}
+tpl -right-> item : 可被多件物品采用
+item -right-> dev : 最多绑定一台
+tpl -down-> cap : 配置零或多项
+dev -right-> rpt : 按版本记录
+dev -down-> cmd : 可接收多条
+cmd -right-> rpt : 按请求标识关联
+@enduml
+
+@startuml device_sequence
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+hide footbox
+skinparam ParticipantPadding 6
+skinparam sequenceMessageAlign center
+participant "展示层" as UI
+participant "策略层" as P
+participant "控制层" as C
+participant "设备适配器" as D
+database "数据接口" as S
+UI -> P : 提交设备、能力与目标值
+P -> C : 单项动作和原请求标识
+C -> S : 读取现权与设备配置
+C -> C : 校验权限、能力及原请求
+C -> S : 登记命令
+C --> P : 已受理
+P --> UI : 202，保留确认值
+C -> D : 下发已校验的命令
+D --> C : 原请求回执、实值与版本
+C -> S : 提交回执、历史与确认状态
+C --> UI : 事务提交后经 WebSocket 推送
+@enduml
+
+@startuml scene_sequence
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+hide footbox
+skinparam ParticipantPadding 8
+skinparam sequenceMessageAlign center
+actor "成员" as U
+participant "场景策略" as S
+participant "控制层" as C
+participant "设备适配器" as D
+U -> S : 运行场景
+S -> C : 提交动作及延时
+C -> C : 预检场景与全部目标权限
+C -> D : 执行第一项
+D --> C : 确认成功
+... 延时期间，管理员经授权接口撤回第二项目标权限 ...
+C -> C : 到期复核现权
+C --> S : 第二项拒绝，零下发
+S --> U : 第一项成功，场景部分完成
+@enduml
+

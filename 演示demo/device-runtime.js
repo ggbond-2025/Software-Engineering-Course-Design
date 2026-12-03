@@ -74,7 +74,8 @@ const HabitatDevices = {
     command.outcome=link.online?link.mode:'silent';
     command.due=at+(['silent','lost','delayed'].includes(command.outcome)?1600:450);
     link.mode='normal';
-    if(!previous)plan.commands.push(command);
+    if(previous)plan.commands.splice(plan.commands.indexOf(previous),1);
+    plan.commands.push(command);
     return command;
   },
   settle(plan,command) {
