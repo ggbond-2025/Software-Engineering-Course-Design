@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>网关现场面板</title>
+  <style>
+    body {
+      max-width: 700px;
+      margin: 6vh auto;
+      padding: 18px;
+      background: #f4f5ef;
+      color: #253e32;
+      font: 16px/1.6 system-ui;
+    }
+    button,
+    select,
+    input {
+      font: inherit;
+      padding: 6px 12px;
+      margin: 4px;
+    }
+    output {
+      display: block;
+    }
+    code {
+      font-size: 22px;
+    }
+  </style>
+  <h1>网关现场面板</h1>
+  <p id="status"></p>
+  <button data-action="code">生成现场配对码</button
+  ><code id="code"></code
+  ><output id="error"></output>
+  <p>
+    <button data-action="disconnect">断开网关</button
+    ><button data-action="reconnect">重新连接</button>
+  </p>
+  <label
+    >电器类型
+    <select id="kind">
+      <option value="lamp">吸顶灯</option>
+      <option value="readingLamp">阅读灯</option>
+      <option value="floorLamp">落地灯</option>
+      <option value="curtain">窗帘</option>
+      <option value="airConditioner">空调</option>
+      <option value="tv">电视</option>
+      <option value="smartLock">智能门锁</option>
+    </select></label
+  ><button data-action="add">添置电器</button>
+  <fieldset>
+    <legend>现场环境读数</legend>
+    <label>室温（℃）<input id="indoor" type="number" step="any" value="26"></label>
+    <label>相对湿度（%）<input id="humidity" type="number" step="any" min="0" max="100"></label>
+  </fieldset>
+  <div id="devices"></div>
+  <script>
+    function renderDevices(d) {
+      const box = document.querySelector("#devices");
+      const html = d.children
+        .map(
+          (c) =>
+            "<section><h2>" +
+            c.name +
+            "</h2><p>" +
+            c.childId +
+            " · " +
+            (c.online ? "在线" : "离线") +
+            " · 收到下发 " +
+            (c.deliveries ?? "此前未记录") +
+            " 次 · 实际执行 " +
+            c.executions +
+            " 次</p><p>" +
+            JSON.stringify(c.values) +
+            "</p>" +
+            [
+              ["snapshot", "发送本次快照"],
+              ["press", "现场开关"],
+              ["child-online", "切换电器连接"],
+              ["sample", "现场温度采样"],
+              ["reject-next", "拒绝下一条命令"],
+              ["silent-next", "下一条无应答"],
+              ["hold-sample", "暂存采样"],
+              ["release-sample", "补送采样"],
+              ["hold-report", "暂存设备回报"],
+              ["release-report", "补送回报"],
+            ]
+              .map(
+                ([a, l]) =>
+                  '<button data-action="' +
+                  a +
+                  '" data-id="' +
+                  c.childId +
+                  '">' +
+                  l +
+                  "</button>",
+              )
+              .join("") +
+            "</section>",
+        )
+        .join("");
+      if (box.dataset.view !== html) {
+        box.innerHTML = html;
+        box.dataset.view = html;
+      }
+    }
+    async function refresh() {
+      const d = await (await fetch("/status")).json();
+      document.querySelector("#status").textContent =
+        (d.connected ? "已连接" : "等待连接") +
+        " · " +
+        d.children.length +
+        " 台电器 · " +
+        d.id;
+      document.querySelector("#code").textContent = d.pairingCode || "";
+      if (window.renderDevices) renderDevices(d);
+    }
+    document.onclick = async (e) => {
+      const b = e.target.closest("[data-action]");
+      if (!b) return;
+      const readings = {};
+      for (const [selector, metric] of [["#indoor", "temperature"], ["#humidity", "humidity"]]) {
+        const value = document.querySelector(selector).value;
+        if (value !== "") readings[metric] = Number(value);
+      }
+      const r = await fetch("/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: b.dataset.action,
+          ...(["sample", "hold-sample"].includes(b.dataset.action) ? {values: readings} : {}),
+          childId: b.dataset.id,
+          type: document.querySelector("#kind")?.value,
+        }),
+      });
+      document.querySelector("#error").textContent = r.ok
+        ? ""
+        : (await r.json()).detail;
+      await refresh();
+    };
+    refresh();
+    setInterval(refresh, 900);
+  </script>
+</html>

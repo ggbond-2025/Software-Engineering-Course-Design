@@ -1,0 +1,326 @@
+"""Run with python -m gateway.simulator --station desk --port 8011."""
+
+import argparse
+import json
+import os
+import threading
+import time
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request as HttpRequest
+from urllib.request import urlopen
+from uuid import uuid4
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+from .identity import gateway_key
+
+
+class Station:
+    def __init__(self, path, backend):
+        self.path = path
+        self.backend = backend.rstrip("/")
+        self.lock = threading.RLock()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.data = (
+            json.loads(path.read_text(encoding="utf-8"))
+            if path.exists()
+            else {"id": str(uuid4()), "children": []}
+        )
+        self.save()
+        self.key = gateway_key(self.data["id"])
+        self.online = True
+        self.connection = None
+        self.code = None
+        self.held = {}
+        self.routes = {}
+        self.error = ""
+
+    def save(self):
+        draft = self.path.with_suffix(".tmp")
+        draft.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
+        draft.replace(self.path)
+
+    def send(self, route, **data):
+        url = self.backend + "/api/gateway/" + self.data["id"] + "/" + route
+        request = HttpRequest(
+            url,
+            json.dumps({"connection": self.connection, **data}).encode(),
+            {"Content-Type": "application/json", "X-Gateway-Key": self.key},
+        )
+        try:
+            with urlopen(request, timeout=3) as response:
+                return json.load(response)
+        except HTTPError as e:
+            detail = json.load(e)
+            if route == "poll" and detail.get("field") == "connection":
+                self.connection = None
+            raise ValueError(detail.get("message", "请求失败")) from e
+        except OSError:
+            self.connection = None
+            self.routes = {}
+            raise
+
+    def inventory(self):
+        children = [
+            {k: c[k] for k in ("childId", "type", "name")}
+            for c in self.data["children"]
+            if c.get("online", True)
+        ]
+        return self.send("inventory", children=children)
+
+    def tick(self):
+        if not self.online:
+            return
+        if not self.connection:
+            self.connection = self.send("connect")["connection"]
+            self.code = None
+            self.inventory()
+        batch = self.send("poll")
+        self.routes = {r["childId"]: r for r in batch["routes"]}
+        if not batch.get("codeActive"):
+            self.code = None
+        if batch.get("wantInventory"):
+            self.inventory()
+        for cmd in batch["commands"]:
+            child = self.child(cmd["childId"])
+            if (
+                not child["online"]
+                or self.routes.get(child["childId"], {}).get("mapping")
+                != cmd["mapping"]
+            ):
+                continue
+            child["deliveries"] = child.get("deliveries", 0) + 1
+            self.save()
+            # The receipt and physical state survive lost responses and simulator restarts.
+            if child.get("silentRequest") == cmd["id"]:
+                continue
+            mode = child.pop("nextMode", "normal")
+            if mode == "silent":
+                child["silentRequest"] = cmd["id"]
+                self.save()
+                continue
+            if mode == "reject":
+                self.save()
+                self.send(
+                    "report",
+                    **self.routes[child["childId"]],
+                    source="reject",
+                    commandId=cmd["id"],
+                )
+                continue
+            receipt = child["receipts"].get(cmd["id"])
+            if not receipt:
+                child["values"].update(cmd["values"])
+                child["seq"] += 1
+                child["executions"] += 1
+                receipt = dict(values=dict(child["values"]), seq=child["seq"])
+                child["receipts"][cmd["id"]] = receipt
+                self.save()
+            self.send(
+                "report",
+                **self.routes[child["childId"]],
+                source="receipt",
+                commandId=cmd["id"],
+                **receipt,
+            )
+        self.error = ""
+
+    def child(self, key):
+        for child in self.data["children"]:
+            if child["childId"] == key:
+                return child
+        raise ValueError("找不到子设备")
+
+    def act(self, payload):
+        action = payload.get("action")
+        if action == "disconnect":
+            if self.connection:
+                self.send("disconnect")
+            self.online = False
+            self.connection = None
+            self.code = None
+        elif action == "reconnect":
+            self.online = True
+            self.connection = None
+            self.tick()
+        elif action == "code":
+            if not self.online:
+                raise ValueError("网关离线")
+            self.tick()
+            self.code = self.send("code")["pairingCode"]
+        elif action in ("reject-next", "silent-next"):
+            self.child(payload.get("childId"))["nextMode"] = action.split("-")[0]
+            self.save()
+        elif action == "add":
+            kind = payload.get("type", "lamp")
+            config = Path(__file__).resolve().parents[1] / "backend" / "config"
+            templates = json.loads(
+                (config / "templates.json").read_text(encoding="utf-8")
+            )
+            caps = json.loads(
+                (config / "capabilities.json").read_text(encoding="utf-8")
+            )
+            template = next(
+                (t for t in templates if t["id"] == kind and t["keys"]), None
+            )
+            if not template:
+                raise ValueError("请选择电器类型")
+            values = {}
+            for k in template["keys"]:
+                cap = caps[k]
+                if cap["valueType"] == "boolean":
+                    values[k] = False
+                elif cap["valueType"] == "enum":
+                    values[k] = cap["options"][0]
+                else:
+                    values[k] = cap["min"]
+            self.data["children"].append(
+                dict(
+                    childId=str(uuid4()),
+                    type=kind,
+                    name=template["name"] + " " + str(len(self.data["children"]) + 1),
+                    online=True,
+                    values=values,
+                    seq=0,
+                    deliveries=0,
+                    executions=0,
+                    receipts={},
+                )
+            )
+            self.save()
+            if self.online:
+                self.tick()
+                self.inventory()
+        elif action in ("hold-sample", "hold-report"):
+            self.tick()
+            c = self.child(payload.get("childId"))
+            r = self.routes.get(c["childId"])
+            if not r:
+                raise ValueError("先关联电器")
+            kind = action.split("-")[1]
+            c["seq"] += 1
+            self.save()
+            if kind == "sample":
+                packet = dict(childId=c["childId"], connection=self.connection, sampleToken=r["sampleToken"],
+                              seq=c["seq"], values=payload.get("values", {"temperature": 29}))
+            else:
+                packet = dict(r, connection=self.connection, seq=c["seq"],
+                              values=dict(c["values"]), source="physical")
+            self.held[kind] = packet
+        elif action in ("release-sample", "release-report"):
+            kind = action.split("-")[1]
+            if kind not in self.held:
+                raise ValueError("没有暂存的现场读数")
+            self.send(kind, **self.held[kind])
+        elif action in ("snapshot", "press", "child-online", "sample"):
+            child = self.child(payload.get("childId"))
+            if action == "child-online":
+                child["online"] = not child["online"]
+                self.save()
+                if self.online:
+                    self.inventory()
+                return
+            if self.online and child["online"]:
+                self.tick()
+            if action == "press":
+                if "power" not in child["values"]:
+                    raise ValueError("此电器无电源开关")
+                child["values"]["power"] = not child["values"]["power"]
+            child["seq"] += 1
+            self.save()
+            if not self.online or not child["online"]:
+                if action == "press":
+                    return
+                raise ValueError("网关或电器离线")
+            target = self.routes.get(child["childId"])
+            if not target:
+                raise ValueError("请先在应用中指认本屋台账")
+            if action == "sample":
+                self.send(
+                    "sample",
+                    childId=child["childId"],
+                    sampleToken=target["sampleToken"],
+                    seq=child["seq"],
+                    values=payload.get("values", {"temperature": 26}),
+                )
+            else:
+                self.send(
+                    "report",
+                    **target,
+                    seq=child["seq"],
+                    values=child["values"],
+                    source="snapshot" if action == "snapshot" else "physical",
+                )
+        else:
+            raise ValueError("未知操作")
+
+
+def application(station):
+    app = FastAPI()
+
+    @app.get("/", response_class=HTMLResponse)
+    def panel():
+        return Path(__file__).with_name("panel.html").read_text(encoding="utf-8")
+
+    @app.get("/status")
+    def status():
+        with station.lock:
+            return dict(
+                station.data,
+                online=station.online,
+                connected=bool(station.connection),
+                pairingCode=station.code,
+                error=station.error,
+            )
+
+    @app.post("/action")
+    def action(payload: dict, request: Request):
+        origin = request.headers.get("origin")
+        if origin and origin != str(request.base_url).rstrip("/"):
+            raise HTTPException(403)
+        with station.lock:
+            try:
+                station.act(payload)
+            except (ValueError, OSError) as e:
+                raise HTTPException(409, str(e)) from e
+            return {"ok": True}
+
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--backend", default="http://127.0.0.1:8000")
+    parser.add_argument("--port", type=int, default=8011)
+    parser.add_argument("--station", default="home")
+    args = parser.parse_args()
+    folder = Path(
+        os.environ.get(
+            "SMART_HOME_GATEWAY_CONFIG",
+            Path(__file__).resolve().parents[1] / "data" / "gateways",
+        )
+    )
+    if not args.station.replace("-", "").replace("_", "").isalnum():
+        parser.error("invalid station name")
+    station = Station(folder / (args.station + ".json"), args.backend)
+
+    def work():
+        while True:
+            with station.lock:
+                try:
+                    station.tick()
+                except (OSError, ValueError) as e:
+                    station.error = str(e)
+            time.sleep(0.5)
+
+    threading.Thread(target=work, daemon=True).start()
+    uvicorn.run(
+        application(station), host="127.0.0.1", port=args.port, access_log=False
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,138 @@
+{
+  "format": "furniture-ledger",
+  "version": 1,
+  "coordinateSystem": "top-left-grid",
+  "typeRefs": {
+    "t-05ba5a95df0c441fb4ad22ba81f97650": {
+      "name": "可调阅读灯",
+      "category": "照明",
+      "kind": "device",
+      "size": [
+        0.24,
+        0.24,
+        0.43
+      ],
+      "icon": "readingLamp",
+      "images": [
+        "builtin/readingLamp"
+      ],
+      "capabilities": [
+        {
+          "key": "power",
+          "valueType": "boolean",
+          "access": "readWrite"
+        },
+        {
+          "key": "brightness",
+          "valueType": "number",
+          "access": "readWrite",
+          "min": 1,
+          "max": 80,
+          "unit": "%"
+        },
+        {
+          "key": "kelvin",
+          "valueType": "number",
+          "access": "readWrite",
+          "min": 2200,
+          "max": 6500,
+          "unit": "K"
+        }
+      ]
+    },
+    "lamp": {
+      "name": "智能吸顶灯",
+      "category": "照明",
+      "kind": "device",
+      "size": [
+        0.48,
+        0.48,
+        0.1
+      ],
+      "icon": "lamp",
+      "images": [
+        "builtin/lamp"
+      ],
+      "capabilities": [
+        {
+          "key": "power",
+          "valueType": "boolean",
+          "access": "readWrite"
+        },
+        {
+          "key": "brightness",
+          "valueType": "number",
+          "access": "readWrite",
+          "min": 1,
+          "max": 100,
+          "unit": "%"
+        },
+        {
+          "key": "kelvin",
+          "valueType": "number",
+          "access": "readWrite",
+          "min": 2200,
+          "max": 6500,
+          "unit": "K"
+        }
+      ]
+    },
+    "desk": {
+      "name": "书桌",
+      "category": "书房",
+      "kind": "furniture",
+      "size": [
+        1.2,
+        0.62,
+        0.74
+      ],
+      "icon": "desk",
+      "images": [
+        "builtin/desk"
+      ],
+      "capabilities": []
+    }
+  },
+  "roomRefs": {
+    "kids": "儿童房",
+    "living": "客厅"
+  },
+  "items": [
+    {
+      "itemId": "i-2acd4372e7a44feba5464ea1df7ffbeb",
+      "typeId": "t-05ba5a95df0c441fb4ad22ba81f97650",
+      "name": "测试设备甲",
+      "roomId": "kids",
+      "x": 16,
+      "y": 9,
+      "angle": 0,
+      "placed": false,
+      "enabled": true,
+      "deviceId": "d-735f31c7f15d46f3a8d33867b08a59eb"
+    },
+    {
+      "itemId": "i-3c52c47e5eb94175a70ef0a51fdfbcf7",
+      "typeId": "lamp",
+      "name": "客厅顶灯",
+      "roomId": "living",
+      "x": 3,
+      "y": 6,
+      "angle": 0,
+      "placed": false,
+      "enabled": true,
+      "deviceId": "d-d672f0b95f944faea368d1ec876bef11"
+    },
+    {
+      "itemId": "i-ed1a37c4f3c5441fa8f22bb1bdadd3fa",
+      "typeId": "desk",
+      "name": "儿童书桌",
+      "roomId": "kids",
+      "x": 8,
+      "y": 5,
+      "angle": 0,
+      "placed": false,
+      "enabled": true,
+      "deviceId": null
+    }
+  ]
+}

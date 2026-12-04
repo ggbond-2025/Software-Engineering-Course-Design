@@ -8,6 +8,9 @@ const HabitatDevices = {
     return plan.furniture.find(item=>item.id===id);
   },
   link(plan,device) {
+    if(plan.managedGateway){
+      return plan.links[device.id]||{online:false,mode:'normal',history:[],holdUntil:0,confirmed:0};
+    }
     if(!Object.hasOwn(plan.links,device.id)){
       const at=device.report?.at||this.now(plan);
       const initial={seq:1,at,values:{...device.state},source:device.report?.source||'接入核实'};
@@ -18,8 +21,9 @@ const HabitatDevices = {
     return plan.links[device.id];
   },
   report(plan,device,report,reconnect=false,holdSeconds=null) {
+    if(plan.managedGateway)return false;
     const link=this.link(plan,device);
-    if(!link.online||report.seq<link.confirmed||(!reconnect&&report.seq===link.confirmed))return false;
+    if(!link.online||link.awaitingSnapshot&&!reconnect||report.seq<link.confirmed||(!reconnect&&report.seq===link.confirmed))return false;
     link.confirmed=report.seq;
     device.state={...report.values};
     device.report={source:report.source,at:report.at};
@@ -55,11 +59,18 @@ const HabitatDevices = {
     return this.report(plan,device,report,reconnect);
   },
   reconnect(plan,device,holdSeconds=plan.policy.hold) {
+    if(plan.managedGateway)return false;
     const link=this.link(plan,device);
-    link.online=true;
-    this.snapshot(plan,device,true);
+    link.online=true;link.awaitingSnapshot=true;
+    link.connection=(link.connection||0)+1;
+  },
+  confirmConnection(plan,device,holdSeconds=plan.policy.hold){
+    const link=this.link(plan,device);
+    if(!link.online||!link.awaitingSnapshot)return false;
+    if(!this.snapshot(plan,device,true))return false;
+    link.awaitingSnapshot=false;
     if(link.offlineManual&&plan.level===2)link.holdUntil=device.report.at+holdSeconds*1000;
-    delete link.offlineManual;
+    delete link.offlineManual;return true;
   },
   queue(plan,device,request) {
     const previous=plan.commands.find(row=>row.id===request.id);
@@ -67,7 +78,8 @@ const HabitatDevices = {
     const link=this.link(plan,device);
     const at=this.now(plan);
     const command=previous||{...request,deviceId:device.id,at,attempt:0,executions:0};
-    command.attempt++;
+    if(link.awaitingSnapshot||!link.online)return {status:'denied',reason:'设备离线或等待本次连接快照，零下发。'};
+    command.connection=link.connection||0;command.attempt++;
     command.status='pending';
     command.finishedAt=null;
     command.reason='等待设备回报';
@@ -85,7 +97,9 @@ const HabitatDevices = {
       command.status='denied';command.reason='设备已移除';command.finishedAt=this.now(plan);return;
     }
     const link=this.link(plan,device);
-    if(!link.online||command.outcome==='silent'){
+    if(link.awaitingSnapshot||(command.connection||0)!==(link.connection||0)){
+      command.status='denied';command.reason='原连接已结束，零下发';
+    }else if(!link.online||command.outcome==='silent'){
       command.status='timeout';command.reason='超时，结果未确认';
     }else if(command.outcome==='reject'){
       command.status='failed';command.reason='模拟器拒绝执行';
@@ -130,6 +144,7 @@ const HabitatDevices = {
     if(command.status!=='timeout'||command.deviceId!==device.id)return;
     const at=this.now(plan);
     command.checkedAt=at;
+    if(link.awaitingSnapshot||(command.connection||0)!==(link.connection||0)){command.reason='原连接已结束';return;}
     if(!link.online){command.reason='设备离线，原请求结果未确认';return;}
     let receipt=link.history.find(row=>row.requestId===command.id);
     if(deliverLate||command.outcome==='lost')receipt=command.receipt||receipt;

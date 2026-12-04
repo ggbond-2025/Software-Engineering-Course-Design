@@ -1,0 +1,163 @@
+{
+  "version": "V1.0-alpha.1",
+  "checks": [
+    {
+      "name": "首次联调与进程重启",
+      "actual": {
+        "house": "other",
+        "account": "other",
+        "items": [
+          "i-84c24252f244482a95a9252179f85a30",
+          "i-97c3d2008b104d138b4bf9c1e79346c1"
+        ],
+        "deviceTemplates": 18
+      }
+    },
+    {
+      "name": "模板字段校验与配置扩展",
+      "actual": {
+        "house": "home",
+        "account": "admin",
+        "typeId": "t-de94ed7c237045a8adf77107ed77fe16",
+        "invalid": [
+          "缺图",
+          "零尺寸",
+          "上下限颠倒"
+        ]
+      }
+    },
+    {
+      "name": "同模板隔离、停启和重启持久化",
+      "actual": {
+        "house": "home",
+        "account": "admin",
+        "target": {
+          "itemId": "i-d8ffaef863fb4bc5a491c7c43c544aa6",
+          "typeId": "t-de94ed7c237045a8adf77107ed77fe16",
+          "name": "测试设备甲",
+          "roomId": "kids",
+          "x": 16,
+          "y": 9,
+          "angle": 0,
+          "placed": false,
+          "enabled": true,
+          "deviceId": "d-7aa308c7bc2f41f98b62d050a2771c0e"
+        },
+        "control": {
+          "itemId": "i-6d620571abd74bc9bdae85d98a6b7db5",
+          "typeId": "t-de94ed7c237045a8adf77107ed77fe16",
+          "name": "对照设备",
+          "roomId": "kids",
+          "x": 4,
+          "y": 3,
+          "angle": 0,
+          "placed": false,
+          "enabled": true,
+          "deviceId": "d-3a7fbbb210ac493abc625f1529524a67"
+        }
+      }
+    },
+    {
+      "name": "独立与组合筛选、全屋导出",
+      "actual": {
+        "house": "home",
+        "account": "admin",
+        "kids": 3,
+        "lighting": 3,
+        "keyword": 1,
+        "intersection": 0,
+        "export": 4
+      }
+    },
+    {
+      "name": "交换、引用映射、重导与整批回滚",
+      "actual": {
+        "house": "copy",
+        "account": "admin",
+        "counts": [
+          4,
+          4
+        ],
+        "errors": [
+          400,
+          422,
+          409
+        ],
+        "badRow": 2,
+        "changedAfterFailure": 0
+      }
+    },
+    {
+      "name": "错误输入、成员权限与跨屋隔离",
+      "actual": {
+        "accounts": [
+          "未登录",
+          "member",
+          "other",
+          "admin"
+        ],
+        "http": [
+          401,
+          403,
+          404,
+          422,
+          409
+        ],
+        "homeUnchanged": true
+      }
+    },
+    {
+      "name": "原屋删除与副本移交",
+      "actual": {
+        "original": 3,
+        "copy": 4,
+        "f3Item": "i-d8ffaef863fb4bc5a491c7c43c544aa6",
+        "f4Devices": [
+          "d-7aa308c7bc2f41f98b62d050a2771c0e",
+          "d-3a7fbbb210ac493abc625f1529524a67"
+        ]
+      }
+    }
+  ],
+  "browsers": [
+    {
+      "channel": "chrome",
+      "version": "158.0.8127.38",
+      "width": 1366,
+      "height": 768,
+      "libraryClicks": 1,
+      "ledgerClicks": 1
+    },
+    {
+      "channel": "chrome",
+      "version": "158.0.8127.38",
+      "width": 1920,
+      "height": 1080,
+      "libraryClicks": 1,
+      "ledgerClicks": 1
+    },
+    {
+      "channel": "msedge",
+      "version": "158.0.4370.45",
+      "width": 1366,
+      "height": 768,
+      "libraryClicks": 1,
+      "ledgerClicks": 1
+    },
+    {
+      "channel": "msedge",
+      "version": "158.0.4370.45",
+      "width": 1920,
+      "height": 1080,
+      "libraryClicks": 1,
+      "ledgerClicks": 1
+    }
+  ],
+  "mobile": {
+    "width": 390,
+    "height": 844,
+    "reducedMotion": true,
+    "highContrast": true,
+    "keyboardDismiss": true
+  }
+}

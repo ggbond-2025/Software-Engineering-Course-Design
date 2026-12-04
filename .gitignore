@@ -1,2 +1,8 @@
-/docs
+/docs/*
+!/docs/2026-12-04-课程设计文档审查.md
 /AGENTS.md
+.venv/
+__pycache__/
+frontend/node_modules/
+frontend/dist/
+/data/

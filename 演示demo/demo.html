@@ -378,7 +378,7 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
       <button type="button" class="button choice-trigger" aria-label="选择房屋" aria-expanded="false" aria-controls="houseMenu"><span></span><span data-icon="chevron"></span></button>
       <div class="choice-menu" id="houseMenu" role="group" aria-label="房屋选项" hidden></div>
     </div></div>
-    <label class="project identity"><span class="identity-label">演示身份</span><select id="activeUser" aria-label="演示身份"></select></label>
+    <a class="button" href="gateway.html">家庭账户</a><label class="project identity"><span class="identity-label">演示身份</span><select id="activeUser" aria-label="演示身份"></select></label>
     <div class="top-actions">
       <span class="save-status" id="editSave" hidden><i></i><span id="saveStatus">本地自动保存</span></span>
       <div class="sim-entry" data-admin data-simulation-tool><a class="button" id="physicalLink" href="#physical" target="_blank" rel="opener" title="现场模拟，在新窗口打开">模拟按键与环境 ↗</a></div>
@@ -538,6 +538,8 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
   </main>
 
 <script src="family-sample.js"></script>
+<script src="gateway-access.js"></script>
+<script src="gateway-devices.js"></script>
 <script src="device-runtime.js"></script>
 <script src="climate.js"></script>
 <script src="three-demo.js"></script>
@@ -1313,7 +1315,7 @@ function readRuntime(plan,furniture,types,roomIds){
     requireValid(latest?.seq===link.confirmed&&current.seq>=link.confirmed&&(!previous||previous.seq<current.seq)&&
       history.every((row,i)=>i===0||(row.seq>=history[i-1].seq&&row.at>=history[i-1].at)),'设备 '+id+' 的回报排序无效。');
     device.state={...latest.values};device.report={source:latest.source,at:latest.at};
-    runtime.links[id]={online:link.online,...(link.offlineManual===true?{offlineManual:true}:{}),mode:link.mode,confirmed:link.confirmed,holdUntil:link.holdUntil,current,previous,history};
+    runtime.links[id]={online:link.online,awaitingSnapshot:link.awaitingSnapshot===true,connection:Number.isSafeInteger(link.connection)?link.connection:0,...(link.offlineManual===true?{offlineManual:true}:{}),mode:link.mode,confirmed:link.confirmed,holdUntil:link.holdUntil,current,previous,history};
     if(typeof link.ruleSignature==='string')runtime.links[id].ruleSignature=link.ruleSignature;
   }
   runtime.commands=[...index(plan.commands,function(row){
@@ -1618,7 +1620,7 @@ function decodePlan(text) {
   }
   const runtime=readRuntime(plan,furniture,types,roomIds);
   return {
-    ...runtime,walls:[...walls.values()],openings:[...openings.values()],furniture:[...furniture.values()],
+    ...runtime,lastSample:typeof plan.lastSample==="string"?plan.lastSample:null,walls:[...walls.values()],openings:[...openings.values()],furniture:[...furniture.values()],
     coordinateSystem,legacyOffset:layout.legacyOffset,roomOutlines:layout.roomOutlines,
     roomNames,livingRoomId:livingRoomForPlan(layout.roomOutlines,roomNames,livingRoomId),templates,scenes:[...scenes.values()],activeScene:scenes.has(plan.activeScene)?plan.activeScene:null,access,occupancy,
   };
@@ -1642,12 +1644,18 @@ const roomShapes={square:[20,20],rectangle:[30,20]};
 const doorWidth=4.5;
 const lightVisibilityKey='habitat-show-ceiling-lights';
 const baseGrid=15;
+const query=new URLSearchParams(location.search);
+const realHouse=GatewayAccess.read().houses.find(h=>h.id===query.get('house'));
+const accountMode=Boolean(realHouse);
+let activeUser=accountMode?GatewayAccess.user():sessionStorage.getItem('habitat-demo-user')||'father';
+if((accountMode&&!GatewayAccess.role(realHouse.id))||(!query.has('sample')&&!query.has('house')&&!location.hash&&!query.has('simulate'))){
+  const recent=!accountMode&&GatewayAccess.recent();
+  location.replace(recent?'demo.html?house='+recent.id:'gateway.html');return;
+}
+if(accountMode)localStorage.setItem('habitat-recent-'+activeUser,realHouse.id);
 let houses=readHouses(),houseId=initialHouse(),editing=false,editStep='layout',renamingRoom=null;
-let people=readPeople(),activeUser='father',accessMemberId='child',lastPlanText=null,accessDraft=null,storageReadError=null;
-try{
-  const previous=sessionStorage.getItem('habitat-demo-user');
-  if(Object.hasOwn(people,previous))activeUser=previous;
-}catch{}
+let people=readPeople(),accessMemberId=Object.keys(people).find(validMember)||'child',lastPlanText=null,accessDraft=null,storageReadError=null;
+if(accountMode&&location.hash==='#physical'){location.replace('gateway.html?site');return;}
 const physicalView=isAdmin()&&location.hash==='#physical';
 window.addEventListener('hashchange',function(){
   if(physicalView!==(location.hash==='#physical'&&isAdmin()))location.reload();
@@ -1666,6 +1674,7 @@ let simView=simulatorParams.get('simulate')==='environment'?'environment':'devic
 const safe=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function readHouses(){
+  if(accountMode)return GatewayAccess.read().houses.filter(h=>h.members[activeUser]);
   try{
     const list=JSON.parse(localStorage.getItem(housesKey));
     if(Array.isArray(list)){
@@ -1691,6 +1700,7 @@ function backupKey(){
 function houseName(){return houses.find(h=>h.id===houseId)?.name||defaultHouse.name;}
 function canEdit(){return editing&&isAdmin();}
 function readPeople(){
+  if(accountMode)return Object.fromEntries(GatewayAccess.read().accounts.filter(a=>GatewayAccess.role(houseId,a.id)).map(a=>[a.id,a.name]));
   const list={...admins,...defaultMembers};
   try{
     const saved=JSON.parse(localStorage.getItem(membersKey));
@@ -1700,7 +1710,7 @@ function readPeople(){
   }catch{}
   return list;
 }
-function memberRows(){return Object.entries(people).filter(([id])=>validMember(id)).map(([id,name])=>({id,name}));}
+function memberRows(){return Object.entries(people).filter(([id])=>validMember(id)&&(!accountMode||roleOf(id)==='member')).map(([id,name])=>({id,name}));}
 function actorName(id){return people[id]||(id==='system'?'系统':id);}
 function setEditStep(step){
   if(!canEdit()||!Object.hasOwn(editSteps,step))return;
@@ -1751,7 +1761,7 @@ function renderHouseChooser(){
   renderChoicePicker('houseSelect',houses,houseId,isAdmin(),'房屋');
   const simulator=new URL(location.href);
   simulator.searchParams.set('house',houseId);simulator.hash='physical';
-  $('physicalLink').href=simulator.href;
+  $('physicalLink').href=accountMode?'gateway.html?site':simulator.href;
 }
 function renderChoicePicker(id,rows,selected,editable,label){
   const picker=$(id),menu=picker.querySelector('.choice-menu'),title=rows.find(row=>row.id===selected)?.name||'';
@@ -1786,6 +1796,7 @@ function bindChoicePicker(id,pick,edit){
 }
 function switchHouse(id){
   if(id===houseId||!houses.some(h=>h.id===id))return;
+  if(accountMode){location.href="demo.html?house="+encodeURIComponent(id);return;}
   finishRoomName();
   houseId=id;storageReadError=null;model=readModel();
   try{localStorage.setItem(lastHouseKey,id);}catch{}
@@ -1798,6 +1809,13 @@ function switchHouse(id){
   setEditing(editing);fitPlan();
 }
 function editHouseName(target){
+  if(!target){location.href='gateway.html';return;}
+  if(accountMode){
+    if(GatewayAccess.role(target)!=='admin')return;
+    modal({title:'重命名房屋',label:'房屋名称',value:houseName(),action:async name=>{
+      await GatewayAccess.edit(d=>{GatewayAccess.admin(d,target).name=name;});houses=readHouses();renderChrome();
+    }});return;
+  }
   const adding=target===undefined;
   if(!isAdmin())return;
   modal({
@@ -1843,7 +1861,32 @@ function readModel() {
   return houseId===defaultHouse.id?examplePlan():blank();
 }
 
+function houseConnection(id){
+  const data=GatewayAccess.read(),h=data.houses.find(h=>h.id===houseId);
+  return GatewayDevices.route(data,h,id);
+}
+function projectEquipment(){
+  model.managedGateway=true;
+  const data=GatewayAccess.read(),h=data.houses.find(h=>h.id===houseId);
+  if(!h?.members[activeUser])return;
+  for(const item of h.items||[]){
+    if(h.removed?.includes(item.id)||model.furniture.some(f=>f.id===item.id))continue;
+    model.furniture.push({...item,state:{...catalog[item.type].defaults}});
+  }
+  model.furniture=model.furniture.filter(f=>!h.removed?.includes(f.id));
+  model.access=structuredClone(h.grants||{});
+  const previousLinks=model.links;model.links={};
+  for(const f of model.furniture){
+    const rows=h.history?.[f.id]||[],last=rows.at(-1);
+    if(!last){delete f.report;continue;}
+    const r=GatewayDevices.route(data,h,f.id);
+    f.state={...catalog[f.type].defaults,...last.values};f.report={source:last.source,at:last.at};
+    const prior=previousLinks[f.id];
+    model.links[f.id]={...(prior?.ruleSignature?{ruleSignature:prior.ruleSignature}:{}),online:r.ready,mode:'normal',confirmed:last.seq,holdUntil:0,current:last,previous:null,history:rows};
+  }
+}
 function initializeLinks(){
+  if(accountMode){projectEquipment();return false;}
   let changed=false;
   for(const device of model.furniture){
     if(device.placed===false||!catalog[device.type].defaults||Object.hasOwn(model.links,device.id))continue;
@@ -1859,7 +1902,8 @@ function save() {
     storageReadError=null;$('saveStatus').textContent='本地自动保存';return true;
   }catch{$('saveStatus').textContent='当前浏览器无法保存';return false;}
 }
-function isAdmin(){return Object.hasOwn(admins,activeUser);}
+function roleOf(actor){return accountMode?GatewayAccess.role(houseId,actor):Object.hasOwn(admins,actor)?'admin':Object.hasOwn(people,actor)?'member':null;}
+function isAdmin(){return roleOf(activeUser)==='admin';}
 function isDoorLock(device){
   return device&&Object.hasOwn(device.state,'locked')&&!Object.hasOwn(device.state,'open');
 }
@@ -1887,7 +1931,7 @@ function deviceRoom(device){
   return roomForItem(device,rooms);
 }
 
-function grants(member){return model.access?.[member]||{rooms:[],devices:[],scenes:[]};}
+function grants(member){return (accountMode?GatewayAccess.read().houses.find(h=>h.id===houseId)?.grants:model.access)?.[member]||{rooms:[],devices:[],scenes:[]};}
 function isCeilingLamp(device,types=catalog){
   return device&&(device.type==='lamp'||types[device.type]?.art==='lamp');
 }
@@ -1898,17 +1942,19 @@ function basicDevice(device){
   return model.furniture.find(item=>isCeilingLamp(item)&&item.placed!==false&&deviceRoom(item)?.key===room.key)?.id===device.id;
 }
 function deviceGranted(device,access){
-  if(!itemEnabled(device)||device.placed===false)return false;
+  if(!itemEnabled(device)||!accountMode&&device.placed===false)return false;
   return basicDevice(device)||access.devices.includes(device.id)||access.rooms.includes(deviceRoom(device)?.key);
 }
 function canControl(device,actor=activeUser){
-  if(!itemEnabled(device)||device.placed===false||!catalog[device.type].defaults)return false;
-  if(actor==='father'||actor==='mother'||actor==='system')return true;
+  if(!itemEnabled(device)||!accountMode&&device.placed===false||!catalog[device.type].defaults)return false;
+  if(actor==='system'||roleOf(actor)==='admin')return true;
+  if(!roleOf(actor))return false;
   return deviceGranted(device,grants(actor));
 }
 function canUseControls(device,keys,actor=activeUser){
   if(!canControl(device,actor))return false;
-  if(actor==='father'||actor==='mother'||actor==='system')return true;
+  if(actor==='system'||roleOf(actor)==='admin')return true;
+  if(!roleOf(actor))return false;
   return grantsControls(device,keys,grants(actor));
 }
 function grantsControls(device,keys,access){
@@ -1946,7 +1992,7 @@ function syncStoredPlan(){
 function withCurrentPlan(change){
   const key=planKey();
   function apply(){
-    if(key!==planKey())return;
+    if(key!==planKey()||!roleOf(activeUser))return;
     syncStoredPlan();
     if(storageReadError){
       const message='本地数据读取失败，请导入有效房型恢复。';
@@ -1955,7 +2001,7 @@ function withCurrentPlan(change){
     }
     return change();
   }
-  if(navigator.locks)return navigator.locks.request(key,apply);
+  if(navigator.locks)return navigator.locks.request(key,()=>accountMode?navigator.locks.request(GatewayAccess.key,apply):apply());
   return apply();
 }
 function stateLabel(f){
@@ -1987,6 +2033,8 @@ function reportLabel(f){
   return prefix+'更新于 '+timeLabel(f.report.at).slice(0,8);
 }
 function confirmedLabel(f){
+  if(accountMode&&!houseConnection(f.id).ready)return (f.report?'待核实 · '+stateLabel(f)+' · '+reportLabel(f):'待核实 · 尚无回报');
+  if(model.links[f.id]?.awaitingSnapshot)return '待核实 · '+stateLabel(f)+' · '+reportLabel(f);
   if(show3d)return stateLabel(f)+' ｜ '+reportLabel(f);
   const visible=row=>row.deviceId===f.id&&(isAdmin()||row.actor===activeUser);
   const pending=model.commands.findLast(row=>row.status==='pending'&&visible(row));
@@ -2037,7 +2085,8 @@ function grantOption(group,id,label,selected,note=''){
   return '<label><input type="checkbox" data-grant="'+group+'" value="'+safe(id)+'"'+(selected?' checked':'')+'><span>'+safe(label)+(note?' <small>'+safe(note)+'</small>':'')+'</span></label>';
 }
 function showGrantOptions(){
-  renderChoicePicker('accessMember',memberRows(),accessMemberId,true,'成员');
+  if(!memberRows().some(r=>r.id===accessMemberId))accessMemberId=memberRows()[0]?.id||'';
+  renderChoicePicker('accessMember',memberRows(),accessMemberId,!accountMode,'成员');
   const access=accessDraft[accessMemberId]??=structuredClone(grants(accessMemberId));
   $('grantRooms').innerHTML=rooms.map(room=>grantOption('rooms',room.key,roomTitle(room),access.rooms.includes(room.key))).join('')||'画出封闭房间后可整间授权。';
   const devices=model.furniture.filter(device=>canControl(device,'system'));
@@ -2059,6 +2108,7 @@ function openAccess(){
   grantEdits.length=0;memberNotice('');showGrantOptions();$('accessDialog').showModal();$('accessDialog').scrollTop=0;
 }
 function editMemberName(target){
+  if(accountMode){location.href='gateway.html';return;}
   const adding=target===undefined;
   if(!isAdmin()||!accessDraft)return;
   modal({title:adding?'添加成员':'编辑成员姓名',label:'成员姓名',value:people[target],confirm:adding?'添加成员':'保存姓名',action:function(name){
@@ -2098,8 +2148,8 @@ function changeAccess(event){
 }
 function saveAccess(event){
   event.preventDefault();
-  withCurrentPlan(function(){
-    if(!isAdmin()||!accessDraft)return;
+  withCurrentPlan(async function(){
+    if(!isAdmin()||!accessDraft||!accessMemberId)return;
     const before=structuredClone(model.access);
     const targets={rooms:new Set(rooms.map(row=>row.key)),devices:new Set(model.furniture.filter(row=>canControl(row,'system')).map(row=>row.id)),scenes:new Set(model.scenes.map(row=>row.id))};
     for(const edit of grantEdits){
@@ -2111,6 +2161,7 @@ function saveAccess(event){
       else list.delete(edit.id);
       data[edit.group]=Array.from(list);
     }
+    if(accountMode){const data=GatewayAccess.read(),h=GatewayAccess.admin(data,houseId);h.grants=Object.fromEntries(Object.entries(model.access).filter(([id])=>h.members[id]));localStorage.setItem(GatewayAccess.key,JSON.stringify(data));}
     if(!save()){model.access=before;memberNotice('授权未保存，请检查浏览器存储。');return;}
     undo=[];redo=[];accessDraft=null;$('accessDialog').close();
     renderChrome();renderRight();toast('成员授权已保存');
@@ -2191,7 +2242,7 @@ function renderPhysical(){
     cards.push('<details class="physical-device" id="switch-'+id+'" data-simulator-device="'+id+'"><summary>'+safe(name)+'<small>'+safe(stateLabel({...device,state:link.current.values}))+(link.online?'':' · 离线')+'</small></summary>'+
       (action?'<div class="workflow-actions">'+control('press',action.label)+'<small>'+safe(source)+'</small></div>':'')+temperatures+
       '<details class="workflow-detail" id="fault-'+id+'"><summary>模拟设备故障</summary><p>设置后，在房屋页面操作这台设备，查看失败、超时或恢复的结果。</p><div class="workflow-actions">'+
-      control('online',link.online?'断开连接':'重连并核实')+control('old','重放上次回报',!link.previous)+control('sample','再次上报现态')+
+      control('online',link.online?'断开连接':'重新连接')+control('old','重放上次回报',!link.previous)+control('sample',link.awaitingSnapshot?'发送本次快照':'再次上报现态')+
       '<label class="field-label">下次命令<select data-sim-mode="'+id+'" class="field-input">'+[['normal','正常执行'],['reject','拒绝一次'],['silent','无回报，超时一次'],['lost','执行一次，丢失确认（回执可查询）'],['delayed','执行一次，延迟送达回执']].map(([value,text])=>'<option value="'+value+'"'+(link.mode===value?' selected':'')+'>'+text+'</option>').join('')+'</select></label>'+receipts+'</div>'+evidence+'</details></details>');
   }
 
@@ -2279,7 +2330,7 @@ function operateSimulator(id,action,values){
       }
       return '已断连，网页保留上次确认状态。';
     }
-    HabitatDevices.reconnect(model,device,roomPolicy(deviceRoom(device)?.key).hold);return '已重连并核实当前实际状态。';
+    HabitatDevices.reconnect(model,device,roomPolicy(deviceRoom(device)?.key).hold);return '已重连，等待本次连接的新快照。';
   }
   if(action==='old'){
     if(!link.previous||!HabitatDevices.report(model,device,link.previous))return '已忽略旧回报，确认状态保持。';
@@ -2294,6 +2345,7 @@ function operateSimulator(id,action,values){
     return command.reason;
   }
   if(action==='sample'){
+    if(link.awaitingSnapshot){HabitatDevices.confirmConnection(model,device,roomPolicy(deviceRoom(device)?.key).hold);return '已核实本次连接快照。';}
     HabitatDevices.apply(model,device,{},'现场重新采样');
     return link.online?'已上报新版本，现态确认时间已更新。':'已采样，重连后同步。';
   }
@@ -2420,7 +2472,8 @@ function renderChrome() {
   document.body.classList.toggle('daily-view',!edit);
   renderHouseChooser();
   const userPicker=$('activeUser');
-  const userOptions=Object.entries(people).map(([id,name])=>option(id,name+(Object.hasOwn(admins,id)?' · 管理员':' · 成员'))).join('');
+  userPicker.disabled=accountMode;
+  const userOptions=Object.entries(people).filter(([id])=>!accountMode||id===activeUser).map(([id,name])=>option(id,name+(roleOf(id)==='admin'?' · 管理员':' · 成员'))).join('');
   if(userPicker.dataset.options!==userOptions){userPicker.innerHTML=userOptions;userPicker.dataset.options=userOptions;}
   userPicker.value=activeUser;
   $('modeLabel').textContent=edit?'完成编辑':'编辑房屋';
@@ -3133,6 +3186,19 @@ function addWall(p) {
   if(!model.roomNames[created[0]])beginRoomName(rooms.find(room=>room.key===created[0]));
 }
 function removeSelected() {
+  const target=selection;
+  if(accountMode&&target?.kind==='furniture'&&houseConnection(target.id).m){
+    return withCurrentPlan(()=>{
+      if(!canEdit())return;
+      const d=GatewayAccess.read(),h=GatewayAccess.admin(d,houseId),r=GatewayDevices.route(d,h,target.id);
+      if(!r.m)return;
+      (h.deleted||=[]).push(r.g.id+'/'+r.child.id);(h.removed||=[]).push(target.id);
+      h.maps=h.maps.filter(m=>m!==r.m);
+      localStorage.setItem(GatewayAccess.key,JSON.stringify(d));
+      const before=structuredClone(model);model.furniture=model.furniture.filter(f=>f.id!==target.id);
+      selection=null;commit(before);renderLedger();toast('已移除设备，重新接入须在清单中确认。');
+    });
+  }
   syncStoredPlan();
   if(!canEdit()||!selection)return;
   if(selection.kind==='room'){
@@ -3233,6 +3299,16 @@ function dispatchDevice(id,values,actor,origin,options={}){
     if(finished>=0)model.commands.splice(finished,1);
     else return {status:'denied',reason:'等待回报的命令过多。'};
   }
+  if(accountMode){
+    const route=houseConnection(id);
+    if(!route.ready)return {status:'denied',reason:'等待本次连接快照，零下发。'};
+    const data=GatewayAccess.read(),h=data.houses.find(h=>h.id===houseId),requestId=options.id||uid();
+    try{
+      GatewayDevices.send(data,h,id,values,actor,route.stamp,requestId,{room:deviceRoom(device)?.key,basic:basicDevice(device)});
+      localStorage.setItem(GatewayAccess.key,JSON.stringify(data));projectEquipment();
+      return {id:requestId,status:'ok',reason:'设备已确认',values,actor,deviceId:id};
+    }catch(error){return {status:'denied',reason:error.message};}
+  }
   const command=HabitatDevices.queue(model,device,{id:options.id||uid(),actor,origin,source,values,takeover:origin!=='rule',holdSeconds:roomPolicy(deviceRoom(device)?.key).hold,preference:options.preference===true});
   if(origin==='web'||origin==='assistant')model.activeScene=null;
   return command;
@@ -3296,7 +3372,7 @@ function sendDirect(id,values,actor,requestId){
     }
     const result=dispatchDevice(id,values??previous?.values,actor,'web',{id:requestId});
     if(result.status==='denied'){toast(result.reason);return;}
-    save();redrawState();toast('命令已受理，等待设备回报。');
+    save();redrawState();toast(result.status==='ok'?'设备已确认':'命令已受理，等待设备回报。');
   });
 }
 function numericHistoryFields(f){
@@ -3358,7 +3434,7 @@ function drawHistoryCurves(f){
   for(const chart of $('rightContent').querySelectorAll('[data-curve]')){
     const key=chart.dataset.curve,link=model.links[f.id];
     const field=fields[key];
-    const samples=link.history.filter((row,i)=>Number.isFinite(row.values[key])&&(i===0||!row.patch||!Object.keys(row.patch).length||
+    const samples=(link?.history||[]).filter((row,i)=>Number.isFinite(row.values[key])&&(i===0||!row.patch||!Object.keys(row.patch).length||
       Object.hasOwn(row.patch,key)||key==='lastFeed'&&row.patch.feed||link.history[i-1].values[key]!==row.values[key])).slice(-10);
     if(!samples.length)continue;
     const ctx=chart.getContext('2d'),w=chart.width,h=chart.height,min=field.min;
@@ -3386,7 +3462,7 @@ function drawHistoryCurves(f){
 }
 
 function hasSceneGrant(id,actor){
-  return actor==='father'||actor==='mother'||grants(actor).scenes.includes(id);
+  return roleOf(actor)==='admin'||Boolean(roleOf(actor)&&grants(actor).scenes.includes(id));
 }
 function respondScene(run,status,reason){
   run.status=status;
@@ -3396,7 +3472,7 @@ function respondScene(run,status,reason){
 }
 function triggerScenes(event){
   // Only the submitting simulator evaluates the event. Other pages sync the saved runs.
-  if(!isAdmin()||(event.type==='sensor'&&model.level!==2))return 0;
+  if((!accountMode&&!isAdmin())||(event.type==='sensor'&&model.level!==2))return 0;
   let count=0;
   for(const scene of model.scenes){
     const trigger=scene.trigger;
@@ -3415,17 +3491,17 @@ function triggerScenes(event){
       const reading=trigger.metric==='presence'?scenePresenceLabels[value]:value+' '+field.unit;
       source='传感器触发 · '+roomTitle({key:event.room})+' · '+field.label+' '+reading;
     }
-    if(runScene(scene.id,source))count++;
+    if(runScene(scene.id,source,scene.trigger.owner||(accountMode?null:'father')))count++;
   }
   return count;
 }
-function runScene(id,source='手动触发'){
-  const scene=model.scenes.find(row=>row.id===id),actor=activeUser;
+function runScene(id,source='手动触发',actor=activeUser){
+  const scene=model.scenes.find(row=>row.id===id);
   if(!scene||!hasSceneGrant(id,actor)){toast('当前成员没有这个场景的权限');return;}
   const at=HabitatDevices.now(model);
   const rows=resolvedEntries(scene,model,rooms).map(entry=>{
     const device=HabitatDevices.find(model,entry.id);
-    return {id:entry.id,label:device?displayName(device):entry.id,values:{...entry.values},due:at+(entry.delay||0)*1000,
+    return {route:accountMode?houseConnection(entry.id).stamp:null,id:entry.id,label:device?displayName(device):entry.id,values:{...entry.values},due:at+(entry.delay||0)*1000,
       climate:entry.climate===true,status:'waiting',reason:'等待下发',commandId:null};
   });
   const run={id:uid(),sceneId:id,name:scene.name,actor,at,source,status:'running',rows,onlyVacant:scene.onlyVacant};
@@ -3437,9 +3513,8 @@ function runScene(id,source='手动触发'){
   model.runs.push(run);
   if(rows.some(row=>{
     const device=HabitatDevices.find(model,row.id);
-    return device&&!itemEnabled(device);
-  }))respondScene(run,'denied','存在已停用的目标设备，整场拒绝，零下发。');
-  else if(rows.some(row=>!canUseControls(HabitatDevices.find(model,row.id),Object.keys(row.values),actor)))respondScene(run,'denied','缺少目标设备授权，整场拒绝，零下发。');
+    return !device||!canUseControls({...device,enabled:true},Object.keys(row.values),actor);
+  }))respondScene(run,'denied','缺少目标设备授权，整场拒绝，零下发。');
   else if(!scene.enabled)respondScene(run,'skipped','场景触发已关闭，零下发。');
   else if(scene.condition&&model.occupancy[scene.condition.room]!==scene.condition.presence){
     const needed=scenePresenceLabels[scene.condition.presence],actual=scenePresenceLabels[model.occupancy[scene.condition.room]]||scenePresenceLabels.unknown;
@@ -3469,7 +3544,10 @@ function advanceScenes(){
       const presence=room&&model.occupancy[room.key];
       changed=true;
       if(device&&!itemEnabled(device)){
-        row.status='denied';row.reason='目标设备已停用，零下发。';continue;
+        row.status='skipped';row.reason='目标设备已停用，零下发。';continue;
+      }
+      if(accountMode&&(!row.route||row.route!==houseConnection(row.id).stamp)){
+        row.status='denied';row.reason='原绑定或映射已变更，零下发。';continue;
       }
       if(!hasSceneGrant(run.sceneId,run.actor)||!canUseControls(device,Object.keys(row.values),run.actor)){
         row.status='denied';row.reason='下发前权限已撤回或目标已移除，零下发。';continue;
@@ -3556,7 +3634,7 @@ function sceneList() {
   for(const s of model.scenes){
     if(!isAdmin()&&!grants(activeUser).scenes.includes(s.id))continue;
     const entries=resolvedEntries(s,model,rooms),active=currentRun?.sceneId===s.id;
-    const missing=entries.some(entry=>!canUseControls(model.furniture.find(f=>f.id===entry.id),Object.keys(entry.values)));
+    const missing=entries.some(entry=>!canUseControls({...model.furniture.find(f=>f.id===entry.id),enabled:true},Object.keys(entry.values)));
     let note=s.desc||entries.length+' 台设备';
     if(s.onlyVacant)note+=' · 仅无人房间';
     if(missing)note='目标设备停用或缺少权限，整项暂不可执行';
@@ -4065,6 +4143,7 @@ function saveEnvironment(event){
         if(!previousTargets.includes(id)&&model.links[id])delete model.links[id].ruleSignature;
       }
       model.rules[room]=rule;model.roomPolicies[room]=policy;
+      if(accountMode){const d=GatewayAccess.read(),h=GatewayAccess.admin(d,houseId);(h.ruleOwners||={})[room]=activeUser;localStorage.setItem(GatewayAccess.key,JSON.stringify(d));}
     }else model.policy.fixedTarget=fixedTarget;
     advanceRules();
     if(save()){
@@ -4082,14 +4161,24 @@ function currentVersionBackup(){
 }
 function versionAction(action){
   if(!canEdit())return;
-  if(action==='backup'){exportPlan();return;}
+  if(action==='backup'){downloadJson(encodePlan(model),'栖居-本屋业务备份.json');return;}
   if(action==='restore-v1'){
     const text=currentVersionBackup();
     if(!text){toast('此浏览器还没有 V1 备份。');return;}
-    modal({title:'恢复 V1 备份？',description:'将恢复升级前的户型、授权、场景和历史。可先下载当前备份。',confirm:'恢复备份',action:function(){
-      try{if(replacePlan(decodePlan(text),'已恢复 V1 备份'))switchTab('environment');}
+    modal({title:'恢复 V1 备份？',description:'恢复升级前的业务数据，按本屋最新授权重新核实网关和设备。',confirm:'恢复备份',action:()=>withCurrentPlan(function(){
+      if(!isAdmin())return;
+      try{
+        const restored=decodePlan(text);
+        restored.access=structuredClone(model.access);
+        if(accountMode){
+          const data=GatewayAccess.read(),h=data.houses.find(h=>h.id===houseId);
+          const g=data.gateways.find(g=>g.id===h.gateway);if(g)g.connection=crypto.randomUUID();
+          for(const m of h.maps||[])m.verified=null;
+          localStorage.setItem(GatewayAccess.key,JSON.stringify(data));
+        }
+        if(replacePlan(restored,'已恢复 V1 备份'))switchTab('environment');}
       catch(error){toast(error.message);}
-    }});
+    })});
     return;
   }
   withCurrentPlan(function(){
@@ -4155,6 +4244,7 @@ function ruleUpdates(){
     for(const [key,id] of ruleTargets(targets)){
       const device=HabitatDevices.find(model,id);
       if(!canControl(device,'system')||deviceRoom(device)?.key!==roomId)continue;
+      if(accountMode&&!houseConnection(id).ready)continue;
       const link=model.links[id]||HabitatDevices.link(model,device);
       const holding=link.holdUntil>at;
       const signature=JSON.stringify([reading.at,presence,vacant,holding,link.holdUntil,link.online,key,
@@ -4176,7 +4266,8 @@ function advanceRules(){
   for(const update of updates){
     const {values,...row}=update;
     if(values){
-      const command=dispatchDevice(row.deviceId,values,'system','rule',{source:'环境规则 · '+roomTitle(rooms.find(room=>room.key===row.roomId))});
+      const owner=accountMode?GatewayAccess.read().houses.find(h=>h.id===houseId)?.ruleOwners?.[row.roomId]:'system';
+      const command=dispatchDevice(row.deviceId,values,owner,'rule',{source:'环境规则 · '+roomTitle(rooms.find(room=>room.key===row.roomId))});
       if(command.status==='pending')row.commandId=command.id;
       else row.feedback={reason:command.reason,confirmed:''};
     }
@@ -4340,8 +4431,7 @@ function performRightAction(action,id){
       model.clockOffset=Math.min(maxClockOffset,model.clockOffset+Number(id)*1000);advanceRules();save();redrawState();
     });break;
     case 'run-scene': {
-      const run=runScene(id);
-      if(run){save();redrawState();if(run.reason)toast(run.reason);}
+      withCurrentPlan(()=>{const run=runScene(id);if(run){save();redrawState();if(run.reason)toast(run.reason);}});
       break;
     }
     case 'find-device':
@@ -4371,6 +4461,7 @@ function performRightAction(action,id){
       if(sceneDraft.entries.some(entry=>!numberIn(entry.delay??0,0,120)||!Number.isInteger(entry.delay??0))){toast('动作延时须是 0～120 秒的整数。');return;}
       const before=structuredClone(model);
       sceneDraft.name=sceneDraft.name.trim();sceneDraft.desc='';
+      if(sceneDraft.trigger)sceneDraft.trigger.owner=activeUser;
       model.activeScene=null;
       if(index<0)model.scenes.push(sceneDraft);else model.scenes[index]=sceneDraft;
       sceneDraft=null;commit(before);toast('场景已保存，可在“成员授权”中分配');break;
@@ -4506,6 +4597,7 @@ function examplePlan(){
 }
 function loadExample() {
   if(!canEdit())return;
+  if(accountMode){location.href='demo.html?sample';return;}
   const action=()=>replacePlan(examplePlan(),'已载入家庭示例房型');
   if(hasPlanContent()){
     modal({title:'载入示例房型',description:'示例将替换当前房屋的户型、台账、授权、场景和设备记录。可以通过撤销恢复。',confirm:'载入示例',action});
@@ -4518,10 +4610,17 @@ function downloadJson(text,filename){
   link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
   setTimeout(function(){URL.revokeObjectURL(url);},1000);
 }
+function layoutOnly(source){
+  const layout=blank();
+  for(const field of ['coordinateSystem','legacyOffset','roomOutlines','roomNames','livingRoomId','walls','openings','templates','furniture'])layout[field]=structuredClone(source[field]);
+  const {types}=templateCatalog(layout.templates);
+  for(const f of layout.furniture){delete f.report; f.state={...types[f.type]?.defaults};}
+  return layout;
+}
 function exportPlan() {
   if(!canEdit())return;
   syncStoredPlan();
-  try{downloadJson(encodePlan(model),'栖居-完整房型.json');toast('已导出完整房型 JSON');}
+  try{downloadJson(encodePlan(layoutOnly(model)),'栖居-完整房型.json');toast('已导出完整房型 JSON');}
   catch(error){toast(error.message);}
 }
 
@@ -4535,7 +4634,7 @@ async function importPlan(e) {
   try{text=await file.text();}
   catch{toast('无法读取所选文件');return;}
   let next;
-  try{next=decodePlan(text);}
+  try{next=layoutOnly(decodePlan(text));}
   catch(error){toast(error.message);return;}
   if(!canEdit()||houseId!==target)return;
   const action=function(){
@@ -4917,6 +5016,20 @@ function finishPointer(e,cancelled=false) {
 }
 
 window.addEventListener('storage',function(event){
+  if(accountMode&&event.key===GatewayAccess.key){
+    if(!roleOf(activeUser)){location.replace('gateway.html');return;}
+    projectEquipment();
+    const envelope=GatewayAccess.read().houses.find(h=>h.id===houseId)?.sample;
+    if(envelope)withCurrentPlan(()=>{
+      const current=GatewayAccess.read().houses.find(h=>h.id===houseId)?.sample;
+      if(!current||current.id!==envelope.id||current.id===model.lastSample)return;
+      const r=houseConnection(current.device),device=HabitatDevices.find(model,current.device);
+      const room=device&&deviceRoom(device)?.key;
+      if(!r.ready||r.stamp!==current.stamp||r.g.connection!==current.connection||!room)return;
+      model.lastSample=current.id;writeReading(room,model.occupancy[room]||'unknown',current.reading,model.weather);triggerScenes({type:'sensor',room,presence:model.occupancy[room],reading:current.reading});advanceRules();save();redrawState();
+    });
+    houses=readHouses();people=readPeople();if(!isAdmin())setEditing(false);renderChrome();renderRight();
+  }
   if(event.key===planKey())syncStoredPlan();
   if(event.key===housesKey){
     houses=readHouses();

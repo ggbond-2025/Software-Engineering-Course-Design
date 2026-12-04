@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>家庭账户 · 栖居</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f6f4ee;
+      color: #263c33;
+      font:
+        16px/1.6 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 780px;
+      margin: 5vh auto;
+      padding: 24px;
+    }
+    section {
+      background: white;
+      border: 1px solid #cfd7cd;
+      border-radius: 12px;
+      padding: 20px;
+      margin: 14px 0;
+    }
+    h1,
+    h2 {
+      margin: 0.3em 0;
+    }
+    h2 {
+      font-size: 1.12rem;
+    }
+    input,
+    select,
+    button,
+    a {
+      font: inherit;
+    }
+    input,
+    select,
+    button {
+      padding: 6px 12px;
+      border: 1px solid #9faea3;
+      border-radius: 6px;
+      margin: 3px;
+    }
+    button {
+      cursor: pointer;
+      background: #edf2eb;
+      color: #214436;
+    }
+    a {
+      color: #275640;
+      margin-right: 1em;
+    }
+    output {
+      display: block;
+      color: #84451d;
+    }
+    code {
+      font-size: 1.2em;
+    }
+  </style>
+  <main>
+    <nav>
+      <a href="gateway.html">家庭账户</a><a href="?site">网关现场面板</a
+      ><a href="demo.html?sample">家庭示例</a>
+    </nav>
+    <h1 id="title"></h1>
+    <output id="msg" role="status"></output>
+    <div id="content"></div>
+  </main>
+  <script src="gateway-access.js"></script>
+  <script src="gateway-devices.js"></script>
+  <script src="gateway-page.js"></script>
+  <script src="gateway-equipment.js"></script>
+  <script>
+    render();
+  </script>
+</html>

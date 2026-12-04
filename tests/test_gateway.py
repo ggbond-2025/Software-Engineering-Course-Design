@@ -1,0 +1,165 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from starlette.requests import Request
+
+from backend.auth import digest
+from backend.database import initialize, save_type, transaction, types_by_id
+from backend.devices import scan
+from backend.gateways import claim
+from backend.houses import accept, invite, remove_member, revoke
+from backend.validation import Problem
+
+
+class ClaimTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        env = patch.dict(os.environ, SMART_HOME_DB=str(Path(temp.name) / "test.db"))
+        env.start()
+        self.addCleanup(env.stop)
+        initialize()
+        self.request = Request(
+            {
+                "type": "http",
+                "scheme": "http",
+                "server": ("localhost", 8000),
+                "path": "/",
+                "query_string": b"",
+                "headers": [(b"cookie", b"house_session_8000=test")],
+            }
+        )
+        self.payload = {"pairingCode": "123456", "requestId": "first", "name": "空网关"}
+        with transaction(True) as db:
+            db.execute(
+                "INSERT INTO sessions VALUES (?, 'admin',NULL,9999999999)",
+                (digest("test"),),
+            )
+            db.execute(
+                "INSERT INTO gateways VALUES ('unit','conn',9999999999,?,9999999999,'[]')",
+                (digest("123456"),),
+            )
+
+    def test_failed_claim_is_atomic(self):
+        with transaction(True) as db:
+            db.execute("""CREATE TRIGGER fail_claim BEFORE INSERT ON claims BEGIN
+                SELECT RAISE(ABORT,'injected storage failure'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            claim(self.payload, self.request)
+        with transaction() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM houses").fetchone()[0], 3)
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM memberships").fetchone()[0], 4
+            )
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM bindings").fetchone()[0], 0
+            )
+            self.assertEqual(
+                db.execute("SELECT codeHash FROM gateways").fetchone()[0],
+                digest("123456"),
+            )
+        with transaction(True) as db:
+            db.execute("DROP TRIGGER fail_claim")
+        house = claim(self.payload, self.request)["houseId"]
+        self.assertEqual(claim(self.payload, self.request)["houseId"], house)
+        with self.assertRaises(Problem):
+            claim(dict(self.payload, requestId="second"), self.request)
+
+    def test_expired_wrong_and_offline(self):
+        with self.assertRaises(Problem):
+            claim(dict(self.payload, pairingCode="other"), self.request)
+        for column in ["expires", "seen"]:
+            with self.subTest(column):
+                with transaction(True) as db:
+                    db.execute("UPDATE gateways SET expires=9999999999,seen=9999999999")
+                    db.execute("UPDATE gateways SET " + column + "=0")
+                with self.assertRaises(Problem):
+                    claim(self.payload, self.request)
+        with transaction() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM houses").fetchone()[0], 3)
+
+    def test_invitation_lifecycle(self):
+        house = claim(self.payload, self.request)["houseId"]
+        target = Request(
+            {
+                "type": "http",
+                "scheme": "http",
+                "server": ("localhost", 8000),
+                "path": "/",
+                "query_string": b"",
+                "headers": [(b"cookie", b"house_session_8000=member-session")],
+            }
+        )
+        with transaction(True) as db:
+            db.execute(
+                "INSERT INTO sessions VALUES (?, 'member',NULL,9999999999)",
+                (digest("member-session"),),
+            )
+
+        def invitation():
+            return invite(house, {"username": "member"}, self.request)["id"]
+
+        inv = invitation()
+        with self.assertRaises(Problem):
+            accept(inv, self.request)
+        revoke(house, inv, self.request)
+        with self.assertRaises(Problem):
+            accept(inv, target)
+        expired = invitation()
+        with transaction(True) as db:
+            db.execute("UPDATE invitations SET expires=0 WHERE id=?", (expired,))
+        with self.assertRaises(Problem):
+            accept(expired, target)
+        valid = invitation()
+        self.assertEqual(accept(valid, target)["role"], "member")
+        remove_member(house, "member", self.request)
+        with self.assertRaises(Problem):
+            accept(valid, target)
+        self.assertEqual(accept(invitation(), target)["role"], "member")
+
+    def test_discovery_waits_for_missing_or_ambiguous_template(self):
+        house = claim(self.payload, self.request)["houseId"]
+        with transaction(True) as db:
+            spec = types_by_id(db, house)["floorLamp"]
+            db.execute(
+                "DELETE FROM capabilities WHERE houseId=? AND typeId='floorLamp'",
+                (house,),
+            )
+            db.execute(
+                "DELETE FROM furniture_types WHERE houseId=? AND typeId='floorLamp'",
+                (house,),
+            )
+            db.execute(
+                """UPDATE gateways SET inventory='[{"childId":"light","name":"落地灯","type":"floorLamp"}]' WHERE id='unit'"""
+            )
+            self.assertEqual(scan(db, house)["pending"][0]["types"], [])
+            save_type(db, house, "custom-floor", spec)
+            save_type(db, house, "another-floor", spec)
+            pending = scan(db, house)["pending"][0]
+            self.assertEqual(set(pending["types"]), {"custom-floor", "another-floor"})
+            self.assertEqual(
+                db.execute(
+                    "SELECT count(*) FROM devices WHERE houseId=?", (house,)
+                ).fetchone()[0],
+                0,
+            )
+            db.execute(
+                "DELETE FROM capabilities WHERE houseId=? AND typeId='another-floor'",
+                (house,),
+            )
+            db.execute(
+                "DELETE FROM furniture_types WHERE houseId=? AND typeId='another-floor'",
+                (house,),
+            )
+            self.assertEqual(scan(db, house)["pending"], [])
+            self.assertEqual(scan(db, house)["pending"], [])
+            self.assertEqual(
+                db.execute(
+                    "SELECT count(*) FROM devices WHERE houseId=?", (house,)
+                ).fetchone()[0],
+                1,
+            )
