@@ -83,4 +83,46 @@ def geometry(db, house, payload):
                 )
                 check(updated.rowcount, "itemId", "物品引用无效")
         result[group] = rows
+    result["roomOutlines"] = room_outlines(db, house, payload.get("roomOutlines", []), result["walls"])
     return result
+
+
+def room_outlines(db, house, rows, walls):
+    check(isinstance(rows, list), "roomOutlines", "房间轮廓应为列表")
+    sides = {wall["id"]: wall for wall in walls}
+    outlines = set()
+    reserved = set()
+    for row in rows:
+        fields(row, ("roomId", "wallIds"), "roomOutlines")
+        room = identifier(row.get("roomId"), "roomId")
+        check(
+            room not in outlines and db.execute(
+                "SELECT 1 FROM rooms WHERE houseId=? AND roomId=?", (house, room),
+            ).fetchone(),
+            "roomId", "房间不存在或已有轮廓",
+        )
+        wall_ids = row.get("wallIds")
+        check(
+            isinstance(wall_ids, list) and len(wall_ids) == 4
+            and all(isinstance(key, str) and key in sides and key not in reserved for key in wall_ids)
+            and len(set(wall_ids)) == 4,
+            "wallIds", "房间必须引用四段独立墙体",
+        )
+        top, right, bottom, left = [sides[key] for key in wall_ids]
+        x1, y1, x2, y2 = top["x1"], top["y1"], top["x2"], right["y2"]
+        expected = [
+            (x1, y1, x2, y1), (x2, y1, x2, y2),
+            (x2, y2, x1, y2), (x1, y2, x1, y1),
+        ]
+        check(
+            x1 >= 0 and y1 >= 0 and x1 < x2 and y1 < y2
+            and all(int(value) == value for value in (x1, y1, x2, y2))
+            and all(
+                (side["x1"], side["y1"], side["x2"], side["y2"]) == points
+                for side, points in zip((top, right, bottom, left), expected)
+            ),
+            "roomOutlines", "轮廓须按顺序连接成网格矩形",
+        )
+        outlines.add(room)
+        reserved.update(wall_ids)
+    return rows

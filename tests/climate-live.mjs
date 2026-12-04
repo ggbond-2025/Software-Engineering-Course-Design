@@ -85,13 +85,13 @@ try {
       name: device.name, roomId: "kids", x: 0, y: 0, angle: 0, placed: false, enabled: true,
     }});
     assert.ok(response.ok(), await response.text());
-    await panel.locator("section").filter({ hasText: device.childId })
+    await panel.locator("#devices .device-row").filter({ hasText: device.childId })
       .getByRole("button", { name: "发送本次快照" }).click();
   }
   const lamp = devices.find((d) => d.capabilities.brightness);
   const ac = devices.find((d) => d.capabilities.acMode);
-  const sensor = panel.locator("section").filter({ hasText: lamp.childId });
-  const aircon = panel.locator("section").filter({ hasText: ac.childId });
+  const sensor = panel.locator("#devices .device-row").filter({ hasText: lamp.childId });
+  const aircon = panel.locator("#devices .device-row").filter({ hasText: ac.childId });
   await panel.getByLabel("室温（℃）").fill("32");
   await panel.getByLabel("相对湿度（%）").fill("75");
   await sensor.getByRole("button", { name: "现场温度采样" }).click();
@@ -118,8 +118,27 @@ try {
   await run.click();
   await web.getByText(/超时未确认/).waitFor();
   await aircon.getByText(/实际执行 1 次/).waitFor();
+  await web.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await web.getByRole("button", { name: "环境策略", exact: true }).click();
+  await web.getByLabel("房间", { exact: true }).selectOption("kids");
+  await web.getByText("75 %", { exact: true }).waitFor();
+  await web.getByLabel("策略名称").fill("湿度触发关灯");
+  await web.getByLabel("读数来源").selectOption(lamp.deviceId);
+  await web.getByLabel("触发条件").selectOption("humidity");
+  await web.getByLabel("触发阈值").fill("70");
+  await web.getByLabel("执行动作").selectOption("off");
+  await web.getByLabel("目标设备").selectOption(lamp.deviceId);
+  await web.getByRole("button", { name: "保存环境策略" }).click();
+  await web.getByText("已保存环境策略", { exact: true }).waitFor();
+  await sensor.getByRole("button", { name: "现场温度采样" }).click();
+  await sensor.getByText(/"power":false/).waitFor();
+  await web.getByRole("button", { name: "停止自动触发" }).click();
+  await web.getByText("已停止自动触发", { exact: true }).waitFor();
+  const policies = await (await web.request.get(base + "/api/house/rooms/kids/environment")).json();
+  assert.deepEqual(policies.policies, []);
   assert.deepEqual(errors, []);
   console.log("正式场景和现场页通过：设备明确拒绝、超时未确认分别显示，未增加空调实际执行次数。");
+  console.log("房间环境策略通过：显示最新湿度，保存触发条件，现场采样执行关灯，并停止自动触发。");
 } finally {
   if (browser) await browser.close();
   for (const child of processes.reverse()) {

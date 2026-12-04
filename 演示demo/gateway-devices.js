@@ -2,7 +2,7 @@ const GatewayDevices = (() => {
   const A = GatewayAccess;
   function plan(h) {
     return (
-      JSON.parse(localStorage.getItem("habitat-demo-261124-v1-" + h.id))
+      JSON.parse(localStorage.getItem(DemoRun.key("habitat-demo-261124-v1-" + h.id)))
         ?.plan || { furniture: [], templates: [] }
     );
   }
@@ -41,9 +41,7 @@ const GatewayDevices = (() => {
     });
     if (rows.length > 100) rows.shift();
   }
-  function send(d, h, id, values, actor, stamp, requestId, location = {}) {
-    const { child, m, g, ready, stamp: current } = route(d, h, id);
-    A.requireValue(ready && stamp === current, "待核实，未向设备下发");
+  function allowed(h, id, actor, keys, location = {}) {
     const item = ledger(h).find((i) => i.id === id);
     const grants = h.grants?.[actor],
       layout = plan(h);
@@ -54,17 +52,21 @@ const GatewayDevices = (() => {
     const basic =
       location.basic ??
       (item?.type === "lamp" && item.roomId === layout.livingRoomId);
-    A.requireValue(
+    return Boolean(
       item &&
         item.enabled !== false &&
         h.members[actor] &&
         (all ||
           (basic &&
-            Object.keys(values).every((k) =>
+            keys.every((k) =>
               ["power", "brightness"].includes(k),
             ))),
-      "当前账号无权下发",
     );
+  }
+  function send(d, h, id, values, actor, stamp, requestId, location = {}) {
+    const { child, m, g, ready, stamp: current } = route(d, h, id);
+    A.requireValue(ready && stamp === current, "待核实，未向设备下发");
+    A.requireValue(allowed(h, id, actor, Object.keys(values), location), "当前账号无权下发");
     if (requestId && child.requests?.includes(requestId)) return;
     Object.assign(child.values, values);
     child.executions = (child.executions || 0) + 1;
@@ -109,19 +111,15 @@ const GatewayDevices = (() => {
   function sync(d, h) {
     const g = d.gateways.find((x) => x.id === h.gateway);
     A.requireValue(g?.online, "网关离线，待同步");
-    for (const c of g.children.filter((c) => c.online)) {
-      if (
-        h.deleted?.includes(g.id + "/" + c.id) ||
-        h.maps?.some((m) => m.binding === h.binding && m.child === c.id)
-      )
-        continue;
-      const custom = plan(h).templates.filter((t) => t.base === c.type);
-      if (
-        ["lamp", "floorLamp", "readingLamp"].includes(c.type) &&
-        !custom.length &&
-        !candidates(h, c).length
-      )
-        map(h, c);
+    const children = g.children.filter((child) => child.online);
+    h.inventory = children.map((child) => child.id);
+    for (const child of children) {
+      if (h.deleted?.includes(g.id + "/" + child.id) ||
+          h.maps?.some((entry) => entry.binding === h.binding && entry.child === child.id)) continue;
+      const compatible = templates(h, child);
+      if (compatible.length === 1 && candidates(h, child).length === 0) {
+        map(h, child, null, compatible[0].id);
+      }
     }
   }
   function detach(d, h) {
@@ -129,11 +127,13 @@ const GatewayDevices = (() => {
     if (old) old.house = null;
     h.gateway = null;
     h.binding = null;
+    h.inventory = [];
   }
   return {
     ledger,
     route,
     record,
+    allowed,
     send,
     candidates,
     templates,

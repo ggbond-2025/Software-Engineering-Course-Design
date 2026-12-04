@@ -1,0 +1,85 @@
+body {
+  font-family: var(--home-font);
+  color: var(--home-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.topbar, .editor-head, .choice-menu, .furniture-menu, .zoom, .canvas-label {
+  background: var(--home-glass);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+.topbar {
+  position: relative;
+  z-index: 5;
+  box-shadow: 0 2px 8px rgb(78 53 33 / 6%);
+}
+
+.sidebar {
+  background: linear-gradient(155deg, var(--home-paper), var(--home-bg));
+}
+
+.brand strong, .editor-title h1, .starter h2, .dialog h2 {
+  font-family: var(--home-font);
+  letter-spacing: -0.025em;
+}
+
+.furniture-card, .button, .tool-button, .filter, .icon-button, .right-tabs button {
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms var(--home-ease);
+}
+
+.button:not(:disabled):active, .tool-button:not(:disabled):active,
+.filter:active, .icon-button:not(:disabled):active {
+  transform: scale(0.975);
+  transition-duration: 0s;
+}
+
+.furniture-card {
+  background: linear-gradient(155deg, #faf5ee, #f1e7da);
+  border-color: #e9ddcf;
+  box-shadow: inset 0 1px rgb(255 255 255 / 75%);
+}
+
+.furniture-card.placing {
+  border-color: #b97e64;
+}
+
+.catalog-add {
+  background: var(--home-paper);
+  border-color: #b99882;
+}
+
+.choice-menu {
+  border-radius: 0.8rem;
+  box-shadow: var(--home-shadow);
+  transform-origin: top center;
+}
+
+.choice-menu:not([hidden]) {
+  animation: home-menu-enter var(--home-menu-time) var(--home-ease) both;
+}
+
+.dialog[open] {
+  background: var(--home-paper);
+  border-radius: 1.1rem;
+  box-shadow: var(--home-shadow);
+  animation: home-sheet-enter 240ms var(--home-ease) both;
+}
+
+.dialog::backdrop {
+  background: rgb(44 34 28 / 37%);
+  backdrop-filter: blur(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choice-menu:not([hidden]), .dialog[open] { animation: none; }
+  .furniture-card, .button, .tool-button, .filter, .icon-button, .right-tabs button {
+    transition: none;
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .topbar, .editor-head, .choice-menu, .furniture-menu, .zoom, .canvas-label,
+  .dialog::backdrop { backdrop-filter: none; }
+}

@@ -1,12 +1,13 @@
 /* Demo 的账号、现场网关和成员关系独立于可交换的布局。 */
 const GatewayAccess = (() => {
-  const key = "habitat-gateway-access-v1";
+  const key = DemoRun.key("habitat-gateway-access-v1");
+  const recentKey = (actor) => DemoRun.key("habitat-recent-" + actor);
   const user = () => sessionStorage.getItem("habitat-login");
   function recent(actor = user()) {
     const houses = read().houses.filter((h) => h.members[actor]);
     return (
       houses.find(
-        (h) => h.id === localStorage.getItem("habitat-recent-" + actor),
+        (h) => h.id === localStorage.getItem(recentKey(actor)),
       ) || houses[0]
     );
   }
@@ -131,6 +132,7 @@ const GatewayAccess = (() => {
     key,
     user,
     recent,
+    recentKey,
     read,
     role,
     edit,

@@ -18,7 +18,7 @@ export function Art({ id, model = false, ...props }) {
   return <img src={src} alt="" {...props} />;
 }
 
-export function Dialog({ title, close, children }) {
+export function Dialog({ title, close, children, className }) {
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -28,6 +28,7 @@ export function Dialog({ title, close, children }) {
   return (
     <dialog
       ref={ref}
+      className={className}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -91,10 +92,11 @@ const labels = {
   "size[2]": "高度",
 };
 
-export async function api(path, { method = "GET", body, raw, house } = {}) {
+export async function api(path, { method = "GET", body, raw, house, etag, withVersion = false } = {}) {
   const headers = {};
   if (body !== undefined || raw !== undefined) headers["Content-Type"] = "application/json";
   if (house) headers["X-Current-House"] = house;
+  if (etag) headers["If-Match"] = etag;
   const res = await fetch("/api/" + path, { method, headers, body: raw ?? JSON.stringify(body) });
   if (res.status === 204) return null;
   const data = await res.json();
@@ -106,7 +108,7 @@ export async function api(path, { method = "GET", body, raw, house } = {}) {
     if (res.status === 401 && path !== "login") window.dispatchEvent(new Event("session-ended"));
     throw failure;
   }
-  return data;
+  return withVersion ? { data, version: res.headers.get("ETag") } : data;
 }
 
 export function CapPreview({ spec, registry }) {

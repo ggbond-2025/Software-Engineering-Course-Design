@@ -1,0 +1,123 @@
+:root {
+  --home-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei UI", system-ui, sans-serif;
+  --home-bg: #f5f0e9;
+  --home-paper: #fffcf8;
+  --home-ink: #342923;
+  --home-muted: #685a51;
+  --home-line: #ded4c8;
+  --home-fill: #f1e9df;
+  --home-accent: #95492f;
+  --home-accent-hover: #773722;
+  --home-tint: #f3e3d8;
+  --home-focus: #25678e;
+  --home-glass: rgb(255 252 248 / 86%);
+  --home-shadow: 0 12px 38px rgb(75 44 25 / 15%), 0 2px 8px rgb(75 44 25 / 7%);
+  --home-ease: cubic-bezier(0.2, 0.75, 0.3, 1);
+  --home-menu-time: 420ms;
+}
+
+:where(button, a[href], input, select, canvas, [tabindex]):focus-visible {
+  outline: 2px solid var(--home-focus);
+  outline-offset: 2px;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select:not([multiple], [size]),
+  select:not([multiple], [size])::picker(select) {
+    appearance: base-select;
+  }
+
+  select:not([multiple], [size]) {
+    align-items: center;
+    gap: 0.55em;
+  }
+
+  select::picker-icon {
+    color: var(--home-accent);
+    font-size: 0.79em;
+    transition: rotate 220ms var(--home-ease);
+  }
+
+  select:open::picker-icon {
+    rotate: 180deg;
+  }
+
+  select::picker(select) {
+    margin-block: 0.28rem;
+    max-height: min(20rem, 55dvh);
+    max-width: calc(100vw - 1rem);
+    padding: 0.28rem;
+    border: 1px solid var(--home-line);
+    border-radius: 0.8rem;
+    background: var(--home-glass);
+    backdrop-filter: blur(22px) saturate(140%);
+    color: var(--home-ink);
+    box-shadow: var(--home-shadow);
+    opacity: 0;
+    transform: translateY(-12px) scale(0.985);
+    transform-origin: top center;
+    transition:
+      transform var(--home-menu-time) var(--home-ease),
+      opacity var(--home-menu-time) var(--home-ease),
+      display var(--home-menu-time) allow-discrete,
+      overlay var(--home-menu-time) allow-discrete;
+    pointer-events: none;
+  }
+
+  select:open::picker(select) {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  @starting-style {
+    select:open::picker(select) {
+      opacity: 0;
+      transform: translateY(-12px) scale(0.985);
+    }
+  }
+
+  select:not([multiple], [size]) option {
+    gap: 0.45rem;
+    padding: 0.4rem 0.58rem;
+    border-radius: 0.48rem;
+    min-height: 2rem;
+  }
+
+  select:not([multiple], [size]) option:checked {
+    background: var(--home-tint);
+    color: var(--home-accent-hover);
+    font-weight: 680;
+  }
+
+  select:not([multiple], [size]) option:is(:hover, :focus-visible) {
+    background: var(--home-fill);
+    color: var(--home-ink);
+  }
+}
+
+@keyframes home-menu-enter {
+  from { opacity: 0; transform: translateY(-12px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes home-sheet-enter {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  select::picker(select), select::picker-icon {
+    transition: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --home-glass: var(--home-paper); }
+  select::picker(select) { backdrop-filter: none; }
+}
+
+@media (prefers-contrast: more) {
+  :root { --home-line: #74685e; }
+}

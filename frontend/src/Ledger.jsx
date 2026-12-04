@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { Archive, ArrowRight, Box, Download, Search, Upload } from "lucide-react";
+import { Archive, Box, Download, Plus, Search, Upload } from "lucide-react";
 import { Art } from "./ui";
 
 export function Ledger({
@@ -14,7 +14,11 @@ export function Ledger({
   busy,
   importFile,
   exportFile,
-  chooseType,
+  register,
+  create,
+  onLocate,
+  onEdit,
+  onDelete,
   onDetail,
 }) {
   const file = useRef(null);
@@ -24,15 +28,6 @@ export function Ledger({
   return (
     <>
       <div className="toolbar ledger-tools">
-        <label className="search">
-          <Search size={16} />
-          <input
-            aria-label="名称关键词"
-            placeholder="搜索物品名称"
-            value={filters.keyword}
-            onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
-          />
-        </label>
         <select
           aria-label="筛选房间"
           value={filters.roomId}
@@ -55,6 +50,15 @@ export function Ledger({
             <option key={c}>{c}</option>
           ))}
         </select>
+        <label className="search">
+          <Search size={16} />
+          <input
+            aria-label="名称关键词"
+            placeholder="搜索物品名称"
+            value={filters.keyword}
+            onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
+          />
+        </label>
         <button onClick={clearFilters}>清空筛选</button>
       </div>
       <div className="row list-head">
@@ -63,7 +67,7 @@ export function Ledger({
           物品清单 <b>{loading ? "…" : rows.length}</b>
         </div>
         {manage && (
-          <div className="inline">
+          <div className="inline ledger-actions">
             <input
               ref={file}
               type="file"
@@ -72,6 +76,11 @@ export function Ledger({
               aria-label="台账文件"
               onChange={importFile}
             />
+            <button className="primary" disabled={busy || !register} onClick={register}>
+              <Plus size={16} />
+              登记物品
+            </button>
+            <button disabled={busy || !create} onClick={create}>新增模板</button>
             <button disabled={busy} onClick={() => file.current.click()}>
               <Upload size={15} />
               导入
@@ -90,43 +99,51 @@ export function Ledger({
           <table>
             <thead>
               <tr>
-                {["物品名称", "房间", "坐标", "布放状态", "启用状态", "资料"].map((s) => (
+                {["物品与标识", "类别与模板", "房间", "坐标与朝向", "状态", "操作"].map((s) => (
                   <th key={s}>{s}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map((item) => (
-                <tr key={item.itemId}>
-                  <td>
-                    <div className="table-name">
-                      {typeById[item.typeId] && <Art model id={typeById[item.typeId].icon} />}
-                      <div>
-                        <strong>{item.name}</strong>
-                        <small>{item.category}</small>
+              {rows.map((item) => {
+                const spec = typeById[item.typeId];
+                return (
+                  <tr key={item.itemId}>
+                    <td>
+                      <div className="table-name">
+                        {spec && <Art model id={spec.images[0]} />}
+                        <div>
+                          <strong>{item.name}</strong>
+                          <small className="ledger-id">{item.itemId}</small>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td>{roomName(item.roomId)}</td>
-                  <td>
-                    ({item.x}, {item.y})
-                  </td>
-                  <td>{item.placed ? "已布放" : "待布放"}</td>
-                  <td>
-                    <span className={item.enabled ? "state" : "state off"}>
-                      {item.enabled ? "启用" : "停用"}
-                    </span>
-                  </td>
-                  <td>
-                    <button
-                      disabled={!typeById[item.typeId]}
-                      onClick={() => onDetail(item, typeById[item.typeId])}
-                    >
-                      查看
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>{item.category}<small>{spec?.name}</small></td>
+                    <td>{roomName(item.roomId)}</td>
+                    <td>
+                      ({item.x}, {item.y}) · {item.angle}°
+                      <small>{item.placed ? "已布放" : "待布放"}</small>
+                    </td>
+                    <td>
+                      <span className={item.enabled ? "state" : "state off"}>
+                        {item.enabled ? "启用" : "停用"}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="ledger-row-actions">
+                        <button disabled={!spec} onClick={() => onDetail(item, spec)}>查看</button>
+                        {(item.placed || manage) && (
+                          <button onClick={() => onLocate(item)}>{item.placed ? "定位" : "布放"}</button>
+                        )}
+                        {manage && <>
+                          <button disabled={!spec} onClick={() => onEdit(item, spec)}>编辑</button>
+                          <button className="text-danger" onClick={() => onDelete(item)}>删除</button>
+                        </>}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -134,12 +151,6 @@ export function Ledger({
         <div className="empty">
           <Archive size={32} />
           <strong>{Object.values(filters).some(Boolean) ? "没有符合条件的物品" : "台账还是空的"}</strong>
-          {!Object.values(filters).some(Boolean) && manage && (
-            <button onClick={chooseType}>
-              前往家具库
-              <ArrowRight size={15} />
-            </button>
-          )}
         </div>
       )}
     </>

@@ -1,6 +1,8 @@
 const A = GatewayAccess,
   root = document.getElementById("content"),
-  site = location.search === "?site";
+  params = new URLSearchParams(location.search),
+  site = params.has("site"),
+  equipmentHouse = params.get("equipment");
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -10,7 +12,9 @@ const esc = (s) =>
       ],
   );
 const btn = (action, label, id = "", target = "") =>
-  '<button data-action="' +
+  '<button type="' + (["claim", "login", "invite", "replace", "remap", "map"].includes(action) ? "submit" : "button") + '"' +
+  (["newGateway", "code", "claim", "login", "sync", "map"].includes(action) ? ' class="service-primary"' : "") +
+  ' data-action="' +
   action +
   '" data-id="' +
   esc(id) +
@@ -32,53 +36,65 @@ const field = (name, label, type = "text") =>
 function render() {
   const d = A.read(),
     actor = A.user(),
-    account = d.accounts.find((a) => a.id === actor);
-  document.getElementById("title").textContent = site
-    ? "网关现场面板"
-    : account
-      ? account.name + "的家庭账户"
-      : "登录或注册";
+    account = d.accounts.find((a) => a.id === actor),
+    house = d.houses.find((h) => h.id === equipmentHouse && h.members[actor]),
+    recent = A.recent() || d.houses.find((h) => h.members[actor]);
+  const equipmentLink = document.getElementById("equipmentLink");
+  equipmentLink.hidden = !recent;
+  if (recent) equipmentLink.href = "?equipment=" + encodeURIComponent(house?.id || recent.id);
+  const currentLink = site ? "stationLink" : equipmentHouse ? "equipmentLink" : "accountLink";
+  document.getElementById(currentLink).setAttribute("aria-current", "page");
+  document.getElementById("title").textContent =
+    site ? "网关现场面板" : equipmentHouse ? "设备与网关" : "家庭账户";
   if (site) {
     root.innerHTML =
-      btn("newGateway", "启动空网关") +
+      '<div class="service-actions station-start">' + btn("newGateway", "启动空网关") + '</div>' +
       d.gateways
         .map(
           (g, i) =>
-            "<section><h2>网关 " +
+            '<section class="service-card"><h2>网关 ' +
             (i + 1) +
-            "</h2><code>" +
+            '</h2><p class="service-meta">' + (g.online ? "已连接" : "等待连接") + " · " +
+            (g.house ? "已绑定" : "待绑定") + " · " + g.children.length +
+            ' 台电器</p><div class="service-actions"><code class="service-code">' +
             esc(g.code && g.expires > Date.now() ? g.code : "无有效配对码") +
-            "</code> " +
-            (g.house ? "已绑定" : btn("code", "刷新现场码", g.id)) +
-            " · " +
-            g.children.length +
-            ' 台电器<div data-physical="' +
+            "</code>" +
+            (g.house ? "" : btn("code", "生成现场配对码", g.id)) +
+            '</div><div data-physical="' +
             esc(g.id) +
             '"></div></section>',
         )
         .join("");
   } else if (!account) {
     root.innerHTML =
-      "<form><section>" +
+      '<section class="service-card"><h2>登录或注册</h2><form class="service-form">' +
       field("name", "账号") +
       field("password", "口令", "password") +
       btn("login", "登录") +
       btn("register", "注册") +
-      "</section></form>";
+      "</form></section>";
+  } else if (equipmentHouse) {
+    root.innerHTML = house
+      ? '<p class="service-meta">' + esc(house.name) +
+        ' · ' + (house.members[actor] === "admin" ? "管理员" : "普通成员") +
+        '</p><p><a class="service-link" href="demo.html?house=' + encodeURIComponent(house.id) +
+        '">进入房屋</a></p><div data-house="' + esc(house.id) +
+        '" data-equipment="' + esc(house.id) + '"></div>'
+      : '<p>当前账号无权访问此房屋。</p>';
   } else {
     const houses = d.houses.filter((h) => h.members[actor]);
     let html =
-      btn("logout", "退出登录") +
-      "<form><section><h2>接入新房屋</h2>" +
+      '<p class="service-meta">' + esc(account.name) + '</p><p>' + btn("logout", "退出登录") + '</p>' +
+      '<section class="service-card"><h2>接入新房屋</h2><form class="service-form">' +
       field("houseName", "房屋名称") +
       field("code", "现场配对码") +
       btn("claim", "首绑并建屋") +
-      "</section></form>";
+      "</form></section>";
     for (const inv of d.invites.filter(
       (i) => i.target === actor && !i.used && i.expires > Date.now(),
     )) {
       html +=
-        "<section>" +
+        '<section class="service-card"><h2>收到的邀请</h2>' +
         esc(d.houses.find((h) => h.id === inv.house).name) +
         " " +
         btn("accept", "接受邀请", inv.id) +
@@ -89,7 +105,7 @@ function render() {
       const manager = h.members[actor] === "admin",
         g = d.gateways.find((g) => g.id === h.gateway);
       html +=
-        '<section data-house="' +
+        '<section class="service-card" data-house="' +
         esc(h.id) +
         '"><h2>' +
         esc(h.name) +
@@ -97,12 +113,13 @@ function render() {
         (manager ? "管理员" : "普通成员") +
         " · " +
         (g ? g.children.length + " 台电器" : "已解绑") +
-        '</p><a href="demo.html?house=' +
+        '</p><div class="service-actions"><a class="service-link" href="demo.html?house=' +
         encodeURIComponent(h.id) +
-        '">进入户型</a>';
+        '">进入户型</a><a class="service-link" href="?equipment=' +
+        encodeURIComponent(h.id) + '">设备与网关</a></div>';
       if (manager) {
         html +=
-          "<form>" +
+          '<h3>本屋成员</h3><form class="service-form">' +
           field("name", "受邀账号") +
           btn("invite", "发送邀请", h.id) +
           "</form>";
@@ -130,7 +147,7 @@ function render() {
             "</div>";
         }
       }
-      html += '<div data-equipment="' + esc(h.id) + '"></div></section>';
+      html += "</section>";
     }
     root.innerHTML = html;
   }
@@ -162,7 +179,10 @@ function claim(d, code, name, requestId) {
   GatewayDevices.sync(d, h);
   return h;
 }
-root.addEventListener("submit", (e) => e.preventDefault());
+root.addEventListener("submit", (e) => {
+  e.preventDefault();
+  e.target.querySelector("button")?.click();
+});
 root.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-action]");
   if (!button) return;
@@ -172,11 +192,12 @@ root.addEventListener("click", async (e) => {
   if (form && !form.reportValidity()) return;
   const input = form ? Object.fromEntries(new FormData(form)) : {};
   const msg = document.getElementById("msg");
+  button.disabled = true;
   try {
     if (action === "register" || action === "login") {
       await A.login(input.name.trim(), input.password, action === "register");
-      if (action === "login" && A.recent()) {
-        location.href = "demo.html?house=" + A.recent().id;
+      if (action === "login" && !equipmentHouse && A.recent()) {
+        DemoRun.navigate("demo.html?house=" + A.recent().id);
         return;
       }
     } else if (action === "logout") sessionStorage.removeItem("habitat-login");
@@ -231,27 +252,31 @@ root.addEventListener("click", async (e) => {
     if (entered) {
       sessionStorage.removeItem("habitat-enter-after-write");
       if (A.role(entered))
-        localStorage.setItem("habitat-recent-" + A.user(), entered);
+        localStorage.setItem(A.recentKey(A.user()), entered);
     }
     msg.textContent = "";
     render();
   } catch (error) {
     msg.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 });
 window.addEventListener("storage", (e) => {
   if (e.key !== A.key) return;
-  const entered = new Map();
-  function fieldKey(input) {
-    return (
-      (input.closest("[data-house]")?.dataset.house || "") + "/" + input.name
-    );
+  function fields() {
+    return [...root.querySelectorAll("form input, form select")];
   }
-  for (const input of root.querySelectorAll("input"))
-    entered.set(fieldKey(input), input.value);
+  function key(field) {
+    const { action, id, target } = field.form.querySelector("[data-action]").dataset;
+    return [action, id, target, field.name].join("/");
+  }
+  const entered = new Map(fields().map((field) => [key(field), field.value]));
   render();
-  for (const input of root.querySelectorAll("input"))
-    if (entered.has(fieldKey(input)))
-      input.value = entered.get(fieldKey(input));
+  for (const field of fields()) {
+    const value = entered.get(key(field));
+    if (value !== undefined && (!field.options || [...field.options].some((o) => o.value === value))) {
+      field.value = value;
+    }
+  }
 });
-render();

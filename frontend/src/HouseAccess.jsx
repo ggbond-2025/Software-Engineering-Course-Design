@@ -62,14 +62,20 @@ export function HouseAccess({ info, onSession, close }) {
   const send = (path, method, body) => api(path, { house, method, body });
   const label = info.houses.find((h) => h.houseId === house)?.name;
   return (
-    <main className="access-page">
-      <header>
+    <main className="access-page service-shell">
+      <nav className="service-nav" aria-label="家庭管理">
+        <span className="service-link" aria-current="page">家庭账户</span>
+        {house && <>
+          <button onClick={() => close()}>进入房屋</button>
+          <button onClick={() => close("equipment")}>设备与网关</button>
+        </>}
+      </nav>
+      <header className="service-title">
         <h1>家庭账户</h1>
         <p>
           {info.username}{" "}
           {label && " · " + label + " · " + (manage ? "管理员" : "普通成员")}
         </p>
-        {house && <button onClick={close}>进入房屋</button>}{" "}
         <button
           onClick={() =>
             act(async () => {
@@ -229,9 +235,9 @@ export function HouseAccess({ info, onSession, close }) {
             <form
               onSubmit={(e) =>
                 form(e, async (v) => {
-                  const layout = await api(base + "/layout", { house });
-                  layout.rooms.push({ roomId: v.roomId, name: v.name });
-                  await send(base + "/layout", "PUT", layout);
+                  const { data, version } = await api(base + "/layout", { house, withVersion: true });
+                  data.rooms.push({ roomId: v.roomId, name: v.name });
+                  await api(base + "/layout", { house, method: "PUT", body: data, etag: version });
                   onSession(await api("session"));
                 })
               }

@@ -650,7 +650,15 @@ async function verifyF4({
     undefined,
     house,
   );
-  sourceLayout.walls = [{ id: "wall-a", x1: 0, y1: 0, x2: 30, y2: 0 }];
+  sourceLayout.walls = [
+    { id: "wall-a", x1: 0, y1: 0, x2: 30, y2: 0 },
+    { id: "wall-b", x1: 30, y1: 0, x2: 30, y2: 20 },
+    { id: "wall-c", x1: 30, y1: 20, x2: 0, y2: 20 },
+    { id: "wall-d", x1: 0, y1: 20, x2: 0, y2: 0 },
+  ];
+  sourceLayout.roomOutlines = [{
+    roomId: sourceLayout.rooms[0].roomId, wallIds: sourceLayout.walls.map((wall) => wall.id),
+  }];
   sourceLayout.openings = [lockA, lockB].map((lock, i) => ({
     id: "door-" + i,
     wallId: "wall-a",
@@ -717,6 +725,7 @@ async function verifyF4({
   assert.deepEqual(imported.rooms, exchange.layout.rooms);
   assert.deepEqual(imported.walls, exchange.layout.walls);
   assert.deepEqual(imported.openings, exchange.layout.openings);
+  assert.deepEqual(imported.roomOutlines, exchange.layout.roomOutlines);
   assert.deepEqual(imported.placements, exchange.layout.placements);
   assert.ok(
     (await api(b, "GET", "devices", undefined, memberHome.houseId)).every(

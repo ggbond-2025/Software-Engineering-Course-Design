@@ -370,6 +370,8 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
     #memberDeviceList{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:0 8px;max-height:148px;overflow:auto}
   }
 </style>
+<link rel="stylesheet" href="surface.css">
+<link rel="stylesheet" href="demo-surface.css">
 </head>
 <body>
   <header class="topbar">
@@ -378,9 +380,9 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
       <button type="button" class="button choice-trigger" aria-label="选择房屋" aria-expanded="false" aria-controls="houseMenu"><span></span><span data-icon="chevron"></span></button>
       <div class="choice-menu" id="houseMenu" role="group" aria-label="房屋选项" hidden></div>
     </div></div>
-    <a class="button" href="gateway.html">家庭账户</a><label class="project identity"><span class="identity-label">演示身份</span><select id="activeUser" aria-label="演示身份"></select></label>
+    <a class="button" href="gateway.html">家庭账户</a><a class="button" id="equipmentPageLink" hidden>设备与网关</a><label class="project identity"><span class="identity-label">演示身份</span><select id="activeUser" aria-label="演示身份"></select></label>
     <div class="top-actions">
-      <span class="save-status" id="editSave" hidden><i></i><span id="saveStatus">本地自动保存</span></span>
+      <span class="save-status" id="editSave" hidden><i></i><span id="saveStatus">本轮自动保存</span></span>
       <div class="sim-entry" data-admin data-simulation-tool><a class="button" id="physicalLink" href="#physical" target="_blank" rel="opener" title="现场模拟，在新窗口打开">模拟按键与环境 ↗</a></div>
       <button class="button" id="viewMode" data-admin><span data-icon="edit"></span><span id="modeLabel">编辑房屋</span></button>
     </div>
@@ -537,6 +539,7 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
     <p id="physicalStatus" role="status"></p>
   </main>
 
+<script src="demo-run.js"></script>
 <script src="family-sample.js"></script>
 <script src="gateway-access.js"></script>
 <script src="gateway-devices.js"></script>
@@ -1130,7 +1133,7 @@ function validSceneTrigger(trigger,roomIds){
 const maxPlanFileSize=5*1024*1024;
 const sceneIconIds={'after-school':'guest','personal-away':'work','family-away':'away','child-sleep':'sleep','parents-home':'wake'};
 const commandModes=['normal','reject','silent','lost','delayed'];
-const versionBackupKey='habitat-demo-v1-backup';
+const versionBackupKey=DemoRun.key('habitat-demo-v1-backup');
 const defaultPolicy={hold:30,vacancy:45,lowLux:150,highHumidity:75,brightness:65,fixedTarget:null};
 function freshRuntime(){
   return {instance:uid(),links:{},commands:[],runs:[],level:1,clockOffset:0,sensors:{},rules:{},roomPolicies:{},policy:{...defaultPolicy},preferences:{},ruleLog:[],weather:{season:'summer',outdoor:null}};
@@ -1628,10 +1631,10 @@ function decodePlan(text) {
 
 const $=id=>document.getElementById(id);
 const canvas=$('plan'),stage=$('stage'),ctx=canvas.getContext('2d');
-const legacyPlanKey='habitat-demo-261124-v1';
-const housesKey='habitat-demo-houses';
-const membersKey='habitat-demo-members';
-const lastHouseKey='habitat-demo-last-house';
+const legacyPlanKey=DemoRun.key('habitat-demo-261124-v1');
+const housesKey=DemoRun.key('habitat-demo-houses');
+const membersKey=DemoRun.key('habitat-demo-members');
+const lastHouseKey=DemoRun.key('habitat-demo-last-house');
 const defaultHouse={id:'home',name:'主居所'};
 const editSteps={
   layout:{panel:'layoutTools',title:'户型与门窗',tab:'detail',inspector:'户型属性'},
@@ -1642,20 +1645,25 @@ const editSteps={
 const modes={select:['选择','select'],wall:['墙体','wall'],door:['门','door'],window:['窗户','window']};
 const roomShapes={square:[20,20],rectangle:[30,20]};
 const doorWidth=4.5;
-const lightVisibilityKey='habitat-show-ceiling-lights';
+const lightVisibilityKey=DemoRun.key('habitat-show-ceiling-lights');
 const baseGrid=15;
 const query=new URLSearchParams(location.search);
 const realHouse=GatewayAccess.read().houses.find(h=>h.id===query.get('house'));
 const accountMode=Boolean(realHouse);
-let activeUser=accountMode?GatewayAccess.user():sessionStorage.getItem('habitat-demo-user')||'father';
-if((accountMode&&!GatewayAccess.role(realHouse.id))||(!query.has('sample')&&!query.has('house')&&!location.hash&&!query.has('simulate'))){
-  const recent=!accountMode&&GatewayAccess.recent();
-  location.replace(recent?'demo.html?house='+recent.id:'gateway.html');return;
+if(accountMode){
+  $('equipmentPageLink').href='gateway.html?equipment='+encodeURIComponent(realHouse.id);
+  $('equipmentPageLink').hidden=false;
 }
-if(accountMode)localStorage.setItem('habitat-recent-'+activeUser,realHouse.id);
+let activeUser=accountMode?GatewayAccess.user():sessionStorage.getItem('habitat-demo-user')||'father';
+if((accountMode&&!GatewayAccess.role(realHouse.id))||
+    (!accountMode&&!query.has('sample')&&!location.hash&&!query.has('simulate')&&query.get('house')!==defaultHouse.id)){
+  const recent=!accountMode&&GatewayAccess.recent();
+  DemoRun.navigate(recent?'demo.html?house='+recent.id:'gateway.html',true);return;
+}
+if(accountMode)localStorage.setItem(GatewayAccess.recentKey(activeUser),realHouse.id);
 let houses=readHouses(),houseId=initialHouse(),editing=false,editStep='layout',renamingRoom=null;
 let people=readPeople(),accessMemberId=Object.keys(people).find(validMember)||'child',lastPlanText=null,accessDraft=null,storageReadError=null;
-if(accountMode&&location.hash==='#physical'){location.replace('gateway.html?site');return;}
+if(accountMode&&location.hash==='#physical'){DemoRun.navigate('gateway.html?site',true);return;}
 const physicalView=isAdmin()&&location.hash==='#physical';
 window.addEventListener('hashchange',function(){
   if(physicalView!==(location.hash==='#physical'&&isAdmin()))location.reload();
@@ -1796,20 +1804,20 @@ function bindChoicePicker(id,pick,edit){
 }
 function switchHouse(id){
   if(id===houseId||!houses.some(h=>h.id===id))return;
-  if(accountMode){location.href="demo.html?house="+encodeURIComponent(id);return;}
+  if(accountMode){DemoRun.navigate("demo.html?house="+encodeURIComponent(id));return;}
   finishRoomName();
   houseId=id;storageReadError=null;model=readModel();
   try{localStorage.setItem(lastHouseKey,id);}catch{}
   if(storageReadError)$('saveStatus').textContent='本地数据读取失败';
   else if(initializeLinks()||!lastPlanText)save();
-  else $('saveStatus').textContent='本地自动保存';
+  else $('saveStatus').textContent='本轮自动保存';
   undo=[];redo=[];assistantSessions.clear();environmentRoom=null;
   $('dailyRoom').value='';applyTemplates();refreshRooms();renderCatalog();
   plan3d?.reset();
   setEditing(editing);fitPlan();
 }
 function editHouseName(target){
-  if(!target){location.href='gateway.html';return;}
+  if(!target){DemoRun.navigate('gateway.html');return;}
   if(accountMode){
     if(GatewayAccess.role(target)!=='admin')return;
     modal({title:'重命名房屋',label:'房屋名称',value:houseName(),action:async name=>{
@@ -1899,7 +1907,7 @@ function save() {
     initializeLinks();
     const text=JSON.stringify({format,version,plan:model});
     localStorage.setItem(planKey(),text);lastPlanText=text;
-    storageReadError=null;$('saveStatus').textContent='本地自动保存';return true;
+    storageReadError=null;$('saveStatus').textContent='本轮自动保存';return true;
   }catch{$('saveStatus').textContent='当前浏览器无法保存';return false;}
 }
 function roleOf(actor){return accountMode?GatewayAccess.role(houseId,actor):Object.hasOwn(admins,actor)?'admin':Object.hasOwn(people,actor)?'member':null;}
@@ -2108,7 +2116,7 @@ function openAccess(){
   grantEdits.length=0;memberNotice('');showGrantOptions();$('accessDialog').showModal();$('accessDialog').scrollTop=0;
 }
 function editMemberName(target){
-  if(accountMode){location.href='gateway.html';return;}
+  if(accountMode){DemoRun.navigate('gateway.html');return;}
   const adding=target===undefined;
   if(!isAdmin()||!accessDraft)return;
   modal({title:adding?'添加成员':'编辑成员姓名',label:'成员姓名',value:people[target],confirm:adding?'添加成员':'保存姓名',action:function(name){
@@ -4597,7 +4605,7 @@ function examplePlan(){
 }
 function loadExample() {
   if(!canEdit())return;
-  if(accountMode){location.href='demo.html?sample';return;}
+  if(accountMode){DemoRun.navigate('demo.html?sample');return;}
   const action=()=>replacePlan(examplePlan(),'已载入家庭示例房型');
   if(hasPlanContent()){
     modal({title:'载入示例房型',description:'示例将替换当前房屋的户型、台账、授权、场景和设备记录。可以通过撤销恢复。',confirm:'载入示例',action});
@@ -5017,7 +5025,7 @@ function finishPointer(e,cancelled=false) {
 
 window.addEventListener('storage',function(event){
   if(accountMode&&event.key===GatewayAccess.key){
-    if(!roleOf(activeUser)){location.replace('gateway.html');return;}
+    if(!roleOf(activeUser)){DemoRun.navigate('gateway.html',true);return;}
     projectEquipment();
     const envelope=GatewayAccess.read().houses.find(h=>h.id===houseId)?.sample;
     if(envelope)withCurrentPlan(()=>{

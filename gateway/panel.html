@@ -4,65 +4,57 @@
     name="viewport"
     content="width=device-width,initial-scale=1"
   /><title>网关现场面板</title>
-  <style>
-    body {
-      max-width: 700px;
-      margin: 6vh auto;
-      padding: 18px;
-      background: #f4f5ef;
-      color: #253e32;
-      font: 16px/1.6 system-ui;
-    }
-    button,
-    select,
-    input {
-      font: inherit;
-      padding: 6px 12px;
-      margin: 4px;
-    }
-    output {
-      display: block;
-    }
-    code {
-      font-size: 22px;
-    }
-  </style>
-  <h1>网关现场面板</h1>
-  <p id="status"></p>
-  <button data-action="code">生成现场配对码</button
-  ><code id="code"></code
-  ><output id="error"></output>
-  <p>
-    <button data-action="disconnect">断开网关</button
-    ><button data-action="reconnect">重新连接</button>
-  </p>
-  <label
-    >电器类型
-    <select id="kind">
-      <option value="lamp">吸顶灯</option>
-      <option value="readingLamp">阅读灯</option>
-      <option value="floorLamp">落地灯</option>
-      <option value="curtain">窗帘</option>
-      <option value="airConditioner">空调</option>
-      <option value="tv">电视</option>
-      <option value="smartLock">智能门锁</option>
-    </select></label
-  ><button data-action="add">添置电器</button>
-  <fieldset>
-    <legend>现场环境读数</legend>
-    <label>室温（℃）<input id="indoor" type="number" step="any" value="26"></label>
-    <label>相对湿度（%）<input id="humidity" type="number" step="any" min="0" max="100"></label>
-  </fieldset>
-  <div id="devices"></div>
+  <link rel="stylesheet" href="/assets/surface.css">
+  <link rel="stylesheet" href="/assets/services.css">
+  <body class="service-page">
+  <main class="service-shell">
+    <header class="service-title"><h1>网关现场面板</h1></header>
+    <section class="service-card">
+      <h2>本机网关</h2>
+      <p id="status" class="service-meta"></p>
+      <div class="service-actions">
+        <button class="service-primary" data-action="code">生成现场配对码</button>
+        <code id="code" class="service-code"></code>
+        <button data-action="disconnect">断开网关</button>
+        <button data-action="reconnect">重新连接</button>
+      </div>
+      <output id="error" class="service-status" role="status"></output>
+    </section>
+    <section class="service-card">
+      <h2>现场设备</h2>
+      <div class="service-actions">
+        <label>电器类型
+          <select id="kind">
+            <option value="lamp">吸顶灯</option>
+            <option value="readingLamp">阅读灯</option>
+            <option value="floorLamp">落地灯</option>
+            <option value="curtain">窗帘</option>
+            <option value="airConditioner">空调</option>
+            <option value="tv">电视</option>
+            <option value="smartLock">智能门锁</option>
+          </select>
+        </label>
+        <button data-action="add">添置电器</button>
+      </div>
+      <div id="devices"></div>
+    </section>
+    <section class="service-card">
+      <h2>现场环境读数</h2>
+      <div class="service-actions">
+        <label>室温（℃） <input id="indoor" type="number" step="any" value="26"></label>
+        <label>相对湿度（%） <input id="humidity" type="number" step="any" min="0" max="100"></label>
+      </div>
+    </section>
+  </main>
   <script>
     function renderDevices(d) {
       const box = document.querySelector("#devices");
       const html = d.children
         .map(
           (c) =>
-            "<section><h2>" +
+            '<article class="device-row"><h3>' +
             c.name +
-            "</h2><p>" +
+            '</h3><p class="service-meta">' +
             c.childId +
             " · " +
             (c.online ? "在线" : "离线") +
@@ -72,7 +64,7 @@
             c.executions +
             " 次</p><p>" +
             JSON.stringify(c.values) +
-            "</p>" +
+            '</p><div class="service-actions">' +
             [
               ["snapshot", "发送本次快照"],
               ["press", "现场开关"],
@@ -96,11 +88,11 @@
                   "</button>",
               )
               .join("") +
-            "</section>",
+            "</div></article>",
         )
         .join("");
       if (box.dataset.view !== html) {
-        box.innerHTML = html;
+        box.innerHTML = html || "<p>暂无现场电器</p>";
         box.dataset.view = html;
       }
     }
@@ -141,4 +133,5 @@
     refresh();
     setInterval(refresh, 900);
   </script>
+</body>
 </html>

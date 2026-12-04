@@ -16,7 +16,7 @@ const server = createServer(async (req, res) => {
       "Content-Type",
       name.endsWith(".js")
         ? "application/javascript"
-        : "text/html; charset=utf-8",
+        : name.endsWith(".css") ? "text/css; charset=utf-8" : "text/html; charset=utf-8",
     );
     res.end(await readFile(new URL(name, directory)));
   } catch {
@@ -44,11 +44,20 @@ try {
     await p.goto(url + suffix);
     return p;
   }
+  async function openAccount(from) {
+    const [popup] = await Promise.all([
+      from.waitForEvent("popup"),
+      from.getByRole("link", { name: "另开账号 ↗" }).click(),
+    ]);
+    popup.setDefaultTimeout(15000);
+    popup.on("pageerror", (e) => errors.push(e.message));
+    return popup;
+  }
   const site = await page("?site");
   await site.getByText("启动空网关").click();
-  const a = await page(),
-    b = await page(),
-    c = await page();
+  const a = await openAccount(site),
+    b = await openAccount(site),
+    c = await openAccount(site);
   for (const [p, n] of [
     [a, "甲"],
     [b, "乙"],
@@ -97,8 +106,7 @@ try {
     .filter({ has: c.getByRole("heading", { name: "甲屋" }) })
     .getByText("管理员 · 0 台电器", { exact: true })
     .waitFor();
-  const old = await ctx.newPage();
-  await old.goto(url);
+  const old = await openAccount(a);
   await old.getByLabel("账号", { exact: true }).fill("丙");
   await old.getByLabel("口令").fill("验收口令");
   await old.getByText("登录", { exact: true }).click();
@@ -122,12 +130,18 @@ try {
     .getByText("降为成员")
     .click();
   await c.getByText("至少保留一名管理员").waitFor();
-  const site1 = site.locator("section").first(),
-    home = a.locator("section[data-house]").first();
+  const site1 = site.locator("section").first();
+  await a.locator("section[data-house]").first().getByRole("link", { name: "设备与网关" }).click();
+  await a.getByRole("heading", { name: "设备与网关", exact: true }).waitFor();
+  const home = a.locator("[data-equipment]");
   await site1.getByText("添置吸顶灯").click();
+  await site1.getByText(/吸顶灯 1 · 关/).waitFor();
   await site1.getByText("添置吸顶灯").click();
+  await site1.getByText(/吸顶灯 2 · 关/).waitFor();
   await home.getByText("同步清单").click();
-  await home.locator(".logical").nth(1).waitFor();
+  await home.locator(".logical").nth(1).waitFor().catch(async (failure) => {
+    throw new Error(failure.message + "\n" + await a.locator("main").innerText());
+  });
   await home.getByText("同步清单").click();
   assert.equal(await home.locator(".logical").count(), 2);
   const one = home.locator(".logical").first(),
@@ -141,10 +155,8 @@ try {
   assert.match(await two.innerText(), /已核实 · 关/);
   await site1.getByText("现场开关").nth(1).click();
   await two.filter({ hasText: "已核实 · 开" }).waitFor();
-  const plan = await ctx.newPage();
+  const plan = await openAccount(a);
   plan.setDefaultTimeout(10000);
-  plan.on("pageerror", (e) => errors.push(e.message));
-  await plan.goto(url);
   await plan.getByLabel("账号", { exact: true }).fill("甲");
   await plan.getByLabel("口令").fill("验收口令");
   await plan.getByText("登录", { exact: true }).click();
@@ -194,21 +206,21 @@ try {
     .catch(async (e) => {
       throw Error(e.message + " " + (await a.locator("main").innerText()));
     });
-  await home.getByLabel("指认台账").selectOption({ index: 1 });
+  assert.equal(await home.getByLabel("指认台账").inputValue(), "");
+  await home.getByLabel("指认台账").selectOption({ index: 2 });
   await home.getByText("确认指认").click();
   await home.locator(".logical").filter({ hasText: "待核实" }).waitFor();
   await replacement.getByText("发送本次快照").click();
   await home.locator(".logical").filter({ hasText: "已核实 · 关" }).waitFor();
   await site1.getByText("现场开关").first().click();
   assert.match(await home.locator(".logical").innerText(), /已核实 · 关/);
-  assert.equal(await home.locator(".member").count(), 2);
   await site1.getByText("补送旧采样").nth(1).click();
   await site.getByText("旧连接采样已忽略").waitFor();
   await plan.bringToFront();
   const readRun = () => {
     const h = new URL(location.href).searchParams.get("house");
     return JSON.parse(
-      localStorage.getItem("habitat-demo-261124-v1-" + h),
+      localStorage.getItem(DemoRun.key("habitat-demo-261124-v1-" + h)),
     ).plan.runs.at(-1);
   };
   await plan.waitForFunction(
@@ -216,7 +228,7 @@ try {
       const h = new URL(location.href).searchParams.get("house");
       return (
         JSON.parse(
-          localStorage.getItem("habitat-demo-261124-v1-" + h),
+          localStorage.getItem(DemoRun.key("habitat-demo-261124-v1-" + h)),
         ).plan.runs.at(-1)?.status === "partial"
       );
     },
@@ -228,20 +240,25 @@ try {
     ["ok", "denied"],
   );
   assert.match(await replacement.innerText(), /下发 0 次/);
-  await home
+  await a.getByRole("link", { name: "家庭账户", exact: true }).click();
+  await a
     .locator(".member")
     .filter({ hasText: "乙" })
     .getByText("降为成员")
     .click();
+  await a.locator(".member").filter({ hasText: "乙 · 普通成员" }).waitFor();
+  await a.locator("section[data-house]").first().getByRole("link", { name: "设备与网关" }).click();
   await home.getByText("解绑网关", { exact: true }).click();
   await plan.locator("#viewMode").click();
   await plan.locator('[data-step="environment"]').click();
   await plan.locator("#versionOptions summary").click();
   await plan.locator('[data-action="restore-v1"]').click();
   await plan.getByRole("button", { name: "恢复备份", exact: true }).click();
-  await home.getByText("管理员 · 已解绑").waitFor();
+  await home.getByText("已解绑", { exact: true }).waitFor();
+  await a.getByRole("link", { name: "家庭账户", exact: true }).click();
+  assert.equal(await a.locator(".member").count(), 2);
   assert.match(
-    await home.locator(".member").filter({ hasText: "乙" }).innerText(),
+    await a.locator(".member").filter({ hasText: "乙" }).innerText(),
     /普通成员/,
   );
   console.log(
@@ -295,10 +312,22 @@ try {
     won[0],
   );
   assert.equal(repeated, won[0].id);
+  const other = await page("?site");
+  assert.equal(await other.locator(".service-card").count(), 0);
+  await other.getByText("启动空网关").click();
+  await other.locator(".service-card").waitFor();
+  assert.equal(await site.locator(".service-card").count(), previousCount + 1);
+  await other.reload();
+  assert.equal(await other.locator(".service-card").count(), 0);
+  await site.reload();
+  assert.equal(await site.locator(".service-card").count(), 0);
+  await a.getByRole("heading", { name: "登录或注册" }).waitFor();
+  assert.equal(await a.evaluate(() => GatewayAccess.read().accounts.length), 0);
   assert.deepEqual(errors, []);
   console.log(
     "F3 Demo 通过：甲首绑零设备，乙丙普通成员，丙跨屋独立，乙升任丙，旧户型退出，保留最后管理员。",
   );
+  console.log("独立打开和刷新现场页均从空网关起步，刷新入口会清除其演示账号。");
 } finally {
   await browser.close();
   server.close();

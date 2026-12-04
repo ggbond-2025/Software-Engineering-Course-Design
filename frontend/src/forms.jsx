@@ -241,9 +241,11 @@ export function TemplateForm({ source, catalog, save, close }) {
   );
 }
 
-export function ItemForm({ item, spec, rooms, registry, save, close }) {
+export function ItemForm({ item, spec, types, rooms, registry, save, close }) {
+  const [typeId, setTypeId] = useState(spec?.typeId || types[0]?.typeId || "");
+  const selected = spec || types.find((type) => type.typeId === typeId);
   const [form, setForm] = useState(
-    item || { name: spec.name, roomId: "", x: 0, y: 0, angle: 0, placed: false, enabled: true },
+    item || { name: spec?.name || "", roomId: "", x: 0, y: 0, angle: 0, placed: false, enabled: true },
   );
   const { error, busy, submit } = useSave(save);
   const change = (k, v) => setForm({ ...form, [k]: v });
@@ -257,20 +259,27 @@ export function ItemForm({ item, spec, rooms, registry, save, close }) {
       placed: form.placed,
       enabled: form.enabled,
     };
-    if (!item) payload.typeId = spec.typeId;
+    if (!item) payload.typeId = typeId;
     submit(e, payload);
   }
   return (
     <form onSubmit={write} className="editor">
-      <div className="item-summary">
-        <Art model id={spec.images[0]} />
-        <div>
-          <strong>{spec.name}</strong>
-          <small>
-            {spec.category} · {spec.size.join(" × ")} 米
-          </small>
+      {!spec && (
+        <Field label="类型模板">
+          <select required value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+            {types.map((type) => <option key={type.typeId} value={type.typeId}>{type.name}</option>)}
+          </select>
+        </Field>
+      )}
+      {selected && (
+        <div className="item-summary">
+          <Art model id={selected.images[0]} />
+          <div>
+            <strong>{selected.name}</strong>
+            <small>{selected.category} · {selected.size.join(" × ")} 米</small>
+          </div>
         </div>
-      </div>
+      )}
       <div className="form-grid">
         <Field label="物品名称">
           <input autoFocus value={form.name} onChange={(e) => change("name", e.target.value)} />
@@ -320,13 +329,13 @@ export function ItemForm({ item, spec, rooms, registry, save, close }) {
           启用物品
         </label>
       </div>
-      <CapPreview spec={spec} registry={registry} />
+      {selected && <CapPreview spec={selected} registry={registry} />}
       <ErrorNotice error={error} />
       <footer>
         <button type="button" onClick={close}>
           取消
         </button>
-        <button className="primary" disabled={busy}>
+        <button className="primary" disabled={busy || !selected}>
           保存物品
         </button>
       </footer>

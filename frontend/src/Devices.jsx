@@ -224,9 +224,10 @@ export function Control({ device, house, hideId = false }) {
   );
 }
 
-export function Equipment({ info, devices, onChange }) {
+export function Equipment({ info, devices, onChange, view = "equipment" }) {
   const house = info.houseId,
     manage = info.role === "admin";
+  const full = view === "equipment";
   const [pending, setPending] = useState([]),
     [gateway, setGateway] = useState(null),
     [members, setMembers] = useState([]),
@@ -307,12 +308,15 @@ export function Equipment({ info, devices, onChange }) {
     setNotice(r.synced ? "已同步本次清单" : "清单待同步");
   }
   return (
-    <div className="access-page equipment">
-      <h1>设备与网关</h1>
+    <div className={full ? "access-page equipment" : "access-page equipment equipment-embedded"}>
+      <header className="service-title">
+        <h1>{full ? "设备与网关" : "场景与授权"}</h1>
+        {full && <p>{info.houses.find((row) => row.houseId === house)?.name} · {manage ? "管理员" : "普通成员"}</p>}
+      </header>
       <ErrorNotice error={error} />
       <p role="status">{notice}</p>
-      {manage && (
-        <section>
+      {full && manage && (
+        <section className="service-card">
           <h2>本屋网关</h2>
           <p>
             {gateway?.binding
@@ -321,7 +325,7 @@ export function Equipment({ info, devices, onChange }) {
                 : gateway.count + " 台电器"
               : "已解绑"}
           </p>
-          <button onClick={() => act(sync)}>同步清单</button>
+          <button className="primary" onClick={() => act(sync)}>同步清单</button>
           {gateway?.binding && (
             <button
               onClick={() =>
@@ -390,6 +394,12 @@ export function Equipment({ info, devices, onChange }) {
               <button>确认改指并释放原关联</button>
             </form>
           )}
+        </section>
+      )}
+      {full && manage && gateway?.binding && (
+        <section className="service-card">
+          <h2>待指认电器</h2>
+          {pending.length === 0 && <p className="service-meta">暂无待指认电器</p>}
           {pending.map((c) => (
             <form
               key={c.childId}
@@ -416,7 +426,8 @@ export function Equipment({ info, devices, onChange }) {
               <span>
                 {c.name} · {c.childId.slice(-6)}
               </span>
-              <select name="choice" aria-label="指认台账">
+              <select name="choice" aria-label="指认台账" defaultValue="" required>
+                <option value="" disabled>选择关联方式</option>
                 {!c.removed &&
                   c.candidates.map((d) => (
                     <option
@@ -450,7 +461,7 @@ export function Equipment({ info, devices, onChange }) {
           ))}
         </section>
       )}
-      <section>
+      {full && <section className="service-card">
         <h2>设备清单</h2>
         {manage && (
           <details>
@@ -509,9 +520,9 @@ export function Equipment({ info, devices, onChange }) {
             house={house}
           />
         )}
-      </section>
-      {devices.length > 0 && (
-        <section>
+      </section>}
+      {full && devices.length > 0 && (
+        <section className="service-card">
           <h2>家庭管家</h2>
           <form
             onSubmit={(e) =>
@@ -545,7 +556,7 @@ export function Equipment({ info, devices, onChange }) {
         </section>
       )}
       {manage && (
-        <section>
+        <section className="service-card">
           <h2>成员授权</h2>
           <form
             onSubmit={(e) =>
@@ -589,7 +600,7 @@ export function Equipment({ info, devices, onChange }) {
           ))}
         </section>
       )}
-      <section>
+      <section className="service-card">
         <h2>场景</h2>
         {manage && devices.length > 0 && (
           <form
@@ -724,8 +735,8 @@ export function Equipment({ info, devices, onChange }) {
           </p>
         ))}
       </section>
-      {manage && (
-        <section>
+      {full && manage && (
+        <section className="service-card">
           <h2>同屋业务备份</h2>
           <button onClick={() => act(() => call("house/backups", "POST"))}>
             创建备份

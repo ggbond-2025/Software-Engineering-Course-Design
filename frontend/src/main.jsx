@@ -1,26 +1,35 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Archive,
+  Grid2X2,
   House,
+  Leaf,
   LayoutGrid,
   LogOut,
   Pencil,
-  Plus,
+  Router,
+  Users,
   Trash2,
+  X,
 } from "lucide-react";
 import { api, Art, Brand, Dialog, ErrorNotice } from "./ui";
 import { ItemForm, TemplateForm } from "./forms";
 import { HouseLayout } from "./HouseLayout";
+import { RoomEnvironment } from "./RoomEnvironment";
 import { Control, Equipment, useDevices } from "./Devices";
 import { HouseAccess } from "./HouseAccess";
 import { Login } from "./Login";
 import { Catalog, Preview } from "./Catalog";
 import { Ledger } from "./Ledger";
+import "../../演示demo/surface.css";
+import "../../演示demo/services.css";
 import "./style.css";
 
-function Workspace({ info, onSession, openAccount }) {
-  const [page, setPage] = useState("library");
+function Workspace({ info, onSession, openAccount, landingPage }) {
+  const [page, setPage] = useState(landingPage);
+  const [editing, setEditing] = useState(false);
+  const [environmentRoom, setEnvironmentRoom] = useState("");
   const [types, setTypes] = useState([]);
   const [catalog, setCatalog] = useState(null);
   const [rows, setRows] = useState([]);
@@ -30,6 +39,12 @@ function Workspace({ info, onSession, openAccount }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [revision, setRevision] = useState(0);
   const [modal, setModal] = useState(null);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [template, setTemplate] = useState(null);
+  const [mapItem, setMapItem] = useState("");
+  const [placement, setPlacement] = useState(null);
+  const templateTitle = useRef(null);
+  const templateTrigger = useRef(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -38,6 +53,9 @@ function Workspace({ info, onSession, openAccount }) {
   const house = info.houseId;
   const devices = useDevices(house);
   const houseName = info.houses.find((h) => h.houseId === house)?.name;
+  useEffect(() => {
+    if (template) templateTitle.current?.focus();
+  }, [template]);
   async function call(path, options = {}) {
     try {
       return await api(path, { ...options, house });
@@ -98,6 +116,33 @@ function Workspace({ info, onSession, openAccount }) {
     setError("");
     setNotice("");
     setModal(null);
+    setPlacement(null);
+    setTemplate(null);
+    if (to === "equipment") setEditing(false);
+  }
+  function beginEdit() {
+    setEditing(manage);
+    go("layout");
+  }
+  function toggleEdit() {
+    if (editing) {
+      setEditing(false);
+      go("library");
+    } else beginEdit();
+  }
+  function selectMap(itemId) {
+    setTemplate(null);
+    setMapItem(itemId);
+  }
+  function closeLedger() {
+    setLedgerOpen(false);
+    setError("");
+    setNotice("");
+  }
+  function showLedger() {
+    setError("");
+    setNotice("");
+    setLedgerOpen(true);
   }
   function close() {
     setModal(null);
@@ -126,9 +171,11 @@ function Workspace({ info, onSession, openAccount }) {
       method: "POST",
       body: data,
     });
-    setKind("");
-    setTypeSearch(result.name);
-    setPage("library");
+    if (!ledgerOpen) {
+      setKind("");
+      setTypeSearch(result.name);
+      setPage("library");
+    }
     refresh("已保存模板「" + result.name + "」");
   }
   async function saveItem(data) {
@@ -140,9 +187,43 @@ function Workspace({ info, onSession, openAccount }) {
         body: data,
       },
     );
-    setPage("ledger");
-    setFilters(emptyFilters);
+    setLedgerOpen(true);
+    if (!ledgerOpen) setFilters(emptyFilters);
     refresh("已保存「" + result.name + "」");
+  }
+  async function placeTemplate(spec, point) {
+    await act(async () => {
+      const result = await call("furniture", {
+        method: "POST",
+        body: { ...point, name: spec.name, typeId: spec.typeId, placed: true },
+      });
+      setPlacement(null);
+      selectMap(result.itemId);
+      refresh("已布放「" + result.name + "」");
+    });
+  }
+  async function placeItem(item, point) {
+    await act(async () => {
+      await call("furniture/" + encodeURIComponent(item.itemId), {
+        method: "PUT",
+        body: {
+          ...point,
+          name: item.name,
+          angle: item.angle,
+          enabled: item.enabled,
+          placed: true,
+        },
+      });
+      setPlacement(null);
+      selectMap(item.itemId);
+      refresh("已布放「" + item.name + "」");
+    });
+  }
+  function locate(item) {
+    closeLedger();
+    go("library");
+    selectMap(item.itemId);
+    if (manage && !item.placed) setPlacement({ itemId: item.itemId });
   }
   async function exchange(e) {
     const selected = e.target.files[0];
@@ -170,10 +251,16 @@ function Workspace({ info, onSession, openAccount }) {
     setNotice("已导出全屋 " + data.items.length + " 条记录");
   }
   const library = page === "library";
-  function chooseType() {
-    go("library");
-    setTypeSearch("");
-    setKind("");
+  function openTemplate(spec, trigger) {
+    setMapItem("");
+    setPlacement(null);
+    templateTrigger.current = trigger;
+    setTemplate(spec);
+  }
+  function closeTemplate() {
+    setTemplate(null);
+    setPlacement(null);
+    templateTrigger.current?.focus();
   }
   function renderModal() {
     if (!modal || !catalog) return null;
@@ -189,24 +276,13 @@ function Workspace({ info, onSession, openAccount }) {
           />
         </Dialog>
       );
-    if (view === "preview")
-      return (
-        <Dialog key="preview" title={spec.name} close={close}>
-          <Preview
-            spec={spec}
-            catalog={catalog}
-            manage={manage}
-            copy={() => setModal({ view: "type", spec })}
-            register={() => setModal({ view: "item", spec })}
-          />
-        </Dialog>
-      );
     if (view === "item")
       return (
         <Dialog key="item" title={item ? "编辑物品" : "登记物品"} close={close}>
           <ItemForm
             item={item}
             spec={spec}
+            types={types}
             registry={catalog.capabilities}
             rooms={info.rooms}
             save={saveItem}
@@ -297,9 +373,85 @@ function Workspace({ info, onSession, openAccount }) {
       </Dialog>
     );
   }
+  const feedback = (
+    <>
+      <ErrorNotice error={error} />
+      {notice && <p className="notice" role="status">{notice}</p>}
+    </>
+  );
+  const navigation = (
+    <>
+      <nav aria-label={editing ? "房屋编辑步骤" : "住宅导航"}>
+        <button
+          onClick={beginEdit}
+          aria-current={page === "layout" ? "page" : undefined}
+          className={page === "layout" ? "active" : ""}
+        >
+          <Grid2X2 />
+          {editing ? "户型与门窗" : "房屋户型"}
+        </button>
+        <button
+          aria-current={library ? "page" : undefined}
+          className={library ? "active" : ""}
+          onClick={() => go("library")}
+        >
+          <LayoutGrid />
+          {editing ? "家具与台账" : "家具库"}
+        </button>
+        {editing && (
+          <>
+            <button onClick={() => go("scenes")}
+              aria-current={page === "scenes" ? "page" : undefined} className={page === "scenes" ? "active" : ""}>
+              <Users /> 场景与授权
+            </button>
+            <button onClick={() => go("environment")}
+              aria-current={page === "environment" ? "page" : undefined} className={page === "environment" ? "active" : ""}>
+              <Leaf /> 环境策略
+            </button>
+          </>
+        )}
+        <button
+          aria-haspopup="dialog"
+          onClick={showLedger}
+        >
+          <Archive />
+          物品台账
+        </button>
+        <button
+          onClick={() => go("equipment")}
+          aria-current={page === "equipment" ? "page" : undefined}
+          className={page === "equipment" ? "active" : ""}
+        >
+          <Router />
+          设备与网关
+        </button>
+      </nav>
+      {library && (
+        <section className="library-panel">
+          <h2>家具库</h2>
+          {manage && <p>拖入家具即可布放，或点选后查看模板。</p>}
+          <Catalog
+            types={types}
+            catalog={catalog}
+            kind={kind}
+            setKind={setKind}
+            typeSearch={typeSearch}
+            setTypeSearch={setTypeSearch}
+            selected={template?.typeId}
+            onPreview={openTemplate}
+            onCreate={manage && catalog ? () => setModal({ view: "type" }) : undefined}
+            onDrag={manage ? (e, spec) => {
+              e.dataTransfer.effectAllowed = "copy";
+              e.dataTransfer.setData("application/x-home-template", spec.typeId);
+            } : undefined}
+          />
+        </section>
+      )}
+    </>
+  );
   return (
     <div className="shell">
-      <aside className="sidebar">
+      <header className="home-topbar">
         <Brand />
         <div className="house-picker">
           <House aria-hidden="true" size={18} />{" "}
@@ -326,37 +478,11 @@ function Workspace({ info, onSession, openAccount }) {
           </select>
         </div>
         <button onClick={openAccount}>家庭账户与成员</button>
-        <div className="side-label">住宅管理</div>
-        <nav aria-label="住宅导航">
-          <button
-            onClick={() => go("equipment")}
-            className={page === "equipment" ? "active" : ""}
-          >
-            设备与网关
+        {manage && page !== "equipment" && (
+          <button className={editing ? "primary" : undefined} onClick={toggleEdit}>
+            {editing ? "完成编辑" : "编辑房屋"}
           </button>
-          <button
-            onClick={() => go("layout")}
-            className={page === "layout" ? "active" : ""}
-          >
-            房屋户型
-          </button>
-          <button
-            aria-current={library ? "page" : undefined}
-            className={library ? "active" : ""}
-            onClick={() => go("library")}
-          >
-            <LayoutGrid />
-            家具库
-          </button>
-          <button
-            aria-current={page === "ledger" ? "page" : undefined}
-            className={page === "ledger" ? "active" : ""}
-            onClick={() => go("ledger")}
-          >
-            <Archive />
-            物品台账
-          </button>
-        </nav>
+        )}
         <div className="side-bottom">
           <span className="avatar">{manage ? "管" : "员"}</span>
           <div>
@@ -376,84 +502,88 @@ function Workspace({ info, onSession, openAccount }) {
             <LogOut size={17} />
           </button>
         </div>
-      </aside>
-      <main className="workspace">
-        <section className="content">
-          {page === "equipment" ? (
-            <Equipment
-              info={info}
-              devices={devices}
-              onChange={() => setRevision((n) => n + 1)}
-            />
-          ) : page === "layout" ? (
-            <HouseLayout
-              info={info}
-              devices={devices}
-              onChange={() => setRevision((n) => n + 1)}
-            />
-          ) : (
-            <>
-              <div className="page-head">
-                <div>
-                  <h1>{library ? "家具库" : "物品台账"}</h1>
-                  <p>
-                    {library
-                      ? "选择家具或电器模板，查看尺寸和能力后登记。"
-                      : "按房间、类别或名称查找家中的物品。"}
-                  </p>
-                </div>
-                {manage && (
-                  <button
-                    className="primary"
-                    disabled={!catalog}
-                    onClick={() =>
-                      library ? setModal({ view: "type" }) : chooseType()
-                    }
-                  >
-                    <Plus size={17} />
-                    {library ? "新建模板" : "登记物品"}
+      </header>
+      <main className={page === "equipment" ? "workspace home-workspace equipment-workspace" : "workspace home-workspace"}>
+        {page === "equipment" ? (
+          <>
+            <aside className="library-rail rail" aria-label="房屋导航">{navigation}</aside>
+            <section className="content">
+              {!ledgerOpen && feedback}
+              <Equipment info={info} devices={devices}
+                onChange={() => setRevision((n) => n + 1)} />
+            </section>
+          </>
+        ) : (
+          <HouseLayout
+            info={info}
+            devices={devices}
+            types={types}
+            revision={revision}
+            editing={editing}
+            step={page}
+            navigation={navigation}
+            onBeginEdit={beginEdit}
+            onRoomFocus={page === "environment" ? setEnvironmentRoom : undefined}
+            focusedRoom={page === "environment" ? environmentRoom : ""}
+            selected={mapItem}
+            onSelect={selectMap}
+            placement={placement}
+            onPlaceTemplate={placeTemplate}
+            onPlaceItem={placeItem}
+            cancelPlacement={() => setPlacement(null)}
+            busy={busy}
+            feedback={!ledgerOpen && feedback}
+            onChange={() => setRevision((n) => n + 1)}
+            preview={page === "environment" ? (
+              <RoomEnvironment info={info} devices={devices}
+                focusedRoom={environmentRoom} onRoomFocus={setEnvironmentRoom} />
+            ) : page === "scenes" ? (
+              <Equipment key="editor-scenes" view="scenes" info={info} devices={devices}
+                onChange={() => setRevision((n) => n + 1)} />
+            ) : template && catalog && (
+              <section className="template-inspector" aria-label="模板预览">
+                <div className="row">
+                  <h2 tabIndex={-1} ref={templateTitle}>{template.name}</h2>
+                  <button type="button" className="icon" aria-label="关闭模板预览" onClick={closeTemplate}>
+                    <X size={19} />
                   </button>
-                )}
-              </div>
-              <ErrorNotice error={error} />
-              {notice && (
-                <p className="notice" role="status">
-                  {notice}
-                </p>
-              )}
-              {library ? (
-                <Catalog
-                  types={types}
-                  catalog={catalog}
-                  kind={kind}
-                  setKind={setKind}
-                  typeSearch={typeSearch}
-                  setTypeSearch={setTypeSearch}
-                  onPreview={(spec) => setModal({ view: "preview", spec })}
+                </div>
+                <Preview spec={template} catalog={catalog} manage={manage}
+                  copy={() => setModal({ view: "type", spec: template })}
+                  register={() => setModal({ view: "item", spec: template })}
+                  place={() => setPlacement({ spec: template })}
                 />
-              ) : (
-                <Ledger
-                  rooms={info.rooms}
-                  types={types}
-                  filters={filters}
-                  setFilters={setFilters}
-                  clearFilters={() => setFilters(emptyFilters)}
-                  rows={rows}
-                  loading={loading}
-                  manage={manage}
-                  busy={busy}
-                  importFile={exchange}
-                  exportFile={() => act(download)}
-                  chooseType={chooseType}
-                  onDetail={(item, spec) =>
-                    setModal({ view: "detail", item, spec })
-                  }
-                />
-              )}
-            </>
-          )}
-        </section>
+              </section>
+            )}
+          />
+        )}
       </main>
+      {ledgerOpen && (
+        <Dialog title="物品台账" close={closeLedger} className="ledger-sheet">
+          <div className="ledger-body">
+            {feedback}
+            <Ledger
+              rooms={info.rooms}
+              types={types}
+              filters={filters}
+              setFilters={setFilters}
+              clearFilters={() => setFilters(emptyFilters)}
+              rows={rows}
+              loading={loading}
+              manage={manage}
+              busy={busy}
+              importFile={exchange}
+              exportFile={() => act(download)}
+              register={catalog && types.length ? () => setModal({ view: "item" }) : undefined}
+              create={catalog ? () => setModal({ view: "type" }) : undefined}
+              onLocate={locate}
+              onEdit={(item, spec) => setModal({ view: "item", item, spec })}
+              onDelete={(item) => setModal({ view: "delete", item })}
+              onDetail={(item, spec) => setModal({ view: "detail", item, spec })}
+            />
+          </div>
+        </Dialog>
+      )}
       {renderModal()}
     </div>
   );
@@ -463,6 +593,11 @@ function App() {
   const [info, setInfo] = useState(undefined);
   const [error, setError] = useState("");
   const [access, setAccess] = useState(false);
+  const [landingPage, setLandingPage] = useState("library");
+  function applySession(next) {
+    if (!next) setLandingPage("library");
+    setInfo(next);
+  }
   useEffect(() => {
     if (!info) return;
     let active = true;
@@ -486,7 +621,7 @@ function App() {
     };
   }, [info?.username]);
   useEffect(() => {
-    const ended = () => setInfo(null);
+    const ended = () => applySession(null);
     window.addEventListener("session-ended", ended);
     api("session")
       .then(setInfo)
@@ -509,16 +644,20 @@ function App() {
         info={info}
         onSession={(next, claimed) => {
           if (claimed) setAccess(true);
-          setInfo(next);
+          applySession(next);
         }}
-        close={() => setAccess(false)}
+        close={(page = "library") => {
+          setLandingPage(page);
+          setAccess(false);
+        }}
       />
     );
   return info ? (
     <Workspace
       key={info.username + "/" + info.houseId + "/" + info.role}
       info={info}
-      onSession={setInfo}
+      landingPage={landingPage}
+      onSession={applySession}
       openAccount={() => setAccess(true)}
     />
   ) : (

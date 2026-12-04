@@ -1,5 +1,6 @@
 import json
 import time
+from hashlib import sha256
 
 from fastapi import APIRouter, Request, Response
 
@@ -8,6 +9,7 @@ from .database import new_id, transaction
 from .validation import check, fields, identifier, string
 
 router = APIRouter(prefix="/api")
+LAYOUT_FIELDS = ("rooms", "walls", "openings", "placements", "roomOutlines")
 
 
 def managed(db, request, house):
@@ -172,10 +174,16 @@ def update_member(house, target, role, request):
 
 
 @router.get("/houses/{house}/layout")
-def layout(house: str, request: Request):
+def layout(house: str, request: Request, response: Response):
     with transaction() as db:
         check(session(db, request)["houseId"] == house, "houseId", "房屋不匹配", 403)
-        return read_layout(db, house)
+        data = read_layout(db, house)
+        response.headers["ETag"] = layout_etag(data)
+        return data
+
+
+def layout_etag(data):
+    return '"' + sha256(json.dumps(data, sort_keys=True).encode()).hexdigest() + '"'
 
 
 def read_layout(db, house):
@@ -183,6 +191,7 @@ def read_layout(db, house):
     data = (
         json.loads(row[0]) if row else {"walls": [], "openings": [], "placements": []}
     )
+    data.setdefault("roomOutlines", [])
     data["rooms"] = [
         dict(r)
         for r in db.execute(
@@ -210,11 +219,19 @@ def read_layout(db, house):
 
 
 @router.put("/houses/{house}/layout")
-def save_layout(house: str, payload: dict, request: Request):
-    fields(payload, ("rooms", "walls", "openings", "placements"), "layout")
+def save_layout(house: str, payload: dict, request: Request, response: Response):
+    fields(payload, LAYOUT_FIELDS, "layout")
     with transaction(True) as db:
         managed(db, request, house)
-        return write_layout(db, house, payload)
+        expected = request.headers.get("If-Match")
+        if expected:
+            check(
+                expected == layout_etag(read_layout(db, house)),
+                "layout", "户型已在另一处更新，请核对当前图纸后重试", 409,
+            )
+        data = write_layout(db, house, payload)
+        response.headers["ETag"] = layout_etag(data)
+        return data
 
 
 def write_layout(db, house, payload):
@@ -269,7 +286,7 @@ def import_layout(house: str, payload: dict, request: Request):
         "布局格式无效",
     )
     data = payload.get("layout")
-    fields(data, ("rooms", "placements", "walls", "openings"), "layout")
+    fields(data, LAYOUT_FIELDS, "layout")
     for group in ("rooms", "placements", "walls", "openings"):
         check(isinstance(data.get(group), list), group, "完整布局缺少列表")
     with transaction(True) as db:

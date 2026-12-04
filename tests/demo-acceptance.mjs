@@ -15,6 +15,17 @@ try {
   page.setDefaultTimeout(10000);
   await page.goto(new URL("../演示demo/demo.html?sample", import.meta.url).href);
   assert.equal(await page.locator("#activeUser").inputValue(), "father");
+  const houseMenu = page.locator("#houseMenu");
+  await page.getByRole("button", { name: "选择房屋" }).focus();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await houseMenu.evaluate((el) => getComputedStyle(el).animationDuration), "0.42s");
+  await page.keyboard.press("Escape");
+  assert.equal(await houseMenu.isVisible(), false);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await houseMenu.evaluate((el) => getComputedStyle(el).animationName), "none");
+  await page.keyboard.press("Escape");
+  await page.emulateMedia({ reducedMotion: null });
   await page.locator("#viewMode").click();
   await page.locator('[data-step="environment"]').click();
   await page.locator('[data-action="upgrade-v2"]').click();
@@ -53,7 +64,7 @@ try {
     if (mode === "除湿") assert.match(evidence, /优先除湿/);
     // 只读核对确认记录。测试输入全部来自现场模拟窗口。
     const state = await site.evaluate(() => {
-      const plan = JSON.parse(localStorage.getItem("habitat-demo-261124-v1")).plan;
+      const plan = JSON.parse(localStorage.getItem(DemoRun.key("habitat-demo-261124-v1"))).plan;
       return plan.furniture.find(item => item.id === "master-ac").state;
     });
     assert.equal(state.power, power);
@@ -77,7 +88,7 @@ try {
     for (let count = 1; count <= 3; count++) {
       await say("把儿童房阅读灯调到" + level + "%");
       await page.waitForFunction(({ actor, level, count }) => {
-        const plan = JSON.parse(localStorage.getItem("habitat-demo-261124-v1")).plan;
+        const plan = JSON.parse(localStorage.getItem(DemoRun.key("habitat-demo-261124-v1"))).plan;
         const history = plan.links["child-light"].history;
         const received = plan.commands.filter(command =>
           command.actor === actor && command.deviceId === "child-light" &&
@@ -112,25 +123,57 @@ try {
   await openPreferences();
   await page.locator("#assistantPreferences li").filter({ hasText: "还没有保存的偏好" }).waitFor();
   await confirmSuggestion("father", 40);
-  await page.reload();
   for (const [actor, level] of [["child", 50], ["father", 40]]) {
     await switchMember(actor);
     await openPreferences();
     const rows = page.locator("#assistantPreferences li");
     assert.equal(await rows.count(), 1);
     assert.ok((await rows.innerText()).includes("儿童房阅读灯 · " + level + "%"));
-    const previous = await page.evaluate(() => JSON.parse(localStorage.getItem("habitat-demo-261124-v1")).plan.commands.at(-1).id);
+    const previous = await page.evaluate(() => JSON.parse(localStorage.getItem(DemoRun.key("habitat-demo-261124-v1"))).plan.commands.at(-1).id);
     await rows.getByRole("button", { name: "沿用偏好" }).click();
     await page.waitForFunction(({ actor, level, previous }) => {
-      const plan = JSON.parse(localStorage.getItem("habitat-demo-261124-v1")).plan;
+      const plan = JSON.parse(localStorage.getItem(DemoRun.key("habitat-demo-261124-v1"))).plan;
       const command = plan.commands.at(-1);
       const receipt = plan.links["child-light"].history.at(-1);
       return command.id !== previous && command.actor === actor && command.deviceId === "child-light" &&
         command.status === "ok" && receipt.requestId === command.id && receipt.patch.brightness === level;
     }, { actor, level, previous });
   }
+  async function openLedger(target) {
+    await target.locator('[data-step="furniture"]').click();
+    await target.locator("#ledgerButton").click();
+  }
+  async function registerItem(target, name) {
+    await openLedger(target);
+    await target.locator("#newLedgerItem").click();
+    await target.getByLabel("物品名称").fill(name);
+    await target.locator("#ledgerForm").getByRole("button", { name: "保存" }).click();
+    await target.getByRole("row").filter({ hasText: name }).waitFor();
+    await target.locator("#closeLedger").click();
+  }
+  await page.locator("#activeUser").selectOption("father");
+  await page.locator("#viewMode").click();
+  await registerItem(page, "刷新前登记的物品");
+  await page.locator("#activeUser").selectOption("child");
+  await page.reload();
+  assert.equal(await page.locator("#activeUser").inputValue(), "father", "刷新后应恢复默认身份");
+  await page.locator("#viewMode").click();
+  await page.locator('[data-step="environment"]').click();
+  await page.locator('[data-action="upgrade-v2"]').waitFor();
+  await openLedger(page);
+  assert.equal(await page.getByRole("row").filter({ hasText: "刷新前登记的物品" }).count(), 0);
+  await page.locator("#closeLedger").click();
+  await registerItem(page, "关闭前登记的物品");
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.goto(new URL("../演示demo/demo.html?sample", import.meta.url).href);
+  assert.equal(await reopened.locator("#activeUser").inputValue(), "father");
+  await reopened.locator("#viewMode").click();
+  await openLedger(reopened);
+  assert.equal(await reopened.getByRole("row").filter({ hasText: "关闭前登记的物品" }).count(), 0);
   assert.deepEqual(errors, []);
-  console.log("A06 重新载入后同灯分别沿用孩子 50%、父亲 40% 并收到对应回执。Chrome " + browser.version());
+  console.log("A06 同一轮内同灯分别沿用孩子 50%、父亲 40% 并收到对应回执。Chrome " + browser.version());
+  console.log("Demo 刷新及关闭重开后恢复示例台账，刷新后恢复默认身份与 V1。");
 } finally {
   await browser.close();
 }

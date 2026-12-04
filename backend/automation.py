@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
 from . import control_store as store
 from . import strategy
 from .auth import session
-from .control import allowed, can_run, device_row
+from .control import allowed, can_run, device_row, room_readings
 from .control_store import role
 from .database import new_id, transaction, types_by_id
 from .devices import view
@@ -119,6 +119,39 @@ def run_scene(sceneId: str, request: Request):
     with transaction(True) as db:
         info = session(db, request)
         return strategy.run_scene(db, info["houseId"], info["username"], sceneId)
+
+
+@router.get("/api/house/rooms/{room}/environment")
+def environment(room: str, request: Request):
+    with transaction() as db:
+        house = session(db, request, True)["houseId"]
+        check(
+            db.execute("SELECT 1 FROM rooms WHERE houseId=? AND roomId=?", (house, room)).fetchone(),
+            "roomId", "当前房屋没有此房间", 404,
+        )
+        triggers = db.execute(
+            """SELECT s.id,s.name,t.deviceId,t.metric,t.threshold
+            FROM triggers t JOIN scenes s ON s.id=t.sceneId
+            JOIN devices d ON d.houseId=s.houseId AND d.deviceId=t.deviceId
+            JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
+            WHERE s.houseId=? AND f.roomId=? AND f.removedAt IS NULL
+            AND s.id NOT IN (SELECT id FROM retired_scenes)
+            ORDER BY s.rowid""",
+            (house, room),
+        )
+        return {"readings": room_readings(db, house, room), "policies": [dict(row) for row in triggers]}
+
+
+@router.delete("/api/scenes/{sceneId}/trigger", status_code=204)
+def stop_trigger(sceneId: str, request: Request):
+    with transaction(True) as db:
+        house = session(db, request, True)["houseId"]
+        deleted = db.execute(
+            "DELETE FROM triggers WHERE sceneId IN (SELECT id FROM scenes WHERE id=? AND houseId=?)",
+            (sceneId, house),
+        )
+        check(deleted.rowcount == 1, "scene", "未找到本屋的自动触发策略", 404)
+    return Response(status_code=204)
 
 
 @router.get("/api/scenes")

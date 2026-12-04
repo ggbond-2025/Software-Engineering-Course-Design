@@ -1,8 +1,8 @@
 import React from "react";
-import { ArrowRight, BookOpen, Plus, Search } from "lucide-react";
+import { BookOpen, Plus, Search, Zap } from "lucide-react";
 import { Art, CapPreview } from "./ui";
 
-export function Preview({ spec, catalog, manage, register, copy }) {
+export function Preview({ spec, catalog, manage, register, copy, place }) {
   return (
     <div className="editor">
       <div className="preview-art">
@@ -24,27 +24,40 @@ export function Preview({ spec, catalog, manage, register, copy }) {
         <dt>模板编号</dt>
         <dd className="identifier">{spec.typeId}</dd>
       </dl>
-      <CapPreview spec={spec} registry={catalog.capabilities} />
       {manage && (
         <footer>
+          <button className="primary" onClick={place}>布放到户型</button>
+          <button onClick={register}>登记物品</button>
           <button onClick={copy}>以此新建模板</button>
-          <button className="primary" onClick={register}>
-            <Plus size={16} />
-            登记物品
-          </button>
         </footer>
       )}
+      <CapPreview spec={spec} registry={catalog.capabilities} />
     </div>
   );
 }
 
-export function Catalog({ types, kind, setKind, typeSearch, setTypeSearch, catalog, onPreview }) {
+export function Catalog({
+  types, kind, setKind, typeSearch, setTypeSearch, catalog, onPreview,
+  onCreate, onDrag, selected,
+}) {
+  const categories = [...new Set(types.map((t) => t.category))];
   const shown = types.filter(
-    (t) => (!kind || t.kind === kind) && t.name.toLowerCase().includes(typeSearch.toLowerCase()),
+    (t) =>
+      (!kind || t.kind === kind || "category:" + t.category === kind) &&
+      t.name.toLowerCase().includes(typeSearch.trim().toLowerCase()),
   );
   return (
     <>
-      <div className="toolbar">
+      <div className="catalog-tools">
+        <label className="search">
+          <Search size={16} />
+          <input
+            aria-label="搜索模板"
+            placeholder="搜索家具或设备"
+            value={typeSearch}
+            onChange={(e) => setTypeSearch(e.target.value)}
+          />
+        </label>
         <div className="tabs" role="group" aria-label="模板类型">
           {[
             ["", "全部模板"],
@@ -61,37 +74,41 @@ export function Catalog({ types, kind, setKind, typeSearch, setTypeSearch, catal
             </button>
           ))}
         </div>
-        <label className="search">
-          <Search size={16} />
-          <input
-            aria-label="搜索模板"
-            placeholder="搜索模板名称"
-            value={typeSearch}
-            onChange={(e) => setTypeSearch(e.target.value)}
-          />
-        </label>
+        <div className="catalog-filters" role="group" aria-label="家具分类">
+          {categories.map((category) => {
+            const filter = "category:" + category;
+            return (
+              <button key={category} type="button" aria-pressed={kind === filter}
+                onClick={() => setKind(kind === filter ? "" : filter)}>
+                {category}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div className="section-label">
         模板清单 <b>{shown.length}</b>
       </div>
       <div className="cards">
         {shown.map((t) => (
-          <button className="card" key={t.typeId} onClick={() => onPreview(t)}>
+          <button className="card" key={t.typeId} onClick={(e) => onPreview(t, e.currentTarget)}
+            aria-pressed={selected === t.typeId} draggable={Boolean(onDrag)}
+            onDragStart={onDrag ? (e) => onDrag(e, t) : undefined}>
             <div className="artboard">
-              <Art model id={t.images[0]} loading="lazy" decoding="async" />
+              <Art model id={t.images[0]} loading="lazy" decoding="async" draggable={false} />
             </div>
             <div className="card-text">
-              <strong>
-                {t.name}
-                <ArrowRight size={15} />
-              </strong>
-              <small>
-                {t.category} · {t.kind === "device" ? "智能电器" : "普通家具"}
-              </small>
-              <span>{t.size.join(" × ")} 米</span>
+              <strong>{t.name}</strong>
             </div>
+            {t.kind === "device" && <Zap className="smart-badge" size={14} aria-label="智能电器" />}
           </button>
         ))}
+        {onCreate && (
+          <button type="button" className="card add-card" onClick={onCreate}>
+            <Plus size={21} />
+            新建模板
+          </button>
+        )}
       </div>
       {!shown.length && (
         <div className="empty">

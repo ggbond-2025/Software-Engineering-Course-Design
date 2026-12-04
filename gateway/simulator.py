@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from .identity import gateway_key
 
@@ -264,6 +264,13 @@ def application(station):
     @app.get("/", response_class=HTMLResponse)
     def panel():
         return Path(__file__).with_name("panel.html").read_text(encoding="utf-8")
+
+    @app.get("/assets/{name}", include_in_schema=False)
+    def style(name: str):
+        if name not in ("surface.css", "services.css"):
+            raise HTTPException(404)
+        directory = Path(__file__).resolve().parents[1] / "演示demo"
+        return FileResponse(directory / name, media_type="text/css")
 
     @app.get("/status")
     def status():
