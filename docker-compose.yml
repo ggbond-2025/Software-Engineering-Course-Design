@@ -1,0 +1,39 @@
+name: smart-home
+
+x-app: &app
+  build: .
+  volumes:
+    - home-data:/app/data
+
+services:
+  web:
+    <<: *app
+    environment:
+      SMART_HOME_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${SMART_HOME_PORT:-8000}:8000"
+
+  gateway:
+    <<: *app
+    depends_on:
+      - web
+    command: ["python", "-m", "gateway.simulator", "--host", "0.0.0.0", "--backend", "http://web:8000"]
+    ports:
+      - "127.0.0.1:${SMART_HOME_GATEWAY_PORT:-8011}:8011"
+
+  mysql:
+    profiles: [mysql]
+    image: ${MYSQL_IMAGE:-mysql:latest}
+    pull_policy: never
+    container_name: mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    volumes:
+      - /data/mysqldata:/var/lib/mysql
+      - /conf/mysqlconf:/etc/mysql/conf.d
+    environment:
+      - MYSQL_ROOT_PASSWORD
+
+volumes:
+  home-data:

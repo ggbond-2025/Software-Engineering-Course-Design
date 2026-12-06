@@ -69,7 +69,7 @@ function render() {
     root.innerHTML =
       '<section class="service-card"><h2>登录或注册</h2><form class="service-form">' +
       field("name", "账号") +
-      field("password", "口令", "password") +
+      field("password", "密码", "password") +
       btn("login", "登录") +
       btn("register", "注册") +
       "</form></section>";

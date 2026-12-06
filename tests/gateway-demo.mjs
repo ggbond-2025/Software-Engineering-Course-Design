@@ -64,7 +64,7 @@ try {
     [c, "丙"],
   ]) {
     await p.getByLabel("账号", { exact: true }).fill(n);
-    await p.getByLabel("口令").fill("验收口令");
+    await p.getByLabel("密码", { exact: true }).fill("验收口令");
     await p.getByText("注册", { exact: true }).click();
     await p.getByText("尚未加入房屋").waitFor();
   }
@@ -108,7 +108,7 @@ try {
     .waitFor();
   const old = await openAccount(a);
   await old.getByLabel("账号", { exact: true }).fill("丙");
-  await old.getByLabel("口令").fill("验收口令");
+  await old.getByLabel("密码", { exact: true }).fill("验收口令");
   await old.getByText("登录", { exact: true }).click();
   await old.locator("#activeUser:disabled").waitFor();
   await old.locator("#houseSelect .choice-trigger").click();
@@ -158,7 +158,7 @@ try {
   const plan = await openAccount(a);
   plan.setDefaultTimeout(10000);
   await plan.getByLabel("账号", { exact: true }).fill("甲");
-  await plan.getByLabel("口令").fill("验收口令");
+  await plan.getByLabel("密码", { exact: true }).fill("验收口令");
   await plan.getByText("登录", { exact: true }).click();
   await plan.locator("#activeUser:disabled").waitFor();
   await plan

@@ -1,0 +1,211 @@
+@startuml architecture
+!pragma layout smetana
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+skinparam nodesep 22
+skinparam ranksep 24
+rectangle "展示层\nReact、静默守护入口" as ui
+rectangle "策略层\n场景、温控与守护判断" as policy
+rectangle "控制层\n核验、调度与回执" as control
+rectangle "设备层\n适配器、网关与子设备" as devices
+rectangle "数据层\n数据访问函数 → SQLite" as data
+ui -right-> policy : 操作与离家确认
+policy -right-> control : 动作计划
+control -right-> devices : 取令与回执
+policy -down-> data : 经接口读取证据，保存事件与建议
+control -down-> data : 核查现权、映射，存入回报
+@enduml
+
+@startuml model
+!pragma layout smetana
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+hide circle
+hide methods
+hide empty members
+skinparam linetype polyline
+skinparam nodesep 21
+skinparam ranksep 25
+class "房屋" as house {
+  houseId
+}
+class "网关绑定" as binding {
+  绑定标识
+  gatewayId
+}
+class "子设备映射" as link {
+  gatewayId、childId
+  变更标记
+}
+class "类型模板" as tpl {
+  类型标识
+}
+class "能力配置" as cap {
+  键、范围、读写性
+}
+class "台账物品" as item {
+  itemId
+}
+class "设备实例" as dev {
+  deviceId
+}
+class "控制命令" as cmd {
+  requestId
+}
+class "确认回报" as rpt {
+  实值、版本
+}
+house -right-> binding : 至多一项有效
+binding -right-> link : 发现
+house -down-> item : 登记
+link -down-> dev : 映射到
+tpl -down-> cap : 定义能力
+tpl -right-> item : 据此登记
+item -right-> dev : 至多一台
+dev -down-> cmd : 目标
+cmd -right-> rpt : 原请求回执
+dev -right-> rpt : 独立回报
+@enduml
+
+@startuml gateway_discovery
+!pragma layout smetana
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+skinparam nodesep 18
+skinparam ranksep 18
+rectangle "登录账号输入现场码" as claim
+rectangle "原子建屋、绑网关、授管理员" as bind
+rectangle "F4 自动同步现有绑定的清单\n按 gatewayId 和 childId 识别" as scan
+rectangle "物理子设备曾被主动删除？" as tomb
+rectangle "跳过，管理员确认再接入\n才分配新逻辑编号" as skipped
+rectangle "查询当前映射及模板" as classify
+rectangle "已有当前映射\n沿用设备编号" as known
+rectangle "唯一模板、无候选\n自动登记待布放" as create
+rectangle "唯一模板、有候选\n管理员指认或另建" as reuse
+rectangle "模板缺失或不唯一\n标为待配置" as missing
+claim -right-> bind
+bind -right-> scan
+scan -down-> tomb
+tomb -right-> skipped : 是
+tomb -down-> classify : 否
+classify -down-> known
+classify -down-> create
+classify -down-> reuse
+classify -down-> missing
+@enduml
+
+@startuml device_sequence
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+hide footbox
+skinparam ParticipantPadding 4
+skinparam sequenceMessageAlign center
+participant "页面" as UI
+participant "策略" as P
+participant "控制" as C
+participant "适配器" as A
+participant "网关" as G
+participant "目标子设备" as D
+UI -> P : requestId\n与 values
+P -> C : 单项动作
+C -> C : 核验现权与目标\n核实新快照
+C -> C : 登记命令
+C --> UI : HTTP 200\nid、pending
+C -> A : 取令时复核
+A -> G : 连接、childId\n与命令 id
+G -> D : 执行
+D --> G : 回执／拒绝
+G --> A : commandId\n实值与版本
+A --> C : 回执与来源
+C -> C : 核对原命令\n按版本更新状态
+C --> UI : 提交后推送
+@enduml
+
+@startuml scene_sequence
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam defaultFontColor #253B49
+skinparam arrowColor #425E70
+skinparam rectangleBackgroundColor #E8EFF3
+skinparam rectangleBorderColor #4D6676
+skinparam classBackgroundColor #FAFCFD
+skinparam classBorderColor #4D6676
+skinparam classHeaderBackgroundColor #E8EFF3
+skinparam sequenceParticipantBackgroundColor #E8EFF3
+skinparam sequenceParticipantBorderColor #4D6676
+skinparam sequenceLifeLineBorderColor #79909C
+skinparam dpi 175
+hide footbox
+skinparam ParticipantPadding 8
+skinparam sequenceMessageAlign center
+actor "成员" as U
+participant "场景接口" as S
+participant "控制层" as C
+participant "设备层" as D
+U -> S : POST /api/scenes\n名称、动作集
+S --> U : 保存定义，返回场景 id
+U -> S : POST /api/scenes/{sceneId}/runs
+S -> C : 提交已规划动作
+C -> C : 预检现权\n冻结原绑定与映射
+C --> U : 返回本次运行 id
+C -> D : 按原映射下发第一项
+D --> C : 原命令成功回执
+... 第二项延时期间撤权、换机或重新指认 ...
+C -> C : 到期复核失败，第二项零下发
+U -> S : GET /api/scene-runs/{runId}
+S --> U : 逐项结果：首项成功、第二项拦截
+@enduml

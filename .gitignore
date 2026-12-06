@@ -1,4 +1,5 @@
-/docs/*
+/docs/superpowers/
+/docs/2026-12-04-课程设计文档审查.md
 /AGENTS.md
 /2026智能家居系统-课程设计指导书-学生用.docx
 
@@ -23,7 +24,7 @@ frontend/dist/
 *.sqlite-*
 *.sqlite3
 *.sqlite3-*
-!/验收/第一轮/住宅样本.sqlite3
+!/docs/验收/第一轮/住宅样本.sqlite3
 
 # Office lock files, desktop metadata, and generated Demo archives
 ~$*
@@ -33,10 +34,10 @@ Desktop.ini
 /演示demo/*.zip
 
 # Additional first-round acceptance artifacts
-/验收/第一轮/前端复验.json
-/验收/第一轮/原屋删除后.json
-/验收/第一轮/四件物品台账.png
-/验收/第一轮/家具库.png
-/验收/第一轮/成功副本.json
-/验收/第一轮/损坏文件.json
-/验收/第一轮/第二条无效房间.json
+/docs/验收/第一轮/前端复验.json
+/docs/验收/第一轮/原屋删除后.json
+/docs/验收/第一轮/四件物品台账.png
+/docs/验收/第一轮/家具库.png
+/docs/验收/第一轮/成功副本.json
+/docs/验收/第一轮/损坏文件.json
+/docs/验收/第一轮/第二条无效房间.json

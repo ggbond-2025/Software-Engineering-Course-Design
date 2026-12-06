@@ -47,7 +47,7 @@ const GatewayAccess = (() => {
     ).join("");
   }
   async function login(name, password, register) {
-    requireValue(name.trim() && password, "请填写账号和口令");
+    requireValue(name.trim() && password, "请填写账号和密码");
     const actor = await edit(async (d) => {
       let a = d.accounts.find((a) => a.name === name);
       if (register) {
@@ -62,7 +62,7 @@ const GatewayAccess = (() => {
       } else
         requireValue(
           a && a.digest === (await hash(password, a.salt)),
-          "账号或口令不正确",
+          "账号或密码不正确",
         );
       return a.id;
     });

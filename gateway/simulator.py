@@ -301,6 +301,7 @@ def application(station):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", default="http://127.0.0.1:8000")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8011)
     parser.add_argument("--station", default="home")
     args = parser.parse_args()
@@ -325,7 +326,7 @@ def main():
 
     threading.Thread(target=work, daemon=True).start()
     uvicorn.run(
-        application(station), host="127.0.0.1", port=args.port, access_log=False
+        application(station), host=args.host, port=args.port, access_log=False
     )
 
 

@@ -9,9 +9,9 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from backend.database import initialize, save_type, transaction, types_by_id
-from backend.ledger import export_file, import_file
-from backend.validation import CATALOG, Problem, template
+from backend.core.database import initialize, save_type, transaction, types_by_id
+from backend.services.ledger import export_file, import_file
+from backend.models.validation import CATALOG, Problem, template
 
 
 class LedgerTests(unittest.TestCase):
@@ -59,7 +59,7 @@ class LedgerTests(unittest.TestCase):
 
     def test_appendix_c_imports_the_exported_desk(self):
         root = Path(__file__).resolve().parents[1]
-        guide = root / "文档/智能家居系统详细设计说明书（第一轮）.docx"
+        guide = root / "docs/03-详细设计说明书（第一轮）.docx"
         with ZipFile(guide) as archive:
             body = ElementTree.fromstring(archive.read("word/document.xml"))
         w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -70,7 +70,7 @@ class LedgerTests(unittest.TestCase):
         start = re.search(r'\{\s*"format"\s*:\s*"furniture-ledger"', text)
         self.assertIsNotNone(start, "附录 C 应包含可复制的台账 JSON")
         example, _ = json.JSONDecoder().raw_decode(text[start.start():])
-        sample = json.loads((root / "验收/第一轮/四件物品.json").read_text(encoding="utf-8"))
+        sample = json.loads((root / "docs/验收/第一轮/四件物品.json").read_text(encoding="utf-8"))
         desk = next(item for item in sample["items"] if item["typeId"] == "desk")
         self.assertEqual(example["typeRefs"]["desk"], sample["typeRefs"]["desk"])
         self.assertEqual(example["items"], [desk])

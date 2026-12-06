@@ -7,12 +7,12 @@ from unittest.mock import patch
 
 from starlette.requests import Request
 
-from backend.auth import digest
-from backend.database import initialize, save_type, transaction, types_by_id
-from backend.devices import scan
-from backend.gateways import claim
-from backend.houses import accept, invite, remove_member, revoke
-from backend.validation import Problem
+from backend.api.auth import digest
+from backend.core.database import initialize, save_type, transaction, types_by_id
+from backend.api.devices import scan
+from backend.api.gateways import claim
+from backend.api.houses import accept, invite, remove_member, revoke
+from backend.models.validation import Problem
 
 
 class ClaimTests(unittest.TestCase):

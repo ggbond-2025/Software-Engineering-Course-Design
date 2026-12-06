@@ -2,6 +2,48 @@
 
 正式应用支持家庭网关首绑、成员邀请和升任，以及按房屋发现、指认和控制电器。首轮 F1 家居物品管理、F2 常用家具库仍可独立使用。管理员可以从模板登记物品，再按房间、类别或名称查到同一条记录。正式页面、接口和数据库均在本机运行。
 
+静默守护是 V2.0 的 E4 功能。[家庭示例](演示demo/demo.html?sample)升级至 V2 后，可在户型右栏打开「静默守护」，走查离家确认、巡检、提醒核实和场景习惯建议。正式应用将按小组确认的 Demo 页面与流程开发，并单独完成 A06 联调验收。[实施路线图](docs/智能家居课设实施路线图.md#5-静默守护e4a06) · [Demo 操作步骤](docs/二维Demo走查.md#静默守护走查)
+
+## 仓库结构
+
+```text
+frontend/             React 前端工程
+  src/
+    pages/            登录、家庭账户与工作台页面
+    components/       户型、家具库、台账、设备及表单组件
+    stores/           设备状态订阅
+    api/              HTTP 请求与错误处理
+backend/              FastAPI 后端工程
+  api/                应用、路由与接口
+  core/               SQLite 连接、事务与初始化
+  models/             数据访问与字段校验
+  services/           台账、控制与自动化策略
+  config/             内置模板与设备能力定义
+sql/                  建表和初始化样例
+docs/                 课程文档、可编辑图源与验收材料
+gateway/              独立模拟网关与现场面板
+演示demo/             可独立运行的二维原型
+tests/                单元测试与浏览器验收脚本
+docker-compose.yml    容器启动配置
+start.sh              Bash 容器启动入口
+start.cmd             Windows 本机启动入口
+README.md             项目说明和复测命令
+```
+
+课程材料可从[文档索引](docs/README.md)查阅。
+
+## 用 Docker Compose 启动
+
+安装带 Compose 的 Docker。在仓库根目录的 Bash 中运行 `bash start.sh`，或在 PowerShell 中运行 `docker compose up --build`。打开[应用](http://127.0.0.1:8000)和[网关现场面板](http://127.0.0.1:8011)，待面板显示已连接后生成配对码。默认端口可用 `SMART_HOME_PORT` 和 `SMART_HOME_GATEWAY_PORT` 修改。
+
+按 Ctrl+C 停止服务。SQLite 和网关身份共用 Docker 卷 `home-data`，再次启动时继续使用卷内数据。首次构建需要联网获取镜像和依赖。
+
+### 在 Linux 虚拟机上单独启动 MySQL
+
+在已准备好 MySQL 镜像的虚拟机上，进入仓库根目录运行 `docker compose up -d mysql`。服务沿用宿主机的 `3306` 端口、`/data/mysqldata` 数据目录和 `/conf/mysqlconf` 配置目录。默认使用本机的 `mysql:latest` 镜像，可用 `MYSQL_IMAGE` 指定已有容器使用的镜像。
+
+接管由 `docker run` 创建的同名容器前，先核对原镜像和数据目录，再停止并改名原容器以释放容器名和端口。首次初始化空数据目录时，在当前终端提供 `MYSQL_ROOT_PASSWORD`，或通过 `docker compose --env-file .env.mysql up -d mysql` 读取本地配置。日常启动智能家居应用时仍使用 SQLite。
+
 ## 在 Windows 上启动
 
 安装 Python 3.11 或更高版本和 Node.js 24 LTS。在项目根目录双击 **start.cmd**，同一窗口会构建页面，启动 Web 服务和独立模拟网关两个进程。打开[本地应用](http://127.0.0.1:8000)和[网关现场面板](http://127.0.0.1:8011)，在现场面板看到已连接后即可生成配对码。首次启动需要联网安装依赖，随后可以在本机离线使用。按 Ctrl+C 停止两个服务。
@@ -70,7 +112,7 @@
 New-Item -ItemType Directory -Force data | Out-Null
 $sample = Join-Path (Resolve-Path data) 'review.sqlite3'
 if (-not (Test-Path -LiteralPath $sample)) {
-    Copy-Item -LiteralPath '验收/第一轮/住宅样本.sqlite3' -Destination $sample
+    Copy-Item -LiteralPath 'docs/验收/第一轮/住宅样本.sqlite3' -Destination $sample
 }
 $env:SMART_HOME_DB = $sample
 $env:SMART_HOME_PORT = '8001'
@@ -79,7 +121,7 @@ $env:SMART_HOME_GATEWAY_CONFIG = Join-Path (Resolve-Path data) 'review-gateways'
 .\start.cmd
 ```
 
-用管理员登录，“我的家”保留 3 件物品，“验收副本”保留 4 件。打开新的 PowerShell 窗口或单独双击启动脚本即可按默认设置启动日常台账。后续若沿用样本，由原屋管理员导出台账，在独立网关首绑建立的新屋准备相同房间和模板后导入。台账编号保留，实际电器在该屋另行关联。样本的完整标识、操作结果及三人协作分工见[首轮验收与分工](验收/第一轮/验收与分工.md)。
+用管理员登录，“我的家”保留 3 件物品，“验收副本”保留 4 件。打开新的 PowerShell 窗口或单独双击启动脚本即可按默认设置启动日常台账。后续若沿用样本，由原屋管理员导出台账，在独立网关首绑建立的新屋准备相同房间和模板后导入。台账编号保留，实际电器在该屋另行关联。样本的完整标识、操作结果及三人协作分工见[首轮验收与分工](docs/验收/第一轮/验收与分工.md)。
 
 ## 技术栈与部署位置
 
@@ -90,7 +132,7 @@ $env:SMART_HOME_GATEWAY_CONFIG = Join-Path (Resolve-Path data) 'review-gateways'
 | 数据 | Python 标准库 sqlite3，默认文件为 `data/home.sqlite3`。 | 一台电脑即可演示持久化、外键、软删除和整批回滚。可用 `SMART_HOME_DB` 指定另一个本地数据库文件。 |
 | 家庭网关 | 独立 HTTP 模拟器在本机另一个进程运行，通过带身份校验的接口连接业务后端。 | 网关维护实际设备状态、稳定标识和原请求回执。服务端负责本屋绑定、授权及逻辑编号。 |
 
-主要源码在 [React 页面](frontend/src/)、[FastAPI 业务](backend/)、[建表脚本](sql/schema.sql)和[模板及能力配置](backend/config/)。卡片与登录页插图由项目已有的家具模型预先渲染，模板图标沿用二维示意图。页面支持键盘操作、窄屏详情面板，以及系统的减少动态效果和高对比度偏好。设备能力预览呈现模板定义，首次快照前运行状态显示“尚无回报”。
+应用启动时执行[建表脚本](sql/schema.sql)。首次初始化还会生成带盐的测试账号口令散列、载入[固定样例](sql/seed.sql)，并根据[模板及能力配置](backend/config/)初始化家具库。卡片与登录页插图由项目已有的家具模型预先渲染，模板图标沿用二维示意图。页面支持键盘操作、窄屏详情面板，以及系统的减少动态效果和高对比度偏好。设备能力预览呈现模板定义，首次快照前运行状态显示“尚无回报”。
 
 ## 复跑验证
 
@@ -102,9 +144,10 @@ npm.cmd --prefix frontend run build
 npm.cmd --prefix frontend run test:browser
 node tests/gateway-demo.mjs
 node tests/demo-acceptance.mjs
+node tests/silent-guard.mjs
 node tests/gateway-live.mjs
 node tests/climate-live.mjs
 python tests/startup.py
 ```
 
-台账浏览器验收将独立数据库、JSON、截图和结果放在新的 `data/acceptance/` 子目录。网关联调使用临时样本副本，温控和启动测试使用临时数据库及网关身份目录。二维 Demo 使用独立浏览器配置。历史依据见[首轮验收数据](验收/第一轮/验收数据.json)，本次覆盖范围见[整改复测记录](验收/2026-12-04-整改复测.md)。
+台账浏览器验收将独立数据库、JSON、截图和结果放在新的 `data/acceptance/` 子目录。网关联调使用临时样本副本，温控和启动测试使用临时数据库及网关身份目录。二维 Demo 使用独立浏览器配置。历史依据见[首轮验收数据](docs/验收/第一轮/验收数据.json)，本次覆盖范围见[整改复测记录](docs/验收/2026-12-04-整改复测.md)。

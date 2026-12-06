@@ -130,6 +130,26 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
 .right-tabs button svg{width:17px;height:17px}
 .right-tabs button.active{color:var(--accent)}
 .right-tabs button.active::after{position:absolute;content:"";height:3px;left:5px;right:5px;bottom:0;border-radius:5px 5px 0 0;background:#ab6b4e}
+#dailyTabs{gap:6px}
+#dailyTabs button[hidden]{display:none}
+.guard-panel{display:grid;gap:16px;color:#514434}
+.guard-panel h3{font-size:.92rem;margin:0 0 8px;color:#362e25}
+.guard-panel h3 span,.guard-event h4 span{font-size:.72rem;font-weight:650;color:#7f432a}
+.guard-panel p{font-size:.8rem;line-height:1.55;margin:5px 0}
+.guard-panel details{min-width:0}
+.guard-family{padding:0;margin:0;list-style:none}
+.guard-family li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--line);font-size:.79rem}
+.guard-family strong{font-weight:650}
+.guard-event{margin:7px 0;padding:10px 9px;border:1px solid var(--line);border-radius:8px;background:#fffaf4;overflow-wrap:anywhere}
+.guard-event.guard-priority{border-left:3px solid #ab6b4e}
+.guard-event h4{margin:0 0 3px;font-size:.86rem}
+.guard-event .guard-result{font-weight:720}
+.guard-panel .workflow-actions{flex-wrap:wrap;gap:5px}
+.guard-panel .workflow-actions .button{white-space:normal;height:auto;min-height:28px}
+.guard-panel .workflow-detail{margin:0}
+.guard-preference{border:0;border-bottom:1px solid var(--line);margin:7px 0;padding:3px 0 7px;min-width:0;font-size:.79rem}
+.guard-preference label,.guard-target{display:block;margin:5px 0;font-size:.79rem}
+.guard-target input,.guard-preference input{margin-right:6px}
 .right-content{padding:17px 15px;min-height:0;flex:1;overflow:auto}
 #assistantNotice{margin:8px 15px 0;padding:8px 10px;height:auto;display:block;white-space:normal;text-align:left}
 #assistantNotice small{display:block;margin-top:3px;font-weight:400}
@@ -464,7 +484,7 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
       <div class="editor-foot"><span><i id="toolIndicator"></i><span id="toolStatus">选择工具</span></span><span class="coordinates" id="coordinates">X 0.0 格　 Y 0.0 格</span><span class="shortcut"><kbd>Space</kbd> 拖动平移</span></div>
     </section>
     <aside class="right sidebar" aria-label="智能场景与属性">
-      <div class="right-tabs" id="dailyTabs"><button id="sceneTab" class="active">场景</button><button id="detailTab">设备控制</button><button id="assistantTab">管家</button></div>
+      <div class="right-tabs" id="dailyTabs"><button id="sceneTab" class="active">场景</button><button id="detailTab">设备控制</button><button id="assistantTab">管家</button><button id="guardTab" hidden>静默守护</button></div>
       <button type="button" class="button" id="assistantNotice" hidden></button>
       <strong id="editInspector" hidden>选中项</strong>
       <div id="rightContent" class="right-content"></div>
@@ -544,6 +564,7 @@ kbd{padding:1px 4px;border:1px solid #e9dfd2;border-radius:4px;background:#f4eee
 <script src="gateway-access.js"></script>
 <script src="gateway-devices.js"></script>
 <script src="device-runtime.js"></script>
+<script src="silent-guard.js"></script>
 <script src="climate.js"></script>
 <script src="three-demo.js"></script>
 <script src="plan-3d.js"></script>
@@ -1599,7 +1620,8 @@ function decodePlan(text) {
     const condition=row.condition??null;
     requireValid(!condition||(record(condition)&&roomIds.has(condition.room)&&['occupied','empty'].includes(condition.presence)),'场景 '+row.id+' 的房间条件无效。');
     const appearanceId=Object.hasOwn(sceneIconIds,row.id)?sceneIconIds[row.id]:row.id;
-    return {id:row.id,name:row.name,desc:entries===null?preset.desc:'',...sceneAppearance(appearanceId),entries,onlyVacant:row.onlyVacant===true,enabled:row.enabled!==false,condition,trigger};
+    return {id:row.id,name:row.name,desc:entries===null?preset.desc:'',...sceneAppearance(appearanceId),entries,onlyVacant:row.onlyVacant===true,enabled:row.enabled!==false,condition,trigger,
+      ...(typeof row.revision==='string'&&validId(row.revision)?{revision:row.revision}:{})};
   });
   const deviceIds=new Set([...furniture.values()].filter(f=>types[f.type].defaults).map(f=>f.id));
   const access={};
@@ -3512,7 +3534,8 @@ function runScene(id,source='手动触发',actor=activeUser){
     return {route:accountMode?houseConnection(entry.id).stamp:null,id:entry.id,label:device?displayName(device):entry.id,values:{...entry.values},due:at+(entry.delay||0)*1000,
       climate:entry.climate===true,status:'waiting',reason:'等待下发',commandId:null};
   });
-  const run={id:uid(),sceneId:id,name:scene.name,actor,at,source,status:'running',rows,onlyVacant:scene.onlyVacant};
+  const run={id:uid(),sceneId:id,name:scene.name,actor,at,source,status:'running',rows,onlyVacant:scene.onlyVacant,
+    ...(guardAvailable()?{sceneVersion:guardSceneVersion(scene)}:{})};
   if(model.runs.length>=50){
     const oldest=model.runs.findIndex(item=>item.status!=='running');
     if(oldest<0){toast('等待执行的场景过多。');return;}
@@ -3767,6 +3790,13 @@ function detailMarkup() {
 }
 let environmentRoom=null;
 const assistantSessions=new Map();
+const {guardAvailable,guardKey,guardSceneVersion,guardObserve,guardTick,guardMarkup,guardSetting,guardAction}=createSilentGuard({
+  get model(){return model;},get rooms(){return rooms;},get people(){return people;},get catalog(){return catalog;},
+  get activeUser(){return activeUser;},get show3d(){return show3d;},accountMode,maxClockOffset,
+  $,planKey,isAdmin,uid,roleOf,canEdit,canControl,canUseControls,itemEnabled,hasSceneGrant,propertyControl,deviceRoom,displayName,safe,
+  roomTitle,actorName,timeLabel,valueSummary,sceneAppearance,resolvedEntries,withCurrentPlan,operateSimulator,dispatchDevice,
+  save,renderRight,drawSoon,toast,selectItem
+});
 function assistantSession(actor=activeUser){
   if(!assistantSessions.has(actor))assistantSessions.set(actor,{target:null,pendingBrightness:null,messages:[],suggestion:null,text:'',offered:new Map()});
   return assistantSessions.get(actor);
@@ -3797,7 +3827,7 @@ function assistantMarkup(){
   return '<div class="panel-heading"><h2>智能管家</h2><button class="button" data-action="assistant-reset">新对话</button></div>'+target+
     '<ul class="workflow-log" id="assistantMessages" aria-live="polite">'+(history||'<li>可查询“儿童房阅读灯现在多亮”，接着说“再暗一点”，或问“有什么亮度建议”。</li>')+'</ul>'+
     confirmation+'<form id="assistantForm"><label class="field-label">对管家说<input name="message" id="assistantInput" class="field-input" maxlength="100" value="'+safe(session.text)+'" required></label><button class="button primary" type="submit">发送</button></form>'+
-    '<div class="workflow-actions"><button class="button" data-action="assistant-suggest">找亮度建议</button>'+(isAdmin()?'<button class="button" data-action="assistant-family">全家场景建议</button>':'')+'</div>'+notices+preference;
+    '<div class="workflow-actions"><button class="button" data-action="assistant-suggest">找亮度建议</button></div>'+notices+preference;
 }
 function assistantCandidates(text,devices){
   const exact=devices.filter(f=>text.includes(displayName(f))||text.includes(f.id));
@@ -3948,17 +3978,6 @@ function saveAssistantPreference(event){
     save();redrawState();toast('个人偏好已保存。');
   });
 }
-function proposeFamilyScene(actor){
-  if(!isAdmin())return;
-  const scene=model.scenes.find(item=>item.id==='family-away'||item.name==='全家离家');
-  const device=model.furniture.find(item=>basicDevice(item)&&canControl(item,actor));
-  const existing=device&&scene?.entries?.find(entry=>entry.id===device.id);
-  if(!scene||!device||existing?.values.power===false){
-    assistantSay(actor,'当前没有需要添加的全家离家照明动作。');return;
-  }
-  assistantSession(actor).suggestion={kind:'family',id:device.id,sceneId:scene.id,title:'全家离家时关闭客厅吸顶灯',
-    reason:'“全家离家”已安排入户锁等动作。确认后将关客厅灯加入这个场景，下一次运行时才会下发。'};
-}
 function assistantAction(action,id){
   const actor=activeUser;
   withCurrentPlan(function(){
@@ -3968,7 +3987,6 @@ function assistantAction(action,id){
       case 'assistant-reset':
         session.messages=[];session.target=null;session.pendingBrightness=null;session.text='';session.suggestion=null;break;
       case 'assistant-suggest':suggestBrightness(actor,HabitatDevices.find(model,session.target));break;
-      case 'assistant-family':proposeFamilyScene(actor);break;
       case 'assistant-reject':
         session.suggestion=null;assistantSay(actor,'已记录拒绝，维持当前设备状态和配置。');break;
       case 'assistant-use': {
@@ -3979,15 +3997,7 @@ function assistantAction(action,id){
       case 'assistant-accept': {
         if(!suggestion)break;
         session.suggestion=null;
-        if(suggestion.kind==='brightness'){requestAssistant(actor,suggestion.id,suggestion.value,true);break;}
-        if(!isAdmin())break;
-        const scene=model.scenes.find(item=>item.id===suggestion.sceneId),device=HabitatDevices.find(model,suggestion.id);
-        if(!scene||!canControl(device,actor)){assistantSay(actor,'场景或设备已失效。');break;}
-        if(scene.entries===null)scene.entries=resolvedEntries(scene,model,rooms);
-        const entry=scene.entries.find(row=>row.id===device.id);
-        if(entry)entry.values.power=false;
-        else scene.entries.push({id:device.id,values:{power:false},delay:0,climate:false});
-        save();assistantSay(actor,'已确认，并保存到全家离家场景。');
+        requestAssistant(actor,suggestion.id,suggestion.value,true);
         break;
       }
     }
@@ -4288,16 +4298,21 @@ function advanceRules(){
 function renderRight() {
   const notice=$('assistantNotice');
   notice.hidden=true;
+  const guardView=guardAvailable()?guardObserve():null;
+  $('guardTab').hidden=model.level!==2;
   if(model.level===2&&!canEdit()&&!show3d){
     const session=assistantSession();
     if(session.suggestion&&!canControl(HabitatDevices.find(model,session.suggestion.id)))session.suggestion=null;
     suggestBrightness(activeUser,null,true);
-    if(tab!=='assistant'&&session.suggestion?.kind==='brightness'){
+    if(tab!=='guard'&&guardView?.notice){
+      notice.innerHTML='<strong>静默守护</strong><small>'+safe(guardView.notice)+'</small>';
+      notice.dataset.tab='guard';notice.hidden=false;
+    }else if(tab!=='assistant'&&tab!=='guard'&&session.suggestion?.kind==='brightness'){
       notice.innerHTML='<strong>管家建议 · '+safe(session.suggestion.title)+'</strong><small>'+safe(session.suggestion.reason)+'</small>';
-      notice.hidden=false;
+      notice.dataset.tab='assistant';notice.hidden=false;
     }
   }
-  for(const [id,value] of [['sceneTab','scenes'],['detailTab','detail'],['assistantTab','assistant']]){
+  for(const [id,value] of [['sceneTab','scenes'],['detailTab','detail'],['assistantTab','assistant'],['guardTab','guard']]){
     $(id).classList.toggle('active',tab===value);$(id).setAttribute('aria-pressed',String(tab===value));
   }
   const content=$('rightContent'),f=selectedFurniture();
@@ -4308,7 +4323,7 @@ function renderRight() {
   }
   const oldForm=$('environmentForm');
   const edits=oldForm?Array.from(oldForm.querySelectorAll('[data-edited]')):[];
-  $('rightContent').innerHTML=show3d?detailMarkup():tab==='scenes'?(sceneDraft?editSceneMarkup():sceneList()):tab==='detail'?detailMarkup():tab==='environment'?environmentMarkup():assistantMarkup();
+  $('rightContent').innerHTML=show3d?detailMarkup():tab==='scenes'?(sceneDraft?editSceneMarkup():sceneList()):tab==='detail'?detailMarkup():tab==='environment'?environmentMarkup():tab==='guard'?guardMarkup(guardView):assistantMarkup();
   content.dataset.context=[model.instance,model.level,activeUser,tab,tab==='detail'?f?.id:'',tab==='environment'?environmentRoom:''].join('/');
   const form=$('environmentForm');
   if($('assistantPreference'))showPreferenceField($('assistantPreference'));
@@ -4423,6 +4438,7 @@ function activateRight(e) {
   }else performRightAction(action,id);
 }
 function performRightAction(action,id){
+  if(action.startsWith('guard-')){guardAction(action,id);return;}
   if(action.startsWith('assistant-')){assistantAction(action,id);return;}
   if(!canEdit()&&!['run-scene','feed','retry-command','find-device','confirm-brightness'].includes(action))return;
   switch(action){
@@ -4469,6 +4485,7 @@ function performRightAction(action,id){
       if(sceneDraft.entries.some(entry=>!numberIn(entry.delay??0,0,120)||!Number.isInteger(entry.delay??0))){toast('动作延时须是 0～120 秒的整数。');return;}
       const before=structuredClone(model);
       sceneDraft.name=sceneDraft.name.trim();sceneDraft.desc='';
+      sceneDraft.revision=uid();
       if(sceneDraft.trigger)sceneDraft.trigger.owner=activeUser;
       model.activeScene=null;
       if(index<0)model.scenes.push(sceneDraft);else model.scenes[index]=sceneDraft;
@@ -4517,6 +4534,7 @@ function performRightAction(action,id){
 }
 function changeRight(e) {
   const input=e.target;
+  if(input.dataset.guardSetting){guardSetting(input);return;}
   if(input.name==='device'&&input.form?.id==='assistantPreference'){showPreferenceField(input.form);return;}
   if(input.id==='environmentRoom'&&isAdmin()){environmentRoom=input.value;renderRight();drawSoon();return;}
   if(sceneDraft&&isAdmin()){
@@ -5024,6 +5042,7 @@ function finishPointer(e,cancelled=false) {
 }
 
 window.addEventListener('storage',function(event){
+  if(!physicalView&&guardAvailable()&&event.key===guardKey())renderRight();
   if(accountMode&&event.key===GatewayAccess.key){
     if(!roleOf(activeUser)){DemoRun.navigate('gateway.html',true);return;}
     projectEquipment();
@@ -5053,6 +5072,7 @@ if(storageReadError){
   if(!physicalView)toast('本地数据读取失败 · '+storageReadError);
 }else if(initializeLinks()||!lastPlanText)save();
 setInterval(updatePending,100);
+if(!physicalView)setInterval(guardTick,1000);
 if(physicalView){
   document.body.classList.add('physical-view');$('physicalPanel').hidden=false;
   document.title='现场模拟 · 栖居';
@@ -5202,7 +5222,8 @@ $('zoomReset').onclick=function(){if(show3d)plan3d?.reset();else setZoom(1);};
 $('fit').onclick=function(){if(show3d)plan3d?.reset();else fitPlan();};
 $('sceneTab').onclick=()=>switchTab('scenes');$('detailTab').onclick=()=>switchTab('detail');
 $('assistantTab').onclick=()=>switchTab('assistant');
-$('assistantNotice').onclick=()=>switchTab('assistant');
+$('guardTab').onclick=()=>switchTab('guard');
+$('assistantNotice').onclick=()=>switchTab($('assistantNotice').dataset.tab);
 $('rightContent').onclick=activateRight;
 $('rightContent').onsubmit=function(event){
   if(event.target.id==='environmentForm')saveEnvironment(event);

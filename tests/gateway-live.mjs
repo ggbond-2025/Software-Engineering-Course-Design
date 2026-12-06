@@ -14,7 +14,7 @@ const { chromium } = createRequire(
 )("playwright-core");
 const folder = await mkdtemp(path.join(tmpdir(), "gateway-acceptance-"));
 const db = path.join(folder, "acceptance.sqlite3");
-await copyFile(path.join(root, "验收/第一轮/住宅样本.sqlite3"), db);
+await copyFile(path.join(root, "docs/验收/第一轮/住宅样本.sqlite3"), db);
 const env = {
   ...process.env,
   SMART_HOME_DB: db,

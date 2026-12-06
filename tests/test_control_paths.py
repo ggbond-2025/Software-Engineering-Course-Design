@@ -14,8 +14,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
-from backend.database import ROOT, initialize
-from backend.policy import climate_decision
+from backend.core.database import ROOT, initialize
+from backend.services.policy import climate_decision
 from gateway.simulator import Station
 
 
