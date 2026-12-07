@@ -5,7 +5,7 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/index.html ./
 COPY frontend/src ./src
 COPY frontend/public ./public
-COPY ["演示demo/surface.css", "演示demo/services.css", "/app/演示demo/"]
+COPY ["演示demo/surface.css", "演示demo/services.css", "演示demo/furniture-art.js", "/app/演示demo/"]
 RUN npm run build
 
 FROM python:3.13-slim

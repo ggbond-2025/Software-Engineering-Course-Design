@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS furniture (
     houseId TEXT NOT NULL, itemId TEXT, typeId TEXT NOT NULL, name TEXT NOT NULL, roomId TEXT,
     x INTEGER NOT NULL CHECK(x>=0), y INTEGER NOT NULL CHECK(y>=0), angle REAL NOT NULL,
     placed INTEGER NOT NULL CHECK(placed IN (0,1)), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
-    removedAt TEXT, PRIMARY KEY(houseId,itemId),
+    removedAt TEXT, iconScale INTEGER NOT NULL DEFAULT 100 CHECK(iconScale BETWEEN 50 AND 200),
+    PRIMARY KEY(houseId,itemId),
     FOREIGN KEY(houseId,typeId) REFERENCES furniture_types, FOREIGN KEY(houseId,roomId) REFERENCES rooms
 );
 CREATE TABLE IF NOT EXISTS devices (

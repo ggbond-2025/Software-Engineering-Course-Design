@@ -84,6 +84,24 @@ class ControlPaths(unittest.TestCase):
             self.assertEqual(response.status, expected, (path, body))
             return json.loads(body) if body else None
 
+    def test_scene_definition_update_preserves_identity_and_checks_permissions(self):
+        _, lamp = self.add("lamp")
+        definition = {
+            "name": "阅读",
+            "actions": [{"deviceId": lamp["deviceId"], "values": {"brightness": 60}, "delay": 5}],
+            "trigger": {"deviceId": lamp["deviceId"], "metric": "humidity", "above": 65},
+        }
+        scene = self.api("POST", "scenes", definition)["id"]
+        route = "scenes/" + scene
+        self.assertEqual(self.api("GET", route), dict(definition, id=scene))
+        updated = dict(definition, name="晚间阅读", trigger=None)
+        updated["actions"] = [{"deviceId": lamp["deviceId"], "values": {"brightness": 35}}]
+        self.api("PUT", route, updated, expected=403, client=self.member)
+        self.api("GET", route, expected=403, client=self.member)
+        self.assertEqual(self.api("PUT", route, updated)["id"], scene)
+        self.assertEqual(self.api("GET", route), dict(updated, id=scene))
+        self.assertEqual(self.api("GET", "scenes"), [{"id": scene, "name": "晚间阅读"}])
+
     def query(self, sql):
         db = sqlite3.connect(self.database)
         try:

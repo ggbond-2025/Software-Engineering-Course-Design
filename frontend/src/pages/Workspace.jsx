@@ -328,12 +328,12 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
           <dl className="details">
             {[
               ["物品编号", item.itemId],
-              ["设备编号", item.deviceId || "无"],
+              ...(item.deviceId ? [["设备编号", item.deviceId]] : []),
               ["房间", roomName(item.roomId)],
               ["坐标", "(" + item.x + ", " + item.y + ")"],
               ["朝向", item.angle + "°"],
               ["布放状态", item.placed ? "已布放" : "待布放"],
-              ["启用状态", item.enabled ? "启用" : "停用"],
+              ...(item.deviceId ? [["启用状态", item.enabled ? "启用" : "停用"]] : []),
             ].map(([k, v]) => (
               <React.Fragment key={k}>
                 <dt>{k}</dt>
@@ -347,6 +347,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             <Control
               device={devices.find((d) => d.deviceId === item.deviceId)}
               house={house}
+              registry={catalog?.capabilities}
               hideId
             />
           )}
@@ -505,7 +506,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             <aside className="library-rail rail" aria-label="房屋导航">{navigation}</aside>
             <section className="content">
               {!ledgerOpen && feedback}
-              <Equipment info={info} devices={devices}
+              <Equipment info={info} devices={devices} registry={catalog?.capabilities}
                 onChange={() => setRevision((n) => n + 1)} />
             </section>
           </>
@@ -514,6 +515,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             info={info}
             devices={devices}
             types={types}
+            registry={catalog?.capabilities}
             revision={revision}
             editing={editing}
             step={page}
@@ -534,7 +536,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
               <RoomEnvironment info={info} devices={devices}
                 focusedRoom={environmentRoom} onRoomFocus={setEnvironmentRoom} />
             ) : page === "scenes" ? (
-              <Equipment key="editor-scenes" view="scenes" info={info} devices={devices}
+              <Equipment key="editor-scenes" view="scenes" info={info} devices={devices} registry={catalog?.capabilities}
                 onChange={() => setRevision((n) => n + 1)} />
             ) : template && catalog && (
               <section className="template-inspector" aria-label="模板预览">

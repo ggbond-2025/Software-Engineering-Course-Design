@@ -33,6 +33,7 @@ class Station:
         self.key = gateway_key(self.data["id"])
         self.online = True
         self.connection = None
+        self.inventory_pending = True
         self.code = None
         self.held = {}
         self.routes = {}
@@ -55,8 +56,9 @@ class Station:
                 return json.load(response)
         except HTTPError as e:
             detail = json.load(e)
-            if route == "poll" and detail.get("field") == "connection":
+            if route in ("poll", "inventory") and detail.get("field") == "connection":
                 self.connection = None
+                self.routes = {}
             raise ValueError(detail.get("message", "请求失败")) from e
         except OSError:
             self.connection = None
@@ -69,7 +71,8 @@ class Station:
             for c in self.data["children"]
             if c.get("online", True)
         ]
-        return self.send("inventory", children=children)
+        self.send("inventory", children=children)
+        self.inventory_pending = False
 
     def tick(self):
         if not self.online:
@@ -77,6 +80,8 @@ class Station:
         if not self.connection:
             self.connection = self.send("connect")["connection"]
             self.code = None
+            self.inventory_pending = True
+        if self.inventory_pending:
             self.inventory()
         batch = self.send("poll")
         self.routes = {r["childId"]: r for r in batch["routes"]}
@@ -168,6 +173,10 @@ class Station:
             )
             if not template:
                 raise ValueError("请选择电器类型")
+            names = {child["name"] for child in self.data["children"]}
+            number = len(self.data["children"]) + 1
+            while f"{template['name']} {number}" in names:
+                number += 1
             values = {}
             for k in template["keys"]:
                 cap = caps[k]
@@ -181,7 +190,7 @@ class Station:
                 dict(
                     childId=str(uuid4()),
                     type=kind,
-                    name=template["name"] + " " + str(len(self.data["children"]) + 1),
+                    name=f"{template['name']} {number}",
                     online=True,
                     values=values,
                     seq=0,
@@ -194,6 +203,22 @@ class Station:
             if self.online:
                 self.tick()
                 self.inventory()
+        elif action == "delete":
+            child = self.child(payload.get("childId"))
+            children = self.data["children"]
+            index = children.index(child)
+            children.pop(index)
+            try:
+                self.save()
+            except OSError:
+                children.insert(index, child)
+                raise
+            self.routes.pop(child["childId"], None)
+            self.held = {
+                kind: packet for kind, packet in self.held.items()
+                if packet["childId"] != child["childId"]
+            }
+            self.inventory_pending = True
         elif action in ("hold-sample", "hold-report"):
             self.tick()
             c = self.child(payload.get("childId"))

@@ -209,12 +209,29 @@ def active_scene(db, house, scene):
     ).fetchone()
 
 
-def save_scene(db, house, name, actions, trigger, user):
-    key = new_id("scene")
-    db.execute(
-        "INSERT INTO scenes VALUES (?,?,?,?)", (key, house, name, json.dumps(actions))
-    )
-    if trigger:
+def scene_trigger(db, scene):
+    row = db.execute(
+        "SELECT deviceId,metric,threshold AS above FROM triggers WHERE sceneId=?",
+        (scene,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def save_scene(db, house, name, actions, trigger, user, key=None):
+    if key is None:
+        key = new_id("scene")
+        db.execute(
+            "INSERT INTO scenes VALUES (?,?,?,?)", (key, house, name, json.dumps(actions))
+        )
+    else:
+        db.execute(
+            "UPDATE scenes SET name=?,actions=? WHERE id=? AND houseId=?",
+            (name, json.dumps(actions), key, house),
+        )
+    if trigger == scene_trigger(db, key):
+        return key
+    db.execute("DELETE FROM triggers WHERE sceneId=?", (key,))
+    if trigger is not None:
         db.execute(
             "INSERT INTO triggers VALUES (?,?,?,?,?)",
             (key, user, trigger["deviceId"], trigger["metric"], trigger["above"]),

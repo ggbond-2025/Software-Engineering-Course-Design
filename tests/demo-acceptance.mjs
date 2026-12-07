@@ -15,6 +15,14 @@ try {
   page.setDefaultTimeout(10000);
   await page.goto(new URL("../演示demo/demo.html?sample", import.meta.url).href);
   assert.equal(await page.locator("#activeUser").inputValue(), "father");
+  await page.locator("#memberDeviceList").getByRole("button", { name: /厨房电饭煲/ }).click();
+  const details = page.locator("#rightContent");
+  await details.getByLabel("电饭煲状态").selectOption("保温");
+  await details.locator("#deviceReport").getByText(/设备已确认/).waitFor();
+  await details.getByText(/最近操作/).click();
+  const operation = details.locator("#commandHistory li");
+  assert.match(await operation.innerText(), /电饭煲状态 保温/);
+  assert.doesNotMatch(await operation.innerText(), /请求 |riceMode|rice-cooker/);
   const houseMenu = page.locator("#houseMenu");
   await page.getByRole("button", { name: "选择房屋" }).focus();
   await page.keyboard.press("ArrowDown");

@@ -6,22 +6,77 @@
   /><title>网关现场面板</title>
   <link rel="stylesheet" href="/assets/surface.css">
   <link rel="stylesheet" href="/assets/services.css">
+  <style>
+    .device-action-grid, .device-fields {
+      display: grid;
+      gap: 0.5rem;
+    }
+    .service-code:empty { display: none; }
+    .device-number { margin: 0.25rem 0 0.65rem; }
+    .device-fields {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.75rem), 1fr));
+      margin: 0 0 0.85rem;
+      padding: 0.6rem 0;
+      border-block: 1px solid var(--home-line);
+    }
+    .device-fields dt { color: var(--home-muted); font-size: 0.85rem; }
+    .device-fields dd {
+      margin: 0;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .device-action-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
+    .device-action-grid button {
+      min-height: 2.75rem;
+      padding: 0.25rem 0.375rem;
+      font-size: 0.875rem;
+      line-height: 1.2;
+    }
+    .device-action-grid button[data-action="delete"] { color: var(--home-accent-hover); }
+    .delete-dialog {
+      box-sizing: border-box;
+      width: min(25rem, calc(100% - 2rem));
+      max-height: calc(100dvh - 2rem);
+      margin: auto;
+      padding: 1.25rem;
+      color: var(--home-ink);
+      box-shadow: var(--home-shadow);
+      overflow-wrap: anywhere;
+    }
+    .delete-dialog::backdrop {
+      background: rgb(44 34 28 / 37%);
+      backdrop-filter: blur(3px);
+    }
+    .delete-dialog .service-actions { justify-content: flex-end; margin-top: 1rem; }
+    .delete-dialog button { min-height: 2.75rem; }
+    .delete-dialog button:disabled { opacity: 0.65; cursor: default; }
+    .delete-dialog .delete-confirm {
+      background: #ac3337;
+      border-color: transparent;
+      color: white;
+      font-weight: 650;
+    }
+    .delete-dialog .delete-confirm:hover:not(:disabled) { background: #8f252c; }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .delete-dialog::backdrop { backdrop-filter: none; }
+    }
+  </style>
   <body class="service-page">
   <main class="service-shell">
-    <header class="service-title"><h1>网关现场面板</h1></header>
+    <header class="service-title">
+      <h1>网关现场面板</h1>
+    </header>
     <section class="service-card">
       <h2>本机网关</h2>
       <p id="status" class="service-meta"></p>
       <div class="service-actions">
-        <button class="service-primary" data-action="code">生成现场配对码</button>
-        <code id="code" class="service-code"></code>
-        <button data-action="disconnect">断开网关</button>
-        <button data-action="reconnect">重新连接</button>
+        <button class="service-primary" data-action="code" title="为尚未绑定的网关生成一次性配对码，5 分钟内可在应用中使用。">生成现场配对码</button>
+        <code id="code" class="service-code" aria-label="现场配对码"></code>
       </div>
       <output id="error" class="service-status" role="status"></output>
     </section>
     <section class="service-card">
-      <h2>现场设备</h2>
+      <h2 id="device-heading" tabindex="-1">现场设备</h2>
       <div class="service-actions">
         <label>电器类型
           <select id="kind">
@@ -34,100 +89,190 @@
             <option value="smartLock">智能门锁</option>
           </select>
         </label>
-        <button data-action="add">添置电器</button>
+        <button data-action="add" title="把所选类型的模拟电器接入网关。添加后可到应用中同步清单。">添置电器</button>
       </div>
+      <output id="device-status" class="service-status" role="status"></output>
       <div id="devices"></div>
     </section>
-    <section class="service-card">
-      <h2>现场环境读数</h2>
-      <div class="service-actions">
-        <label>室温（℃） <input id="indoor" type="number" step="any" value="26"></label>
-        <label>相对湿度（%） <input id="humidity" type="number" step="any" min="0" max="100"></label>
-      </div>
-    </section>
   </main>
+  <dialog id="delete-dialog" class="service-card delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <form>
+      <h2 id="delete-title">删除现场设备</h2>
+      <p id="delete-description"></p>
+      <p id="delete-error" class="service-status" role="alert"></p>
+      <footer class="service-actions">
+        <button id="cancel-delete" type="button" autofocus>取消</button>
+        <button class="delete-confirm" type="submit">确认删除</button>
+      </footer>
+    </form>
+  </dialog>
   <script>
+    const deleteDialog = document.querySelector("#delete-dialog");
+    const deleteDescription = document.querySelector("#delete-description");
+    const deleteError = document.querySelector("#delete-error");
+    const cancelDelete = document.querySelector("#cancel-delete");
+    const confirmDelete = deleteDialog.querySelector(".delete-confirm");
+    const deviceStatus = document.querySelector("#device-status");
+    let deviceToDelete;
+    let inventoryRevision = 0;
+
+    const deviceFields = {
+      power: ["电源"],
+      brightness: ["亮度", "%"],
+      kelvin: ["色温", " K"],
+      curtain: ["窗帘开启度", "%"],
+      sheer: ["窗纱开启度", "%"],
+      roomTemperature: ["设定温度", " ℃"],
+      acMode: ["空调模式"],
+      fanSpeed: ["风速档位", " 档"],
+      volume: ["音量", "%"],
+      locked: ["门锁状态"],
+      open: ["门扇状态"],
+      temperature: ["冷藏温度", " ℃"],
+      freezer: ["冷冻温度", " ℃"],
+      fridgeReading: ["冷藏实测温度", " ℃"],
+      freezerReading: ["冷冻实测温度", " ℃"],
+      eco: ["节能模式"],
+      portion: ["每次出食量", " 克"],
+      feed: ["单次出食"],
+      riceMode: ["电饭煲状态"],
+      cookingStage: ["当前阶段"],
+      playing: ["音乐播放"],
+      cleaning: ["清扫状态"],
+      suction: ["吸力档位", " 档"],
+      deskHeight: ["桌面高度", " 厘米"],
+      recline: ["靠背后仰角", "°"],
+      footrest: ["脚托状态"],
+      mode: ["运行模式"],
+    };
+    const fieldActions = [
+      ["snapshot", "发送本次快照", "把电器的当前状态上报给应用，用于确认首次接入或重连后的状态。"],
+      ["press", "现场开关", "模拟按下电器本身的电源键，切换开关状态。适用于带电源开关的电器。"],
+      ["delete", "删除设备", "将这台电器从本网关移出，应用保留台账与历史。"],
+    ];
+
+    function escapeHtml(value) {
+      return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+    }
+
+    function renderDeviceFields(device) {
+      const fields = [["连接状态", device.online ? "在线" : "离线"]];
+      for (const [key, value] of Object.entries(device.values)) {
+        const [label, unit = ""] = Object.hasOwn(deviceFields, key) ? deviceFields[key] : [key];
+        let display = `${value}${unit}`;
+        if (typeof value === "boolean") {
+          if (key === "locked") display = value ? "已上锁" : "已解锁";
+          else if (key === "open") display = value ? "已打开" : "已关闭";
+          else display = value ? "开启" : "关闭";
+        }
+        fields.push([label, display]);
+      }
+      return fields.map(([label, value]) =>
+        `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`,
+      ).join("");
+    }
+
+    function renderButtons(actions, id) {
+      return actions.map(([action, label, hint]) =>
+        `<button data-action="${action}" data-id="${id}" title="${escapeHtml(hint)}">${label}</button>`,
+      ).join("");
+    }
+
     function renderDevices(d) {
       const box = document.querySelector("#devices");
-      const html = d.children
-        .map(
-          (c) =>
-            '<article class="device-row"><h3>' +
-            c.name +
-            '</h3><p class="service-meta">' +
-            c.childId +
-            " · " +
-            (c.online ? "在线" : "离线") +
-            " · 收到下发 " +
-            (c.deliveries ?? "此前未记录") +
-            " 次 · 实际执行 " +
-            c.executions +
-            " 次</p><p>" +
-            JSON.stringify(c.values) +
-            '</p><div class="service-actions">' +
-            [
-              ["snapshot", "发送本次快照"],
-              ["press", "现场开关"],
-              ["child-online", "切换电器连接"],
-              ["sample", "现场温度采样"],
-              ["reject-next", "拒绝下一条命令"],
-              ["silent-next", "下一条无应答"],
-              ["hold-sample", "暂存采样"],
-              ["release-sample", "补送采样"],
-              ["hold-report", "暂存设备回报"],
-              ["release-report", "补送回报"],
-            ]
-              .map(
-                ([a, l]) =>
-                  '<button data-action="' +
-                  a +
-                  '" data-id="' +
-                  c.childId +
-                  '">' +
-                  l +
-                  "</button>",
-              )
-              .join("") +
-            "</div></article>",
-        )
-        .join("");
+      const html = d.children.map((device) => {
+        const id = escapeHtml(device.childId);
+        const commonActions = fieldActions.filter(([action]) =>
+          action !== "press" || Object.hasOwn(device.values, "power"),
+        );
+        return `<article class="device-row">
+          <h3>${escapeHtml(device.name)}</h3>
+          <p class="service-meta device-number">电器编号 ${id}</p>
+          <dl class="device-fields">${renderDeviceFields(device)}</dl>
+          <div class="device-action-grid" role="group" aria-label="现场操作">
+            ${renderButtons(commonActions, id)}
+          </div>
+        </article>`;
+      }).join("");
       if (box.dataset.view !== html) {
         box.innerHTML = html || "<p>暂无现场电器</p>";
         box.dataset.view = html;
       }
     }
     async function refresh() {
+      const revision = inventoryRevision;
       const d = await (await fetch("/status")).json();
+      if (revision !== inventoryRevision) return;
       document.querySelector("#status").textContent =
         (d.connected ? "已连接" : "等待连接") +
         " · " +
         d.children.length +
-        " 台电器 · " +
+        " 台电器 · 网关编号 " +
         d.id;
       document.querySelector("#code").textContent = d.pairingCode || "";
-      if (window.renderDevices) renderDevices(d);
+      renderDevices(d);
     }
-    document.onclick = async (e) => {
-      const b = e.target.closest("[data-action]");
-      if (!b) return;
-      const readings = {};
-      for (const [selector, metric] of [["#indoor", "temperature"], ["#humidity", "humidity"]]) {
-        const value = document.querySelector(selector).value;
-        if (value !== "") readings[metric] = Number(value);
+    async function postAction(action, childId) {
+      try {
+        const response = await fetch("/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            childId,
+            type: document.querySelector("#kind").value,
+          }),
+        });
+        if (response.ok) return "";
+        const { detail } = await response.json();
+        if (typeof detail === "string") return detail;
+      } catch {
+        return "暂时无法获取网关响应，请重试。";
       }
-      const r = await fetch("/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: b.dataset.action,
-          ...(["sample", "hold-sample"].includes(b.dataset.action) ? {values: readings} : {}),
-          childId: b.dataset.id,
-          type: document.querySelector("#kind")?.value,
-        }),
-      });
-      document.querySelector("#error").textContent = r.ok
-        ? ""
-        : (await r.json()).detail;
+      return "网关未能完成操作，请重试。";
+    }
+
+    cancelDelete.addEventListener("click", () => deleteDialog.close());
+    deleteDialog.addEventListener("cancel", (event) => {
+      if (confirmDelete.disabled) event.preventDefault();
+    });
+    deleteDialog.querySelector("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (confirmDelete.disabled) return;
+      confirmDelete.disabled = cancelDelete.disabled = true;
+      confirmDelete.textContent = "正在删除…";
+      deleteError.textContent = "";
+      const { id, name } = deviceToDelete;
+      const error = await postAction("delete", id);
+      confirmDelete.disabled = cancelDelete.disabled = false;
+      confirmDelete.textContent = "确认删除";
+      if (error) {
+        deleteError.textContent = error;
+        confirmDelete.focus();
+        return;
+      }
+      inventoryRevision += 1;
+      deleteDialog.close();
+      document.querySelector("#device-heading").focus({ preventScroll: true });
+      deviceStatus.textContent = `已从本网关删除「${name}」。`;
+      await refresh();
+    });
+
+    document.onclick = async (event) => {
+      const button = event.target.closest("[data-action]");
+      if (!button) return;
+      const { action, id } = button.dataset;
+      deviceStatus.textContent = "";
+      if (action === "delete") {
+        const name = button.closest("article").querySelector("h3").textContent;
+        deviceToDelete = { id, name };
+        deleteDescription.textContent = `将「${name}」从本网关移除。应用会保留设备台账和历史。`;
+        deleteError.textContent = "";
+        deleteDialog.showModal();
+        return;
+      }
+      document.querySelector("#error").textContent = await postAction(action, id);
       await refresh();
     };
     refresh();
