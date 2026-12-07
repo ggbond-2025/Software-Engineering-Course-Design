@@ -164,11 +164,13 @@ try {
   assert.deepEqual(policies.policies, []);
 
   const remove = sensor.getByRole("button", { name: "删除设备" });
-  panel.once("dialog", (dialog) => dialog.dismiss());
+  const confirmation = panel.getByRole("dialog", { name: "删除现场设备" });
   await remove.click();
+  await confirmation.getByRole("button", { name: "取消", exact: true }).click();
+  await confirmation.waitFor({ state: "hidden" });
   assert.equal((await gatewayState()).children.length, 2);
-  panel.once("dialog", (dialog) => dialog.accept());
   await remove.click();
+  await confirmation.getByRole("button", { name: "确认删除", exact: true }).click();
   await sensor.waitFor({ state: "detached" });
   await aircon.waitFor({ state: "visible" });
   await panel.reload();
