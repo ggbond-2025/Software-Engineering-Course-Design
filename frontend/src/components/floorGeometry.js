@@ -3,11 +3,26 @@ export const roomShapes = {
   rectangle: { label: "长方形", width: 30, height: 20 },
 };
 
-export function outlineBounds(outline, walls) {
-  const [topId, rightId] = outline.wallIds;
-  const top = walls.find((wall) => wall.id === topId);
-  const right = walls.find((wall) => wall.id === rightId);
-  return { left: top.x1, top: top.y1, right: top.x2, bottom: right.y2 };
+export function outlineShape(outline, walls) {
+  const sides = outline.wallIds.map((id) => walls.find((wall) => wall.id === id));
+  const points = sides.map(({ x1, y1 }) => ({ x: x1, y: y1 }));
+  const yLevels = [...new Set(points.map((point) => point.y))].sort((a, b) => a - b);
+  const tiles = [];
+  for (let index = 1; index < yLevels.length; index++) {
+    const top = yLevels[index - 1], bottom = yLevels[index];
+    const middle = (top + bottom) / 2;
+    const crossings = sides.filter((wall) => Math.min(wall.y1, wall.y2) < middle && middle < Math.max(wall.y1, wall.y2))
+      .map((wall) => wall.x1).sort((a, b) => a - b);
+    for (let index = 1; index < crossings.length; index += 2) {
+      tiles.push({ left: crossings[index - 1], right: crossings[index], top, bottom });
+    }
+  }
+  return {
+    points, tiles,
+    box: { left: Math.min(...points.map((p) => p.x)), right: Math.max(...points.map((p) => p.x)),
+      top: yLevels[0], bottom: yLevels.at(-1) },
+    area: tiles.reduce((sum, tile) => sum + (tile.right - tile.left) * (tile.bottom - tile.top), 0),
+  };
 }
 
 export function outlineWalls(ids, box) {
@@ -33,6 +48,7 @@ export function overlaps(a, b) {
 export function nearestWall(point, walls, threshold) {
   let hit = null;
   for (const wall of walls) {
+    if (wall.outlineOnly) continue;
     const dx = wall.x2 - wall.x1;
     const dy = wall.y2 - wall.y1;
     const squared = dx * dx + dy * dy;

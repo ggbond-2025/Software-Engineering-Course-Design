@@ -115,6 +115,8 @@ def apply_sql(db, filename):
 def initialize():
     with transaction(True) as db:
         apply_sql(db, "schema.sql")
+        if not any(row["name"] == "iconScale" for row in db.execute("PRAGMA table_info(furniture)")):
+            db.execute("ALTER TABLE furniture ADD COLUMN iconScale INTEGER NOT NULL DEFAULT 100 CHECK(iconScale BETWEEN 50 AND 200)")
         if not any(row["name"] == "snapshotSeq" for row in db.execute("PRAGMA table_info(mappings)")):
             db.execute("ALTER TABLE mappings ADD COLUMN snapshotSeq INTEGER NOT NULL DEFAULT -1")
         sample_columns = {row["name"] for row in db.execute("PRAGMA table_info(samples)")}

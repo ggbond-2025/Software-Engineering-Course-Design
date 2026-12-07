@@ -374,6 +374,12 @@ async function verifyF4({
   );
   await mapPage.getByRole("button", { name: "开启开关" }).click();
   await devicePage.getByRole("button", { name: "关闭开关" }).waitFor();
+  const mapControl = mapPage.getByRole("complementary", { name: "选中项" }).locator(".control");
+  await mapControl.getByRole("button", { name: "查看状态历史" }).click();
+  const receipt = mapControl.getByRole("listitem").filter({ hasText: "命令回报 · 开关 开启" }).first();
+  await receipt.waitFor();
+  assert.doesNotMatch(await receipt.innerText(), /\b(?:receipt|power|true)\b/);
+  await mapControl.getByRole("button", { name: "收起历史" }).click();
   const delivered = (await state(site)).children[0].executions;
   assert.ok(
     pushed.some((rows) =>
@@ -961,6 +967,43 @@ async function verifyF4({
     (await list()).find((d) => d.childId === readingChild.childId).deviceId,
     reading.deviceId,
   );
+
+  const panel = await page();
+  await panel.goto(next);
+  const tvRow = panel.locator(".device-row").filter({ hasText: television.childId });
+  const removeTv = tvRow.getByRole("button", { name: "删除设备", exact: true });
+  const confirmation = panel.getByRole("dialog", { name: "删除现场设备" });
+  const confirm = confirmation.getByRole("button", { name: "确认删除" });
+  await removeTv.click();
+  await confirmation.getByText(television.name, { exact: false }).waitFor();
+  assert.equal(await panel.evaluate(() => document.activeElement.textContent.trim()), "取消");
+  await panel.keyboard.press("Escape");
+  await confirmation.waitFor({ state: "hidden" });
+  assert.equal(await removeTv.evaluate((button) => button === document.activeElement), true);
+  assert.ok((await state(next)).children.some((child) => child.childId === television.childId));
+
+  await panel.route("**/action", (route) => route.fulfill({
+    status: 409,
+    json: { detail: "测试：网关暂时无法保存" },
+  }), { times: 1 });
+  await removeTv.click();
+  await confirm.click();
+  await confirmation.getByRole("alert").getByText("测试：网关暂时无法保存").waitFor();
+  assert.ok((await state(next)).children.some((child) => child.childId === television.childId));
+  await confirm.click();
+  await confirmation.waitFor({ state: "hidden" });
+  await tvRow.waitFor({ state: "detached" });
+  await panel.reload();
+  await panel.locator(".device-row").filter({ hasText: spare.childId }).waitFor();
+  assert.equal(await tvRow.count(), 0);
+  await until(async () => (await list()).some((device) => device.deviceId === revived.deviceId && !device.online));
+  assert.ok((await list()).some((device) => device.deviceId === two.deviceId && device.ready));
+  const afterRemoval = (await api(a, "GET", "furniture", undefined, house)).items;
+  assert.ok(afterRemoval.some((item) => item.deviceId === revived.deviceId));
+  assert.ok((await api(a, "GET", "devices/" + revived.deviceId + "/state-logs", undefined, house)).length);
+  await panel.close();
+  console.log("网关删除通过：自定义确认、键盘取消、失败重试、刷新持久化，保留原台账和历史。");
+
   const ci = await api(
     a,
     "POST",

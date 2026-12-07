@@ -111,7 +111,28 @@ def revoke_grant(key: str, request: Request):
 def create_scene(payload: dict, request: Request):
     with transaction(True) as db:
         info = session(db, request, True)
-        return strategy.create_scene(db, info["houseId"], info["username"], payload)
+        return strategy.save_scene(db, info["houseId"], info["username"], payload)
+
+
+@router.get("/api/scenes/{sceneId}")
+def scene_definition(sceneId: str, request: Request):
+    with transaction() as db:
+        house = session(db, request, True)["houseId"]
+        scene = store.active_scene(db, house, sceneId)
+        check(scene, "scene", "找不到场景", 404)
+        return {
+            "id": scene["id"],
+            "name": scene["name"],
+            "actions": json.loads(scene["actions"]),
+            "trigger": store.scene_trigger(db, sceneId),
+        }
+
+
+@router.put("/api/scenes/{sceneId}")
+def update_scene(sceneId: str, payload: dict, request: Request):
+    with transaction(True) as db:
+        info = session(db, request, True)
+        return strategy.save_scene(db, info["houseId"], info["username"], payload, sceneId)
 
 
 @router.post("/api/scenes/{sceneId}/runs")
@@ -256,6 +277,7 @@ def restore(key: str, request: Request):
                 (house, room["roomId"], room["name"]),
             )
         saved_items = {row["itemId"]: row for row in data["ledger"]["items"]}
+        scales = {row["itemId"]: row.get("iconScale", 100) for row in data["layout"]["placements"]}
         live = set()
         for current in db.execute(
             "SELECT itemId,removedAt FROM furniture WHERE houseId=?", (house,)
@@ -275,8 +297,8 @@ def restore(key: str, request: Request):
             if tombstone:
                 continue
             db.execute(
-                "UPDATE furniture SET removedAt=NULL WHERE houseId=? AND itemId=?",
-                (house, item),
+                "UPDATE furniture SET removedAt=NULL,iconScale=? WHERE houseId=? AND itemId=?",
+                (scales.get(item, 100), house, item),
             )
             update_item(db, house, item, row)
             live.add(item)

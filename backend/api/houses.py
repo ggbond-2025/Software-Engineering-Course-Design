@@ -5,11 +5,11 @@ from hashlib import sha256
 from fastapi import APIRouter, Request, Response
 
 from backend.api.auth import account, select_house, session
-from backend.core.database import new_id, transaction
+from backend.core.database import ROOT, new_id, transaction
 from backend.models.validation import check, fields, identifier, string
 
 router = APIRouter(prefix="/api")
-LAYOUT_FIELDS = ("rooms", "walls", "openings", "placements", "roomOutlines")
+LAYOUT_FIELDS = ("rooms", "walls", "openings", "placements", "roomOutlines", "referenceItems")
 
 
 def managed(db, request, house):
@@ -201,11 +201,14 @@ def read_layout(db, house):
     data["placements"] = [
         dict(r)
         for r in db.execute(
-            """SELECT itemId,x,y,angle,roomId FROM furniture
+            """SELECT itemId,x,y,angle,roomId,iconScale FROM furniture
         WHERE houseId=? AND placed=1 AND removedAt IS NULL ORDER BY rowid""",
             (house,),
         )
     ]
+    for placement in data["placements"]:
+        if placement["iconScale"] == 100:
+            del placement["iconScale"]
     for opening in data["openings"]:
         if (
             opening.get("lockItemId")
@@ -230,6 +233,64 @@ def save_layout(house: str, payload: dict, request: Request, response: Response)
                 "layout", "户型已在另一处更新，请核对当前图纸后重试", 409,
             )
         data = write_layout(db, house, payload)
+        response.headers["ETag"] = layout_etag(data)
+        return data
+
+
+@router.post("/houses/{house}/layout/reference")
+def import_reference_layout(house: str, request: Request, response: Response):
+    from backend.services.ledger import insert_item
+
+    # 源自 演示demo/family-sample.js，已换成正式户型使用的左上原点。
+    sample = json.loads(
+        (ROOT / "backend/config/reference-layout.json").read_text(encoding="utf-8")
+    )
+    with transaction(True) as db:
+        managed(db, request, house)
+        current = read_layout(db, house)
+        check(
+            request.headers.get("If-Match") == layout_etag(current),
+            "layout", "户型已在另一处更新，请核对当前图纸后重试", 409,
+        )
+        plan = sample["layout"]
+        available_rooms = {room["name"]: room["roomId"] for room in current["rooms"]}
+        occupied_room_ids = {room["roomId"] for room in current["rooms"]}
+        room_ids = {}
+        for room in plan["rooms"]:
+            room_id = room["roomId"]
+            target_id = available_rooms.get(room["name"])
+            if target_id is None:
+                target_id = new_id("room") if room_id in occupied_room_ids else room_id
+            room["roomId"] = room_ids[room_id] = target_id
+        for outline in plan["roomOutlines"]:
+            outline["roomId"] = room_ids[outline["roomId"]]
+        for reference in plan["referenceItems"]:
+            reference["roomId"] = room_ids[reference["roomId"]]
+        write_layout(db, house, {"rooms": plan["rooms"]})
+        for item in sample["furniture"]:
+            spec = db.execute(
+                """SELECT 1 FROM furniture_types WHERE houseId=? AND typeId=? AND kind='furniture'
+                AND typeId NOT IN (SELECT typeId FROM retired_types WHERE houseId=?)""",
+                (house, item["typeId"], house),
+            ).fetchone()
+            if not spec:
+                continue
+            existing = db.execute(
+                "SELECT typeId,removedAt FROM furniture WHERE houseId=? AND itemId=?",
+                (house, item["itemId"]),
+            ).fetchone()
+            if existing is not None and (existing["typeId"] != item["typeId"] or existing["removedAt"] is not None):
+                continue
+            item["roomId"] = room_ids[item["roomId"]]
+            if existing is None:
+                insert_item(
+                    db, house, item["typeId"], item["itemId"], None,
+                    dict(item, placed=True, enabled=True),
+                )
+            plan["placements"].append({
+                key: item[key] for key in ("itemId", "roomId", "x", "y", "angle")
+            })
+        data = write_layout(db, house, plan)
         response.headers["ETag"] = layout_etag(data)
         return data
 

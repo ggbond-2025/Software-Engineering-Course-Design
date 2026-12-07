@@ -320,14 +320,14 @@ export function ItemForm({ item, spec, types, rooms, registry, save, close }) {
           />
           已布放
         </label>
-        <label>
+        {selected?.kind === "device" && <label>
           <input
             type="checkbox"
             checked={form.enabled}
             onChange={(e) => change("enabled", e.target.checked)}
           />
           启用物品
-        </label>
+        </label>}
       </div>
       {selected && <CapPreview spec={selected} registry={registry} />}
       <ErrorNotice error={error} />

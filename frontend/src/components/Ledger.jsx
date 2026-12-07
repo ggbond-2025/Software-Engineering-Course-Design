@@ -125,9 +125,11 @@ export function Ledger({
                       <small>{item.placed ? "已布放" : "待布放"}</small>
                     </td>
                     <td>
-                      <span className={item.enabled ? "state" : "state off"}>
-                        {item.enabled ? "启用" : "停用"}
-                      </span>
+                      {item.deviceId ? (
+                        <span className={item.enabled ? "state" : "state off"}>
+                          {item.enabled ? "启用" : "停用"}
+                        </span>
+                      ) : "—"}
                     </td>
                     <td>
                       <div className="ledger-row-actions">

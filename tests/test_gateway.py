@@ -13,6 +13,30 @@ from backend.api.devices import scan
 from backend.api.gateways import claim
 from backend.api.houses import accept, invite, remove_member, revoke
 from backend.models.validation import Problem
+from gateway.simulator import Station
+
+
+class StationTests(unittest.TestCase):
+    def test_delete_while_offline_preserves_other_devices_after_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "station.json"
+            station = Station(path, "http://127.0.0.1:1")
+            station.act({"action": "disconnect"})
+            station.act({"action": "add", "type": "lamp"})
+            station.act({"action": "add", "type": "lamp"})
+            first, second = station.data["children"]
+            station.act({"action": "delete", "childId": first["childId"]})
+
+            restarted = Station(path, "http://127.0.0.1:1")
+            self.assertEqual(restarted.data["children"], [second])
+            with self.assertRaisesRegex(ValueError, "找不到子设备"):
+                restarted.act({"action": "delete", "childId": first["childId"]})
+
+            restarted.act({"action": "disconnect"})
+            restarted.act({"action": "add", "type": "lamp"})
+            added = restarted.data["children"][1]
+            self.assertNotIn(added["childId"], {first["childId"], second["childId"]})
+            self.assertNotEqual(added["name"], second["name"])
 
 
 class ClaimTests(unittest.TestCase):

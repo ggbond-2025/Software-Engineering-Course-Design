@@ -15,7 +15,9 @@ def single(db, house, user, device, values, request_id, retry=False):
     )
 
 
-def create_scene(db, house, user, payload):
+def save_scene(db, house, user, payload, scene_id=None):
+    if scene_id is not None:
+        check(store.active_scene(db, house, scene_id), "scene", "找不到场景", 404)
     name = string(payload.get("name"), "name")
     actions = payload.get("actions")
     for action in policy.plan_actions(actions, 0):
@@ -31,7 +33,7 @@ def create_scene(db, house, user, payload):
             "未知传感器读数",
         )
         number(trigger.get("above"), "above")
-    return {"id": store.save_scene(db, house, name, actions, trigger, user)}
+    return {"id": store.save_scene(db, house, name, actions, trigger, user, scene_id)}
 
 
 def run_scene(db, house, user, scene_id):
