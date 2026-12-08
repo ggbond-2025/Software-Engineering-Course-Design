@@ -1,14 +1,17 @@
 import asyncio
+import os
 import sqlite3
+import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.api import automation, devices, gateways, houses
-from backend.services import control
+from backend.api import automation, devices, gateways, guardian, houses
+from backend.services import control, environment, guardian as guard, strategy
 from backend.api.auth import router, session
 from backend.core.database import ROOT, initialize, new_id, save_type, transaction, types_by_id
 from backend.services.ledger import (
@@ -39,9 +42,18 @@ async def lifespan(app):
         db.execute("UPDATE gateways SET seen=0,codeHash=NULL,inventory=NULL")
 
     async def schedule():
+        previous = time.time()
+        next_scan = previous
         while True:
+            now = time.time()
             with transaction(True) as db:
+                strategy.run_timers(db, previous, now)
                 control.advance(db)
+                environment.advance(db, now)
+                if now >= next_scan:
+                    guard.advance(db, now)
+                    next_scan = now + 1
+            previous = now
             await asyncio.sleep(0.25)
 
     worker = asyncio.create_task(schedule())
@@ -59,6 +71,7 @@ app.include_router(houses.router)
 app.include_router(gateways.router)
 app.include_router(devices.router)
 app.include_router(automation.router)
+app.include_router(guardian.router)
 
 
 @app.exception_handler(Problem)
@@ -194,6 +207,6 @@ def upload(payload: dict, request: Request):
         return import_file(db, session(db, request, True)["houseId"], payload)
 
 
-dist = ROOT / "frontend/dist"
+dist = Path(os.environ.get("SMART_HOME_FRONTEND_DIST", ROOT / "frontend/dist"))
 if dist.is_dir():
     app.mount("/", StaticFiles(directory=dist, html=True), name="frontend")

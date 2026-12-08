@@ -2,6 +2,22 @@ import React, { useRef, useState } from "react";
 import { Dialog, ErrorNotice, Field } from "./ui";
 
 const seasons = [["spring", "春季"], ["summer", "夏季"], ["autumn", "秋季"], ["winter", "冬季"]];
+const presets = {
+  放学回家: [{ values: { power: true }, light: true }, { values: { power: true }, light: true }],
+  家长回家: [{ values: { power: true }, light: true }, { climate: { season: "summer" } }],
+  个人离家: [{ values: { power: false }, onlyIfVacant: true, light: true },
+    { values: { power: false }, onlyIfVacant: true, light: true }],
+  全家离家: [{ values: { locked: true } }],
+  儿童睡眠: [{ values: { curtain: 0, sheer: 0 } }, { values: { power: true, brightness: 20 }, light: true }],
+  主卧睡眠: [{ values: { curtain: 0, sheer: 0 } }, { values: { power: true, brightness: 20 }, light: true }],
+};
+
+function localDateTime(timestamp) {
+  if (!timestamp) return "";
+  const date = new Date(timestamp * 1000);
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 16);
+}
 
 function writable(device) {
   return Object.entries(device?.capabilities ?? {}).filter(([, capability]) => capability.access === "readWrite");
@@ -29,19 +45,42 @@ function ActionValue({ label, capability, value, change }) {
 }
 
 export function SceneForm({ scene, devices, registry, save, close }) {
+  const [name, setName] = useState(scene.name ?? "");
   const [actions, setActions] = useState(scene.actions ?? [{ deviceId: "", values: {}, delay: 0 }]);
   const keys = useRef(actions.map((_, index) => index));
   const nextKey = useRef(actions.length);
   const [triggerDevice, setTriggerDevice] = useState(scene.trigger?.deviceId ?? "");
+  const [direction, setDirection] = useState(scene.trigger && "below" in scene.trigger ? "below" : "above");
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [error, setError] = useState("");
   const controllable = devices.filter((device) => writable(device).length > 0);
 
+  function applyPreset(selected) {
+    if (!selected) return;
+    const plan = presets[selected].map((action) => ({ ...action, deviceId: "", delay: 0 }));
+    keys.current = plan.map(() => nextKey.current++);
+    setName(selected);
+    setActions(plan);
+  }
+
+  function suitableDevices(action) {
+    return controllable.filter((device) => {
+      if (action.light && !device.capabilities.brightness) return false;
+      if (action.climate) return Boolean(device.capabilities.acMode && device.capabilities.roomTemperature);
+      return Object.keys(action.values ?? {}).every((key) => device.capabilities[key]?.access === "readWrite");
+    });
+  }
+
   function revise(index, action) {
     setActions(actions.map((current, position) => position === index ? action : current));
   }
   function selectDevice(index, id) {
+    const current = actions[index];
+    if (current.light || current.climate || !current.deviceId && Object.keys(current.values ?? {}).length) {
+      revise(index, { ...current, deviceId: id });
+      return;
+    }
     const device = controllable.find((entry) => entry.deviceId === id);
     const first = writable(device)[0];
     revise(index, { deviceId: id, delay: actions[index].delay, values: first ? { [first[0]]: settingDefault(first[1]) } : {} });
@@ -64,7 +103,7 @@ export function SceneForm({ scene, devices, registry, save, close }) {
     const values = { ...action.values };
     if (value === undefined) delete values[key];
     else values[key] = value;
-    revise(index, { ...action, values });
+    revise(index, { ...action, values, onlyIfVacant: action.onlyIfVacant && Object.keys(values).length === 1 && values.power === false });
   }
   function changeClimate(index, key, value) {
     const action = actions[index];
@@ -97,15 +136,18 @@ export function SceneForm({ scene, devices, registry, save, close }) {
       for (const [key, value] of Object.entries(action.values)) {
         output.values[key] = capabilities?.[key]?.valueType === "number" ? Number(value) : value;
       }
+      if (action.onlyIfVacant) output.onlyIfVacant = true;
       return output;
     });
     const trigger = triggerDevice ? {
-      deviceId: triggerDevice, metric: form.get("metric"), above: Number(form.get("threshold")),
+      deviceId: triggerDevice, metric: form.get("metric"), [direction]: Number(form.get("threshold")),
     } : null;
     saving.current = true;
     setBusy(true);
     try {
-      await save({ name: form.get("name"), actions: definitions, trigger });
+      const schedule = form.get("scheduledAt");
+      await save({ name: form.get("name"), actions: definitions, trigger,
+        scheduledAt: schedule ? new Date(schedule).getTime() / 1000 : null });
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -116,7 +158,14 @@ export function SceneForm({ scene, devices, registry, save, close }) {
   return (
     <Dialog title={scene.id ? "编辑场景" : "新建场景"} close={() => { if (!saving.current) close(); }} className="scene-dialog">
       <form className="editor scene-form" onSubmit={submit}>
-        <Field label="场景名称"><input name="name" required defaultValue={scene.name ?? ""} /></Field>
+        <Field label="场景名称"><input name="name" data-dialog-focus required value={name}
+          onChange={(event) => setName(event.target.value)} /></Field>
+        {!scene.id && <Field label="场景样例（选填）">
+          <select defaultValue="" onChange={(event) => applyPreset(event.target.value)}>
+            <option value="">自行配置动作</option>
+            {Object.keys(presets).map((label) => <option key={label}>{label}</option>)}
+          </select>
+        </Field>}
         {actions.map((action, index) => {
           const device = controllable.find((entry) => entry.deviceId === action.deviceId);
           return <fieldset className="scene-action" key={keys.current[index]}>
@@ -125,7 +174,7 @@ export function SceneForm({ scene, devices, registry, save, close }) {
               <Field label="目标设备">
                 <select required value={action.deviceId} onChange={(event) => selectDevice(index, event.target.value)}>
                   <option value="">选择设备</option>
-                  {deviceOptions(controllable, action.deviceId)}
+                  {deviceOptions(action.light || action.climate || !action.deviceId ? suitableDevices(action) : controllable, action.deviceId)}
                 </select>
               </Field>
               <Field label="延时秒数">
@@ -167,10 +216,20 @@ export function SceneForm({ scene, devices, registry, save, close }) {
                   change={(value) => changeValue(index, key, value)} />}
               </div>;
             })}
+            {device?.capabilities.brightness && action.values?.power === false && Object.keys(action.values).length === 1 && (
+              <label className="scene-check">
+                <input type="checkbox" checked={Boolean(action.onlyIfVacant)}
+                  onChange={(event) => revise(index, { ...action, onlyIfVacant: event.target.checked })} />
+                仅在房间已确认无人时关闭
+              </label>
+            )}
             {actions.length > 1 && <button type="button" onClick={() => removeAction(index)}>移除此动作</button>}
           </fieldset>;
         })}
         <button type="button" className="scene-add" disabled={actions.length >= 100} onClick={addAction}>添加动作</button>
+        <Field label="定时运行（选填）">
+          <input name="scheduledAt" type="datetime-local" defaultValue={localDateTime(scene.scheduledAt)} />
+        </Field>
         <Field label="自动触发设备">
           <select value={triggerDevice} onChange={(event) => setTriggerDevice(event.target.value)}>
             <option value="">手动运行</option>
@@ -181,10 +240,16 @@ export function SceneForm({ scene, devices, registry, save, close }) {
           <Field label="触发读数">
             <select name="metric" defaultValue={scene.trigger?.metric ?? "temperature"}>
               <option value="temperature">温度（℃）</option><option value="humidity">相对湿度（%）</option>
+              <option value="lux">照度（lx）</option>
             </select>
           </Field>
-          <Field label="高于阈值">
-            <input name="threshold" type="number" step="any" required defaultValue={scene.trigger?.above ?? 28} />
+          <Field label="比较方式">
+            <select value={direction} onChange={(event) => setDirection(event.target.value)}>
+              <option value="above">高于</option><option value="below">低于</option>
+            </select>
+          </Field>
+          <Field label={direction === "below" ? "低于阈值" : "高于阈值"}>
+            <input name="threshold" type="number" step="any" required defaultValue={scene.trigger?.above ?? scene.trigger?.below ?? 28} />
           </Field>
         </div>}
         <ErrorNotice error={error} />

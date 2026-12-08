@@ -8,11 +8,8 @@ from backend.models import control_store as store
 from backend.models.validation import Problem, check, fields, number, string
 
 
-def single(db, house, user, device, values, request_id, retry=False):
-    plan = policy.plan_actions([{"deviceId": device, "values": values}], time.time())
-    return control.submit_actions(
-        db, house, user, plan, request_id=request_id, retry=retry
-    )
+def single(db, house, user, device, values, request_id, retry=False, source="manual"):
+    return control.dispatch(db, house, user, device, request_id, values, retry, source)
 
 
 def save_scene(db, house, user, payload, scene_id=None):
@@ -20,26 +17,62 @@ def save_scene(db, house, user, payload, scene_id=None):
         check(store.active_scene(db, house, scene_id), "scene", "找不到场景", 404)
     name = string(payload.get("name"), "name")
     actions = payload.get("actions")
-    for action in policy.plan_actions(actions, 0):
-        device = control.device_row(db, house, action["deviceId"])
-        control.check_settings(store.capabilities(db, device), action["settings"])
+    control.check_scene_targets(db, house, user, policy.plan_actions(actions, 0))
     trigger = payload.get("trigger")
     if trigger is not None:
-        fields(trigger, ("deviceId", "metric", "above"), "trigger")
+        fields(trigger, ("deviceId", "metric", "above", "below"), "trigger")
         control.device_row(db, house, trigger.get("deviceId"))
         check(
-            trigger.get("metric") in ("temperature", "humidity"),
+            trigger.get("metric") in control.SAMPLE_METRICS,
             "metric",
             "未知传感器读数",
         )
-        number(trigger.get("above"), "above")
-    return {"id": store.save_scene(db, house, name, actions, trigger, user, scene_id)}
+        check(("above" in trigger) != ("below" in trigger), "trigger", "请选择一个阈值方向")
+        direction = "below" if "below" in trigger else "above"
+        number(trigger[direction], direction)
+    prior = store.scene_timer(db, scene_id) if scene_id else None
+    scheduled_at = payload.get("scheduledAt")
+    if scheduled_at is not None:
+        number(scheduled_at, "scheduledAt")
+        check(scheduled_at > time.time() or prior and scheduled_at == prior["scheduledAt"],
+              "scheduledAt", "请选择将来的触发时刻")
+    key = store.save_scene(db, house, name, actions, trigger, user, scene_id)
+    if "scheduledAt" in payload:
+        store.set_scene_timer(db, key, user, scheduled_at)
+    return {"id": key}
 
 
-def run_scene(db, house, user, scene_id):
+def run_scene(db, house, user, scene_id, source="manual"):
     scene = store.active_scene(db, house, scene_id)
     check(scene, "scene", "找不到场景", 404)
-    plan = policy.plan_actions(json.loads(scene["actions"]), time.time())
+    check(control.can_run(db, house, user, scene_id), "role", "没有场景权限", 403)
+    now = time.time()
+    trigger = store.scene_trigger(db, scene_id)
+    actions = json.loads(scene["actions"])
+    definition = {"name": scene["name"], "version": scene["version"], "actions": actions,
+                  "trigger": trigger, "deviceNames": {}}
+    timer = store.scene_timer(db, scene_id)
+    if timer:
+        definition["scheduledAt"] = timer["scheduledAt"]
+    try:
+        plan = policy.plan_actions(actions, now)
+        control.check_scene_targets(db, house, user, plan)
+        definition["deviceNames"] = {
+            action["deviceId"]: control.device_row(db, house, action["deviceId"])["name"]
+            for action in plan
+        }
+        if trigger:
+            control.check_scene_condition(db, house, trigger)
+    except Problem as error:
+        reason = dict(error.detail)
+        reason.setdefault("code", "target_preflight_failed")
+        run = store.start_run(db, scene_id, house, user, source, now, definition, reason)
+        if trigger and reason["field"] == "trigger":
+            sensor = store.find_device(db, house, trigger["deviceId"])
+            if not sensor or not control.allowed(db, sensor, user):
+                reason["message"] = "场景条件未通过"
+        error.detail = dict(reason, runId=run)
+        return error
     for action in plan:
         settings = action["settings"]
         if "climate" in settings:
@@ -50,7 +83,8 @@ def run_scene(db, house, user, scene_id):
             settings["values"], action["reason"] = policy.climate_decision(
                 settings["climate"], readings, power
             )
-    return control.submit_actions(db, house, user, plan, scene=scene_id)
+    run = store.start_run(db, scene_id, house, user, source, now, definition)
+    return control.submit_scene_actions(db, house, plan, run)
 
 
 def handle_sample(db, gateway, payload):
@@ -58,12 +92,23 @@ def handle_sample(db, gateway, payload):
     if source is None:
         return {"accepted": False}
     for trigger in store.sample_triggers(db, source["houseId"], source["deviceId"]):
-        if policy.trigger_matches(trigger, payload["values"]):
+        value = payload["values"].get(trigger["metric"])
+        if value is not None and policy.threshold_matches(value, trigger["direction"], trigger["threshold"]):
             try:
                 run_scene(
-                    db, source["houseId"], trigger["username"], trigger["sceneId"]
+                    db, source["houseId"], trigger["username"], trigger["sceneId"], "sensor"
                 )
             except Problem:
                 # 有效读数仍保留。撤权或目标失效时，整场预检先于命令入队。
                 continue
     return {"accepted": True}
+
+
+def run_timers(db, after, now):
+    for timer in store.due_timers(db, after, now):
+        if store.claim_timer(db, timer):
+            try:
+                run_scene(db, timer["houseId"], timer["username"], timer["sceneId"], "schedule")
+            except Problem:
+                # 设置者失去本屋或场景权限时，该时刻照常标记已处理。
+                continue

@@ -3,7 +3,7 @@ import time
 
 from fastapi import APIRouter, Request, Response
 
-from backend.services import control, strategy
+from backend.services import assistant, control, strategy
 from backend.models import control_store as store
 from backend.api.auth import session
 from backend.services.control import allowed, device_row, listed, ready
@@ -38,6 +38,7 @@ def view(db, house, user):
                 deviceId=row["deviceId"],
                 itemId=row["itemId"],
                 name=row["name"],
+                icon=row["icon"],
                 roomId=row["roomId"],
                 enabled=bool(row["enabled"]),
                 mapping=r["id"] if r else None,
@@ -106,7 +107,10 @@ def receipt(device: str, rid: str, request: Request):
 def report(gid: str, payload: dict, request: Request):
     with transaction(True) as db:
         connected(db, gid, payload, request)
-        return control.accept_report(db, gid, payload)
+        result = control.accept_report(db, gid, payload)
+        if payload.get("source") == "receipt":
+            assistant.settle(db, payload.get("commandId"))
+        return result
 
 
 def candidates(db, b, child):

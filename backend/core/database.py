@@ -125,8 +125,32 @@ def initialize():
             db.execute("ALTER TABLE samples ADD COLUMN roomId TEXT")
         if "deviceId" not in sample_columns:
             db.execute("ALTER TABLE samples ADD COLUMN deviceId TEXT")
-        if not any(row["name"] == "reason" for row in db.execute("PRAGMA table_info(scene_actions)")):
-            db.execute("ALTER TABLE scene_actions ADD COLUMN reason TEXT")
+        if "at" not in sample_columns:
+            db.execute("ALTER TABLE samples ADD COLUMN at REAL")
+        for table, additions in {
+            "scene_runs": {
+                "source": "TEXT", "created": "REAL", "definition": "TEXT",
+                "rejection": "TEXT", "firstStatus": "TEXT", "firstFinishedAt": "REAL",
+            },
+            "scene_actions": {"reason": "TEXT", "failure": "TEXT", "timeoutAt": "REAL",
+                              "onlyIfVacant": "INTEGER NOT NULL DEFAULT 0"},
+            "triggers": {"direction": "TEXT NOT NULL DEFAULT 'above'"},
+            "state_logs": {"commandId": "TEXT"},
+            "commands": {"source": "TEXT", "confirmedAt": "REAL", "confirmedValues": "TEXT", "timedOutAt": "REAL"},
+            "scenes": {"version": "INTEGER NOT NULL DEFAULT 1"},
+            "furniture": {"roomRevision": "INTEGER NOT NULL DEFAULT 0"},
+            "samples": {"roomRevision": "INTEGER NOT NULL DEFAULT 0"},
+        }.items():
+            columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+            for name, kind in additions.items():
+                if name not in columns:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS furniture_room_changed
+            AFTER UPDATE OF roomId ON furniture WHEN OLD.roomId IS NOT NEW.roomId
+            BEGIN
+                UPDATE furniture SET roomRevision=OLD.roomRevision+1
+                WHERE houseId=NEW.houseId AND itemId=NEW.itemId;
+            END""")
         if any(
             r["name"] == "houseId" and r["notnull"]
             for r in db.execute("PRAGMA table_info(sessions)")
@@ -139,8 +163,8 @@ def initialize():
             db.execute("""INSERT OR IGNORE INTO recent_houses(username,houseId)
                 SELECT s.username,s.houseId FROM sessions s JOIN memberships m USING(username,houseId)
                 WHERE s.expires>unixepoch() ORDER BY s.expires DESC,s.rowid DESC""")
-        if db.execute("PRAGMA user_version").fetchone()[0] == 0:
-            db.execute("PRAGMA user_version=1")
+        if db.execute("PRAGMA user_version").fetchone()[0] < 2:
+            db.execute("PRAGMA user_version=2")
         db.execute("""INSERT OR IGNORE INTO living_rooms SELECT houseId,roomId FROM rooms
                       WHERE name='客厅' ORDER BY rowid""")
         if db.execute("SELECT 1 FROM houses LIMIT 1").fetchone():

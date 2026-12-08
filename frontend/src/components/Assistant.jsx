@@ -1,0 +1,170 @@
+import React, { useEffect, useState } from "react";
+import { api, requestId } from "../api/client";
+import { observeVisible } from "../stores/useDevices";
+import { ErrorNotice, Field } from "./ui";
+
+const commandLabels = {
+  pending: "等待设备回报", sent: "等待设备回报", ok: "设备已确认",
+  denied: "已拦截", failed: "设备拒绝执行", timeout: "超时未确认",
+};
+
+export function Assistant({ house, devices, registry, onSelect }) {
+  const [target, setTarget] = useState("");
+  const [pending, setPending] = useState(null);
+  const [preferences, setPreferences] = useState(null);
+  const [expanded, expand] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const selected = devices.find((device) => device.deviceId === target);
+  useEffect(() => {
+    if (!pending) return;
+    let active = true;
+    const stop = observeVisible(async () => {
+      try {
+        const result = await api("devices/" + pending.device + "/commands/" + pending.requestId, { house });
+        if (!active) return;
+        setNotice(commandLabels[result.status]);
+        if (!["pending", "sent"].includes(result.status)) setPending(null);
+      } catch (failure) {
+        if (active) { setError(failure.message); setPending(null); }
+      }
+    }, 500);
+    return () => { active = false; stop(); };
+  }, [pending, house]);
+  useEffect(() => {
+    if (!expanded) return;
+    let active = true;
+    const stop = observeVisible(async () => {
+      try {
+        const rows = await api("assistant/preferences", { house });
+        if (active) setPreferences(rows);
+      } catch (failure) {
+        if (active) setError(failure.message);
+      }
+    });
+    return () => { active = false; stop(); };
+  }, [expanded, house]);
+
+  async function act(task) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await task();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    const instruction = new FormData(event.currentTarget).get("instruction").trim();
+    act(async () => {
+      let device = selected;
+      const named = devices.filter((entry) => instruction.includes(entry.name));
+      if (named.length === 1) {
+        device = named[0];
+        setTarget(device.deviceId);
+      }
+      if (!device || named.length > 1) {
+        setTarget("");
+        setNotice("请先选择要查询或调节的设备。");
+        return;
+      }
+      const text = instruction.replace(device.name, "").trim();
+      const brightness = text.match(/^亮度\s*(\d+)\s*%?$/);
+      const read = /^(查询|查看|现在|是否|.+(?:多少|了吗|有没有)[？?]?$)/.test(text);
+      const follow = text === "再暗一点" || text === "再亮一点";
+      let values;
+      if (read || follow) {
+        const result = await api("assistant/devices/" + encodeURIComponent(device.deviceId), { house });
+        if (read) {
+          const requested = Object.keys(device.capabilities).find((key) => text.includes(registry?.[key]?.label ?? key));
+          const details = Object.entries(result.values).filter(([key]) => !requested || requested === key)
+            .map(([key, value]) => (registry?.[key]?.label ?? key) + " " +
+              (typeof value === "boolean" ? value ? "开启" : "关闭" : value + (registry?.[key]?.unit ?? "")));
+          setNotice(result.name + " · " + (details.join("，") || "尚无对应确认值") +
+            (result.at ? " · 最后确认 " + new Date(result.at * 1000).toLocaleString() : "") +
+            (result.ready ? "" : " · 当前待核实"));
+          return;
+        }
+        if (typeof result.values.brightness !== "number") throw new Error("当前设备缺少可用的亮度确认值。");
+        const cap = device.capabilities.brightness;
+        const next = result.values.brightness + (text === "再暗一点" ? -10 : 10);
+        values = { brightness: Math.max(cap.min, Math.min(cap.max, next)) };
+      } else if (text === "打开" || text === "关闭") {
+        values = { power: text === "打开" };
+      } else if (brightness) {
+        values = { brightness: Number(brightness[1]) };
+      } else {
+        setTarget("");
+        setNotice("请确认目标设备，并输入要查询的属性、打开、关闭或亮度数值。");
+        return;
+      }
+      const id = requestId();
+      const result = await api("assistant/commands", { house, method: "POST",
+        body: { deviceId: device.deviceId, requestId: id, values } });
+      onSelect(device.deviceId);
+      setNotice(commandLabels[result.status]);
+      if (["pending", "sent"].includes(result.status)) setPending({ device: device.deviceId, requestId: id });
+    });
+  }
+
+  function preference(device, body) {
+    return act(async () => {
+      const result = await api("assistant/preferences/" + device, { house, method: "POST", body });
+      setPreferences(await api("assistant/preferences", { house }));
+      setNotice(result.updated ? "已保存本人的亮度偏好" : result.status === "rejected" ? "已拒绝建议" : commandLabels[result.status]);
+      if (result.id) onSelect(device);
+    });
+  }
+
+  return <section className="service-card">
+    <h2>家庭管家</h2>
+    <form className="equipment-form" onSubmit={submit}>
+      <Field label="管家目标">
+        <select value={selected?.deviceId ?? ""} onChange={(event) => setTarget(event.target.value)}>
+          <option value="">选择设备</option>
+          {devices.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.name}</option>)}
+        </select>
+      </Field>
+      <Field label="管家指令"><input name="instruction" placeholder="例如：查询亮度" required /></Field>
+      <button type="submit" disabled={busy}>执行指令</button>
+    </form>
+    <button type="button" onClick={() => { setTarget(""); setPending(null); setNotice(""); setError(""); }}>开始新对话</button>
+    <ErrorNotice error={error} />
+    {notice && <p role="status">{notice}</p>}
+    <details className="equipment-disclosure" onToggle={(event) => expand(event.currentTarget.open)}>
+      <summary>我的亮度偏好</summary>
+      {preferences?.length === 0 && <p>暂无可调光设备</p>}
+      {preferences?.filter((item) => devices.some((device) => device.deviceId === item.deviceId && device.capabilities.brightness))
+        .map((item) => <article className="device-row" key={item.deviceId}>
+          <h3>{item.name}</h3>
+          <p>{item.brightness == null ? "尚未保存亮度偏好" : "已保存 " + item.brightness + "%"}</p>
+          <form className="equipment-form equipment-form-single" onSubmit={(event) => {
+            event.preventDefault();
+            preference(item.deviceId, { action: "edit", brightness: Number(new FormData(event.currentTarget).get("brightness")) });
+          }}>
+            <Field label={"修改偏好亮度 " + item.name}><input type="number" min="1" max="100" name="brightness" required /></Field>
+            <button disabled={busy}>保存偏好</button>
+          </form>
+          {item.brightness != null && <button disabled={busy} onClick={() => preference(item.deviceId, { action: "apply" })}>沿用偏好</button>}
+          {item.suggestion && <>
+            <p>建议亮度 {item.suggestion.brightness}%</p>
+            <ul>{item.suggestion.samples.map((sample) => <li key={sample.id}>
+              {new Date(sample.at * 1000).toLocaleString()} · 已确认 {sample.brightness}%
+            </li>)}</ul>
+            <div className="scene-list-actions">
+              <button disabled={busy} onClick={() => preference(item.deviceId, { action: "accept", evidence: item.suggestion.id })}>接受建议</button>
+              <button disabled={busy} onClick={() => preference(item.deviceId, { action: "reject", evidence: item.suggestion.id })}>拒绝建议</button>
+            </div>
+          </>}
+          {item.reviewStatus && <p role="status">{commandLabels[item.reviewStatus]}</p>}
+        </article>)}
+    </details>
+  </section>;
+}

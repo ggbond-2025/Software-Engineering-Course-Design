@@ -149,7 +149,6 @@ def room_outlines(db, house, rows, walls):
     check(isinstance(rows, list), "roomOutlines", "房间轮廓应为列表")
     sides = {wall["id"]: wall for wall in walls}
     outlines = set()
-    reserved = set()
     for row in rows:
         fields(row, ("roomId", "wallIds"), "roomOutlines")
         room = identifier(row.get("roomId"), "roomId")
@@ -162,37 +161,43 @@ def room_outlines(db, house, rows, walls):
         wall_ids = row.get("wallIds")
         check(
             isinstance(wall_ids, list) and len(wall_ids) in (4, 6)
-            and all(isinstance(key, str) and key in sides and key not in reserved for key in wall_ids)
+            and all(isinstance(key, str) and key in sides for key in wall_ids)
             and len(set(wall_ids)) == len(wall_ids),
-            "wallIds", "房间必须引用四段或六段独立墙体",
+            "wallIds", "房间须引用四段或六段不同的墙体",
         )
+        points = closed_points([sides[key] for key in wall_ids])
         if len(wall_ids) == 6:
-            validate_corner_room([sides[key] for key in wall_ids])
+            validate_corner_room(points)
             outlines.add(room)
-            reserved.update(wall_ids)
             continue
-        top, right, bottom, left = [sides[key] for key in wall_ids]
-        x1, y1, x2, y2 = top["x1"], top["y1"], top["x2"], right["y2"]
-        expected = [
-            (x1, y1, x2, y1), (x2, y1, x2, y2),
-            (x2, y2, x1, y2), (x1, y2, x1, y1),
-        ]
+        xs, ys = {x for x, _ in points}, {y for _, y in points}
         check(
-            x1 >= 0 and y1 >= 0 and x1 < x2 and y1 < y2
-            and all(int(value) == value for value in (x1, y1, x2, y2))
-            and all(
-                (side["x1"], side["y1"], side["x2"], side["y2"]) == points
-                for side, points in zip((top, right, bottom, left), expected)
-            ),
+            len(xs) == 2 and len(ys) == 2 and len(set(points)) == 4 and
+            all(value >= 0 and int(value) == value for value in xs | ys),
             "roomOutlines", "轮廓须按顺序连接成网格矩形",
         )
         outlines.add(room)
-        reserved.update(wall_ids)
     return rows
 
 
-def validate_corner_room(walls):
-    points = [(wall["x1"], wall["y1"]) for wall in walls]
+def closed_points(walls):
+    edges = [((wall["x1"], wall["y1"]), (wall["x2"], wall["y2"])) for wall in walls]
+    for first, last in (edges[0], edges[0][::-1]):
+        points = [first, last]
+        for left, right in edges[1:]:
+            if points[-1] == left:
+                points.append(right)
+            elif points[-1] == right:
+                points.append(left)
+            else:
+                break
+        if len(points) == len(walls) + 1 and points[0] == points[-1] and all(
+                (x == xx) != (y == yy) for (x, y), (xx, yy) in zip(points, points[1:])):
+            return points[:-1]
+    check(False, "roomOutlines", "请按顺序选取首尾相接的水平或竖直墙段")
+
+
+def validate_corner_room(points):
     turns = []
     check(len(set(points)) == 6, "roomOutlines", "房间拐点重复")
     for index, (x, y) in enumerate(points):
@@ -200,10 +205,10 @@ def validate_corner_room(walls):
         dx, dy = xx - x, yy - y
         check(
             min(x, y) >= 0 and int(x) == x and int(y) == y
-            and bool(dx) != bool(dy) and ((xx, yy) == (walls[index]["x2"], walls[index]["y2"])),
+            and bool(dx) != bool(dy),
             "roomOutlines", "轮廓须由首尾相接的水平和竖直墙体组成",
         )
         px, py = points[index - 1]
         turns.append((x - px) * dy - (y - py) * dx)
-    check(sum(turn > 0 for turn in turns) == 5 and sum(turn < 0 for turn in turns) == 1,
-          "roomOutlines", "六边形轮廓须形成顺时针 L 形房间")
+    check(sorted((sum(turn > 0 for turn in turns), sum(turn < 0 for turn in turns))) == [1, 5],
+          "roomOutlines", "六段墙体须形成 L 形房间")

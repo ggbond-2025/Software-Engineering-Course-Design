@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -15,6 +15,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const folder = await mkdtemp(path.join(tmpdir(), "home-climate-"));
 const env = { ...process.env, SMART_HOME_DB: path.join(folder, "test.sqlite3"), SMART_HOME_GATEWAY_CONFIG: folder };
 const processes = [];
+const evidence = process.env.SMART_HOME_TEST_EVIDENCE;
 function launch(args) {
   const child = spawn(path.join(root, ".venv/Scripts/python.exe"), args, {
     cwd: root, env, windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
@@ -53,8 +54,9 @@ try {
   browser = await chromium.launch({ channel: "chrome" });
   const context = await browser.newContext();
   const web = await context.newPage(), panel = await context.newPage();
+  const member = await browser.newPage();
   const errors = [];
-  for (const p of [web, panel]) {
+  for (const p of [web, panel, member]) {
     p.setDefaultTimeout(12000);
     p.on("pageerror", (error) => errors.push(error.message));
   }
@@ -65,21 +67,33 @@ try {
   await web.getByLabel("密码", { exact: true }).fill("HomeAdmin123");
   await web.getByRole("button", { name: "登录", exact: true }).click();
   await web.getByRole("button", { name: "设备与网关", exact: true }).click();
+  await member.goto(base);
+  await member.getByRole("button", { name: "普通成员", exact: true }).click();
+  await member.getByRole("button", { name: "登录", exact: true }).click();
+  await member.getByRole("button", { name: "设备与网关", exact: true }).click();
   await panel.getByRole("button", { name: "生成现场配对码" }).click();
   const code = await waitFor(() => panel.locator("code").textContent());
   await web.getByLabel("新网关现场码").fill(code);
   await web.getByRole("button", { name: "绑定替换网关" }).click();
   await web.getByText("0 台电器", { exact: true }).waitFor();
+  const ledger = await context.newPage();
+  await ledger.goto(base);
+  await ledger.getByRole("button", { name: "物品台账", exact: true }).click();
+  const ledgerCount = ledger.locator(".section-label").filter({ hasText: "物品清单" });
+  await waitFor(async () => (await ledgerCount.innerText()).trim().endsWith("0"));
 
-  for (const type of ["lamp", "airConditioner"]) {
+  for (const type of ["lamp", "airConditioner", "smartLock", "riceCooker"]) {
     await panel.getByLabel("电器类型").selectOption(type);
     await panel.getByRole("button", { name: "添置电器" }).click();
   }
   const devices = await waitFor(async () => {
     const response = await web.request.get(base + "/api/devices");
     const rows = await response.json();
-    return rows.length === 2 && rows;
+    return rows.length === 4 && rows;
   });
+  await web.getByText("4 台电器", { exact: true }).waitFor();
+  await waitFor(async () => (await ledgerCount.innerText()).trim().endsWith("4"));
+  assert.equal(await web.getByRole("group", { name: "选择设备" }).getByRole("button").count(), 4);
   // Both registered devices belong to the same room before taking an environmental sample.
   for (const device of devices) {
     const response = await web.request.put(base + "/api/furniture/" + device.itemId, { data: {
@@ -91,8 +105,16 @@ try {
   }
   const lamp = devices.find((d) => d.capabilities.brightness);
   const ac = devices.find((d) => d.capabilities.acMode);
+  const lock = devices.find((d) => d.capabilities.locked);
+  const cooker = devices.find((d) => d.capabilities.riceMode);
   const sensor = panel.locator("#devices .device-row").filter({ hasText: lamp.childId });
   const aircon = panel.locator("#devices .device-row").filter({ hasText: ac.childId });
+  await ledger.getByLabel("筛选房间").selectOption("kids");
+  await waitFor(async () => (await ledgerCount.innerText()).trim().endsWith("4"));
+  let requestsDuringReports = 0;
+  ledger.on("request", (request) => {
+    if (request.url().startsWith(base + "/api/furniture?")) requestsDuringReports++;
+  });
   async function gatewayState() {
     return await (await panel.request.get(site + "/status")).json();
   }
@@ -105,6 +127,12 @@ try {
       .filter({ has: panel.getByText(label, { exact: true }) })
       .getByText(value, { exact: true });
   }
+  for (let index = 0; index < 7; index++) await simulate("snapshot", lamp.childId);
+  await wait(2100);
+  assert.ok(requestsDuringReports <= 3, "高频回报期间的台账请求：" + requestsDuringReports);
+  assert.equal(await ledger.getByLabel("筛选房间").inputValue(), "kids");
+  assert.ok((await ledgerCount.innerText()).trim().endsWith("4"));
+  await ledger.close();
   assert.equal(await sensor.getByRole("button", { name: "现场温度采样" }).count(), 0);
   await simulate("sample", lamp.childId, { temperature: 32, humidity: 75 });
   assert.equal(await web.getByRole("button", { name: "新建场景", exact: true }).count(), 0);
@@ -131,7 +159,7 @@ try {
   const decision = web.getByText(/已确认.*室内 32 ℃、室外 35 ℃、湿度 75%，制冷目标 26 ℃/);
   await decision.waitFor();
   await deviceField(aircon, "设定温度", "26 ℃").waitFor();
-  assert.deepEqual((await gatewayState()).children.map((d) => d.executions), [1, 1]);
+  assert.deepEqual((await gatewayState()).children.map((d) => d.executions), [1, 1, 0, 0]);
   console.log("正式页面温控通过：现场 32 ℃ / 75%，室外 35 ℃，运行后灯与空调各执行一次，空调确认制冷 26 ℃。");
 
   await simulate("reject-next", ac.childId);
@@ -163,12 +191,164 @@ try {
   const policies = await (await web.request.get(base + "/api/house/rooms/kids/environment")).json();
   assert.deepEqual(policies.policies, []);
 
+  const threshold = "高于 28℃ 才开灯";
+  const actions = [{ deviceId: lamp.deviceId, values: { power: true } }];
+  const trigger = { deviceId: lamp.deviceId, metric: "temperature", above: 28 };
+  const reply = await web.request.post(base + "/api/scenes", { data: { name: threshold, actions, trigger } });
+  assert.ok(reply.ok());
+  const sceneId = (await reply.json()).id;
+  const childState = async () => (await gatewayState()).children.find((d) => d.childId === lamp.childId);
+  const before = await childState();
+  const findThreshold = () => web.locator("article.scene-card").filter({ has: web.getByRole("button", { name: "运行" + threshold }) });
+  await web.getByRole("button", { name: "设备与网关", exact: true }).click();
+  const resultsByTemperature = [];
+  for (const value of [22, 28, 29]) {
+    if (value === 29) await web.request.delete(base + "/api/scenes/" + sceneId + "/trigger");
+    await simulate("sample", lamp.childId, { temperature: value });
+    if (value === 29) {
+      const edit = await web.request.put(base + "/api/scenes/" + sceneId, { data: { name: threshold, actions, trigger } });
+      assert.ok(edit.ok());
+    }
+    await findThreshold().getByRole("button", { name: "运行" + threshold }).click();
+    const expected = value > 28 ? "全部成功" : "预检拒绝";
+    await findThreshold().getByText(expected, { exact: true }).waitFor();
+    const current = await childState();
+    const deliveries = current.deliveries - before.deliveries;
+    const executions = current.executions - before.executions;
+    assert.equal(deliveries, value > 28 ? 1 : 0);
+    assert.equal(executions, deliveries);
+    resultsByTemperature.push({ value, expected, deliveries, executions });
+    if (evidence) {
+      await mkdir(evidence, { recursive: true });
+      await web.screenshot({ path: path.join(evidence, "scene-" + value + ".png") });
+    }
+  }
+  async function grant(kind, target) {
+    const response = await web.request.post(base + "/api/grants", { data: { username: "member", kind, target } });
+    assert.ok(response.ok(), await response.text());
+    return (await response.json()).id;
+  }
+  const memberRun = member.getByRole("button", { name: "运行" + threshold, exact: true });
+  assert.equal(await memberRun.count(), 0);
+  const deviceRight = await grant("device", lamp.deviceId);
+  const sceneRight = await grant("scene", sceneId);
+  await memberRun.waitFor();
+  assert.equal((await web.request.delete(base + "/api/grants/" + deviceRight)).status(), 204);
+  const oldPageCount = (await childState()).deliveries;
+  await memberRun.click();
+  await member.getByText("预检拒绝", { exact: true }).waitFor();
+  assert.equal((await childState()).deliveries, oldPageCount);
+  assert.equal((await web.request.delete(base + "/api/grants/" + sceneRight)).status(), 204);
+  await memberRun.waitFor({ state: "detached" });
+  assert.equal((await member.request.post(base + "/api/scenes/" + sceneId + "/runs", { data: {} })).status(), 403);
+  assert.equal((await childState()).deliveries, oldPageCount);
+  await web.reload();
+  await web.getByRole("button", { name: "设备与网关", exact: true }).click();
+  await findThreshold().getByRole("button", { name: "运行历史 " + threshold }).click();
+  await findThreshold().getByRole("button", { name: /全部成功/ }).click();
+  await findThreshold().getByText(/首次结果：全部成功/).waitFor();
+  await web.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await web.getByRole("button", { name: "环境策略", exact: true }).click();
+  await web.getByLabel("房间", { exact: true }).selectOption("kids");
+  const teamRule = web.getByRole("group", { name: "低光补光" });
+  await teamRule.getByRole("checkbox", { name: lamp.name, exact: true }).check();
+  await web.getByLabel("手动接管（秒）").fill("0");
+  await web.getByRole("button", { name: "保存房间规则" }).click();
+  await web.getByText("已保存房间规则", { exact: true }).waitFor();
+  await sensor.getByRole("button", { name: "房间环境采样", exact: true }).click();
+  const readRoom = panel.getByRole("dialog", { name: "房间环境采样" });
+  await readRoom.getByLabel("照度（lx）").fill("25");
+  await readRoom.getByLabel("房间占用").selectOption("present");
+  await readRoom.getByRole("button", { name: "上报", exact: true }).click();
+  await readRoom.waitFor({ state: "hidden" });
+  await waitFor(async () => (await childState()).values.brightness === 80);
+  await web.getByText("25 lx", { exact: true }).waitFor();
+  if (evidence) await web.screenshot({ path: path.join(evidence, "a05-room-browser.png"), fullPage: true });
+  await teamRule.getByRole("checkbox", { name: lamp.name, exact: true }).uncheck();
+  await web.getByRole("button", { name: "保存房间规则" }).click();
+  await web.getByText("已保存房间规则", { exact: true }).waitFor();
+  await web.getByRole("button", { name: "设备与网关", exact: true }).click();
+  const device = web.getByRole("group", { name: "选择设备" }).getByRole("button", { name: new RegExp(lamp.name) });
+  await device.click();
+  const panelControl = web.locator(".control");
+  for (const brightness of [30, 60, 80]) {
+    await panelControl.getByRole("spinbutton", { name: "亮度", exact: true }).fill(String(brightness));
+    await panelControl.getByRole("button", { name: "设置亮度", exact: true }).click();
+    await waitFor(async () => (await childState()).values.brightness === brightness);
+  }
+  await panelControl.getByRole("button", { name: "查看状态历史" }).click();
+  const chart = panelControl.getByRole("img", { name: "亮度历史曲线" });
+  await chart.waitFor();
+  assert.deepEqual((await chart.locator("circle title").allTextContents()).slice(-3).map((label) => label.split(" · ")[1]), ["30%", "60%", "80%"]);
+  if (evidence) {
+    await writeFile(path.join(evidence, "scene-threshold.json"), JSON.stringify(resultsByTemperature, null, 2) + "\n");
+    await web.screenshot({ path: path.join(evidence, "device-brightness-history.png"), fullPage: true });
+  }
+  console.log("正式双页四台清单同步、成员场景授权同步、22/28/29 ℃ 对应 0/0/1 条下发、刷新回查与 30/60/80% 亮度历史通过。");
+
+  await web.getByLabel("管家目标").selectOption(lamp.deviceId);
+  await web.getByLabel("管家指令").fill("查询亮度");
+  await web.getByRole("button", { name: "执行指令" }).click();
+  await web.getByText(/亮度 80%.*最后确认/).waitFor();
+  await web.getByLabel("管家指令").fill("再暗一点");
+  await web.getByRole("button", { name: "执行指令" }).click();
+  await waitFor(async () => (await childState()).values.brightness === 70);
+  await web.getByRole("button", { name: "开始新对话" }).click();
+  await web.getByRole("button", { name: "执行指令" }).click();
+  await web.getByText("请先选择要查询或调节的设备。").waitFor();
+
+  const guardSetup = await web.request.put(base + "/api/guard/config", { data: {
+    entryId: lock.deviceId, devices: [cooker.deviceId],
+  } });
+  assert.ok(guardSetup.ok(), await guardSetup.text());
+  const cookerCard = panel.locator(".device-row").filter({ hasText: cooker.childId });
+  await cookerCard.getByRole("button", { name: "现场操作", exact: true }).click();
+  const physical = panel.getByRole("dialog", { name: "现场操作" });
+  await physical.getByLabel("电饭煲状态").selectOption("煮饭");
+  await physical.getByRole("button", { name: "上报", exact: true }).click();
+  await physical.waitFor({ state: "hidden" });
+  for (const page of [web, member]) {
+    await page.getByRole("button", { name: "静默守护", exact: true }).click();
+    await page.getByRole("button", { name: "标记我离家" }).click();
+  }
+  await member.getByRole("button", { name: "确认家中无人", exact: true }).click();
+  await member.getByRole("button", { name: "确认并巡检", exact: true }).click();
+  await web.getByRole("heading", { name: new RegExp("需要处理.*" + lock.name) }).waitFor();
+  await web.getByRole("heading", { name: new RegExp("建议确认.*" + cooker.name) }).waitFor();
+  await web.getByRole("button", { name: "锁门", exact: true }).click();
+  await web.getByText(/已解决 ·/).waitFor();
+  if (evidence) await web.screenshot({ path: path.join(evidence, "a06-guard-browser.png"), fullPage: true });
+  console.log("正式 A06 浏览器通过：查询、追问、重开对话，现场煮饭、最后一位成员确认、入户锁回执核实。");
+  await web.getByRole("button", { name: "设备与网关", exact: true }).click();
+  await panel.getByLabel("电器类型").selectOption("fridge");
+  await panel.getByRole("button", { name: "添置电器", exact: true }).click();
+  const fridge = await waitFor(async () => {
+    const rows = await (await web.request.get(base + "/api/devices")).json();
+    return rows.find((row) => row.icon === "fridge");
+  });
+  const fridgeCard = panel.locator(".device-row").filter({ hasText: fridge.childId });
+  await fridgeCard.getByRole("button", { name: "发送本次快照", exact: true }).click();
+  for (const [fridgeReading, freezerReading] of [[3, -17], [5, -21]]) {
+    await simulate("physical", fridge.childId, { fridgeReading, freezerReading });
+  }
+  await web.getByRole("group", { name: "选择设备" }).getByRole("button", { name: new RegExp(fridge.name) }).click();
+  await panelControl.getByRole("button", { name: "查看状态历史" }).click();
+  for (const [label, values] of [["冷藏实测温度", ["3°C", "5°C"]], ["冷冻实测温度", ["-17°C", "-21°C"]]]) {
+    const curve = panelControl.getByRole("img", { name: label + "历史曲线" });
+    await curve.waitFor();
+    assert.deepEqual((await curve.locator("circle title").allTextContents()).slice(-2).map((point) => point.split(" · ")[1]), values);
+    await panelControl.getByText("查看" + label + "曲线数据").focus();
+    await web.keyboard.press("Enter");
+    await panelControl.locator("figure details[open] li").getByText(new RegExp("· " + values[1] + "$")).first().waitFor();
+  }
+  if (evidence) await web.screenshot({ path: path.join(evidence, "fridge-two-history-channels.png"), fullPage: true });
+
   const remove = sensor.getByRole("button", { name: "删除设备" });
   const confirmation = panel.getByRole("dialog", { name: "删除现场设备" });
   await remove.click();
   await confirmation.getByRole("button", { name: "取消", exact: true }).click();
   await confirmation.waitFor({ state: "hidden" });
-  assert.equal((await gatewayState()).children.length, 2);
+  assert.equal((await gatewayState()).children.length, 5);
   await remove.click();
   await confirmation.getByRole("button", { name: "确认删除", exact: true }).click();
   await sensor.waitFor({ state: "detached" });
@@ -182,6 +362,7 @@ try {
   });
   assert.equal(remaining.find((d) => d.deviceId === ac.deviceId).ready, true);
   assert.equal(remaining.find((d) => d.deviceId === lamp.deviceId).roomId, "kids");
+  await device.getByText(/离线.*最后确认开/).waitFor();
   const command = await web.request.post(base + "/api/devices/" + lamp.deviceId + "/commands", {
     data: { requestId: "removed-light", values: { power: true } },
   });

@@ -8,6 +8,7 @@ import {
   LogOut,
   Pencil,
   Router,
+  ShieldCheck,
   Users,
   Trash2,
   X,
@@ -16,9 +17,10 @@ import { api } from "../api/client";
 import { Art, Brand, Dialog, ErrorNotice } from "../components/ui";
 import { ItemForm, TemplateForm } from "../components/forms";
 import { HouseLayout } from "../components/HouseLayout";
+import { Guardian } from "../components/Guardian";
 import { RoomEnvironment } from "../components/RoomEnvironment";
 import { Control, Equipment } from "../components/Devices";
-import { useDevices } from "../stores/useDevices";
+import { observeVisible, useDevices } from "../stores/useDevices";
 import { Catalog, Preview } from "../components/Catalog";
 import { Ledger } from "../components/Ledger";
 
@@ -90,23 +92,26 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
     setLoading(true);
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries(filters)) if (v) query.set(k, v);
-    call("furniture?" + query)
-      .then((data) => {
+    let initial = true;
+    async function load() {
+      try {
+        const data = await call("furniture?" + query);
         if (active) setRows(data.items);
-      })
-      .catch((e) => {
-        if (active) {
-          setRows([]);
+      } catch (e) {
+        if (active && initial) {
           setError(e.message);
         }
-      })
-      .finally(() => {
+      } finally {
+        initial = false;
         if (active) setLoading(false);
-      });
+      }
+    }
+    const stop = observeVisible(load, ledgerOpen ? 2000 : 0);
     return () => {
       active = false;
+      stop();
     };
-  }, [house, filters, revision]);
+  }, [house, filters, revision, ledgerOpen]);
   function go(to) {
     setPage(to);
     setError("");
@@ -422,6 +427,10 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
           <Router />
           设备与网关
         </button>
+        <button onClick={() => { setEditing(false); go("guard"); }}
+          aria-current={page === "guard" ? "page" : undefined} className={page === "guard" ? "active" : ""}>
+          <ShieldCheck /> 静默守护
+        </button>
       </nav>
       {library && (
         <section className="library-panel">
@@ -538,6 +547,11 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             ) : page === "scenes" ? (
               <Equipment key="editor-scenes" view="scenes" info={info} devices={devices} registry={catalog?.capabilities}
                 onChange={() => setRevision((n) => n + 1)} />
+            ) : page === "guard" ? (
+              <Guardian info={info} devices={devices} registry={catalog?.capabilities} select={(deviceId) => {
+                const device = devices.find((item) => item.deviceId === deviceId);
+                if (device) { go("layout"); selectMap(device.itemId); }
+              }} />
             ) : template && catalog && (
               <section className="template-inspector" aria-label="模板预览">
                 <div className="row">

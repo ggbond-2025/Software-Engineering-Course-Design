@@ -365,7 +365,8 @@ body {
   text-align: left;
   overflow-wrap: anywhere;
 }
-.equipment-device-list span { color: var(--muted); flex-shrink: 0; font-size: 0.85rem; }
+.equipment-device-list span { color: var(--muted); font-size: 0.85rem; }
+.equipment-device-list small { display: block; }
 .equipment-device-list [aria-pressed="true"] {
   background: var(--tint);
   border-color: var(--accent);
@@ -393,10 +394,23 @@ body {
 .equipment-full .cap-row :is(input, select) { min-width: 0; width: 100%; }
 .equipment-full .control > button { margin: 0.5rem 0.4rem 0 0; }
 .equipment-full summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.equipment-scene-actions, .scene-list-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.scene-list-actions, .scene-history { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.equipment-scene-actions { display: grid; gap: 0.65rem; }
+.scene-card + .scene-card { border-top: 1px solid var(--line); padding-top: 0.65rem; }
+.scene-history, .scene-result, .state-history { margin-top: 0.65rem; }
+.scene-result p { margin: 0.35rem 0; }
+.scene-receipt { display: block; color: var(--muted); }
+.state-history figure { margin: 0 0 0.7rem; padding: 0.65rem; border: 1px solid var(--line); border-radius: 0.55rem; }
+.state-history figcaption { font-weight: 650; }
+.state-history svg { display: block; width: 100%; max-width: 32rem; color: var(--ink); }
+.state-history path, .state-history polyline { fill: none; stroke: currentColor; }
+.state-history .history-axis { opacity: 0.25; }
+.state-history circle { fill: currentColor; }
 .equipment-scene-actions:not(:empty), .scene-new { margin-top: 0.65rem; }
 .scene-action { display: grid; gap: 0.65rem; min-width: 0; margin: 0; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.65rem; }
 .scene-action legend { padding-inline: 0.35rem; font-weight: 650; }
+.room-rules fieldset { display: grid; gap: 0.45rem; min-width: 0; border: 1px solid var(--line); border-radius: 0.55rem; }
+.guard-targets { display: grid; gap: 0.4rem; min-width: 0; }
 .scene-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .scene-check { display: inline-flex; align-items: center; gap: 0.3rem; }
 .scene-check input { min-height: auto; }
@@ -939,6 +953,13 @@ dialog::backdrop {
   gap: 1.1rem;
   padding: 1.2rem 1.4rem 1.3rem;
 }
+.scene-dialog { scroll-padding-block: 4.5rem 1rem; }
+.scene-dialog .scene-form { padding: 1.2rem 1.4rem 1.3rem; gap: 1.1rem; }
+.scene-dialog .scene-form footer {
+  justify-content: flex-end;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
 .form-grid,
 .three {
   display: grid;
@@ -1218,6 +1239,8 @@ dialog::backdrop {
   .editor {
     padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
+  .scene-dialog .scene-form { padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom)); }
+  .scene-dialog .three { grid-template-columns: minmax(0, 1fr); }
   .inline {
     flex-wrap: wrap;
   }

@@ -57,6 +57,8 @@
       font-weight: 650;
     }
     .delete-dialog .delete-confirm:hover:not(:disabled) { background: #8f252c; }
+    .site-form { display: grid; gap: 0.65rem; }
+    .site-form label { display: grid; gap: 0.25rem; }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
       .delete-dialog::backdrop { backdrop-filter: none; }
     }
@@ -106,6 +108,18 @@
       </footer>
     </form>
   </dialog>
+  <dialog id="site-dialog" class="service-card delete-dialog" aria-labelledby="site-title">
+    <form class="site-form">
+      <h2 id="site-title"></h2>
+      <p id="site-device" class="service-meta"></p>
+      <div id="site-fields" class="site-form"></div>
+      <p id="site-error" class="service-status" role="alert"></p>
+      <footer class="service-actions">
+        <button id="cancel-site" type="button">取消</button>
+        <button class="service-primary" type="submit">上报</button>
+      </footer>
+    </form>
+  </dialog>
   <script>
     const deleteDialog = document.querySelector("#delete-dialog");
     const deleteDescription = document.querySelector("#delete-description");
@@ -115,6 +129,21 @@
     const deviceStatus = document.querySelector("#device-status");
     let deviceToDelete;
     let inventoryRevision = 0;
+    let currentDevices = [];
+    const siteDialog = document.querySelector("#site-dialog");
+    const siteFields = document.querySelector("#site-fields");
+    const siteError = document.querySelector("#site-error");
+    const siteSubmit = siteDialog.querySelector("[type=submit]");
+    let siteTarget;
+    let capabilities = {};
+    const environmentFields = {
+      temperature: { label: "室温", unit: "℃", valueType: "number", min: -60, max: 80 },
+      outdoor: { label: "室外温度", unit: "℃", valueType: "number", min: -80, max: 70 },
+      humidity: { label: "相对湿度", unit: "%", valueType: "number", min: 0, max: 100 },
+      lux: { label: "照度", unit: "lx", valueType: "number", min: 0, max: 200000 },
+      occupancy: { label: "房间占用", valueType: "enum", options: ["present", "vacant", "unknown"] },
+    };
+    const occupationLabels = { present: "有人", vacant: "无人", unknown: "未知" };
 
     const deviceFields = {
       power: ["电源"],
@@ -148,6 +177,8 @@
     const fieldActions = [
       ["snapshot", "发送本次快照", "把电器的当前状态上报给应用，用于确认首次接入或重连后的状态。"],
       ["press", "现场开关", "模拟按下电器本身的电源键，切换开关状态。适用于带电源开关的电器。"],
+      ["physical", "现场操作", "设置设备本地的控制值或实测读数。"],
+      ["environment", "房间环境采样", "按该电器在应用台账中的房间归属上报环境。"],
       ["delete", "删除设备", "将这台电器从本网关移出，应用保留台账与历史。"],
     ];
 
@@ -184,7 +215,9 @@
       const html = d.children.map((device) => {
         const id = escapeHtml(device.childId);
         const commonActions = fieldActions.filter(([action]) =>
-          action !== "press" || Object.hasOwn(device.values, "power"),
+          (action !== "press" || Object.hasOwn(device.values, "power")) &&
+          (action !== "physical" || Object.keys(capabilities).length > 0) &&
+          (action !== "environment" || device.room),
         );
         return `<article class="device-row">
           <h3>${escapeHtml(device.name)}</h3>
@@ -211,9 +244,10 @@
         " 台电器 · 网关编号 " +
         d.id;
       document.querySelector("#code").textContent = d.pairingCode || "";
+      currentDevices = d.children;
       renderDevices(d);
     }
-    async function postAction(action, childId) {
+    async function postAction(action, childId, values) {
       try {
         const response = await fetch("/action", {
           method: "POST",
@@ -221,6 +255,7 @@
           body: JSON.stringify({
             action,
             childId,
+            values,
             type: document.querySelector("#kind").value,
           }),
         });
@@ -232,6 +267,70 @@
       }
       return "网关未能完成操作，请重试。";
     }
+
+    function openSiteDialog(action, device) {
+      const isSample = action === "environment";
+      const fields = isSample ? environmentFields : Object.fromEntries(
+        Object.keys(device.values).filter(key => capabilities[key]).map(key => [key, capabilities[key]]),
+      );
+      siteTarget = { id: device.childId, action: isSample ? "sample" : "physical", fields };
+      document.querySelector("#site-title").textContent = isSample ? "房间环境采样" : "现场操作";
+      document.querySelector("#site-device").textContent = [device.name, device.room].filter(Boolean).join(" · ");
+      siteFields.replaceChildren();
+      siteError.textContent = "";
+      for (const [key, field] of Object.entries(fields)) {
+        const label = document.createElement("label");
+        label.textContent = field.label + (field.unit ? "（" + field.unit + "）" : "");
+        let input;
+        if (field.valueType === "number") {
+          input = document.createElement("input");
+          input.type = "number";
+          input.step = "any";
+          input.min = field.min;
+          input.max = field.max;
+          if (!isSample) input.placeholder = device.values[key];
+        } else {
+          input = document.createElement("select");
+          input.add(new Option(isSample ? "本次不采样" : "保持原值", ""));
+          const options = field.valueType === "boolean" ? ["true", "false"] : field.options;
+          for (const value of options) {
+            const text = occupationLabels[value] ?? (value === "true" ? "开启" : value === "false" ? "关闭" : value);
+            input.add(new Option(text, value));
+          }
+        }
+        input.name = key;
+        label.append(input);
+        siteFields.append(label);
+      }
+      siteDialog.showModal();
+    }
+    document.querySelector("#cancel-site").addEventListener("click", () => siteDialog.close());
+    siteDialog.addEventListener("cancel", (event) => {
+      if (siteSubmit.disabled) event.preventDefault();
+    });
+    siteDialog.querySelector("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (siteSubmit.disabled) return;
+      const values = {};
+      for (const [key, value] of new FormData(event.currentTarget)) {
+        if (value === "") continue;
+        const type = siteTarget.fields[key].valueType;
+        values[key] = type === "number" ? Number(value) : type === "boolean" ? value === "true" : value;
+      }
+      if (!Object.keys(values).length) {
+        siteError.textContent = "请填写至少一项回报。";
+        return;
+      }
+      siteSubmit.disabled = true;
+      const error = await postAction(siteTarget.action, siteTarget.id, values);
+      siteSubmit.disabled = false;
+      if (error) siteError.textContent = error;
+      else {
+        siteDialog.close();
+        deviceStatus.textContent = "已提交现场回报。";
+        await refresh();
+      }
+    });
 
     cancelDelete.addEventListener("click", () => deleteDialog.close());
     deleteDialog.addEventListener("cancel", (event) => {
@@ -272,11 +371,29 @@
         deleteDialog.showModal();
         return;
       }
+      if (action === "physical" || action === "environment") {
+        const device = currentDevices.find((entry) => entry.childId === id);
+        if (device) openSiteDialog(action, device);
+        return;
+      }
       document.querySelector("#error").textContent = await postAction(action, id);
       await refresh();
     };
-    refresh();
-    setInterval(refresh, 900);
+    async function loadPanel() {
+      try {
+        const response = await fetch("/catalog");
+        if (response.ok) {
+          const catalog = await response.json();
+          capabilities = catalog.capabilities;
+          const picker = document.querySelector("#kind");
+          picker.replaceChildren(...catalog.types.map((device) => new Option(device.name, device.id)));
+        }
+      } finally {
+        refresh();
+        setInterval(refresh, 900);
+      }
+    }
+    loadPanel();
   </script>
 </body>
 </html>

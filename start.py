@@ -84,7 +84,12 @@ def main():
     if digest:
         subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=FRONT, check=True)
         stamp.write_text(digest)
-    subprocess.run([npm, "run", "build"], cwd=FRONT, check=True)
+    build = [npm, "run", "build"]
+    if dist := os.environ.get("SMART_HOME_FRONTEND_DIST"):
+        dist = str(Path(dist).resolve())
+        os.environ["SMART_HOME_FRONTEND_DIST"] = dist
+        build.extend(["--", "--outDir", dist])
+    subprocess.run(build, cwd=FRONT, check=True)
     return serve(python)
 
 

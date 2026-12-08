@@ -338,7 +338,7 @@ async function verifyF4({
   );
   existingLayout.placements = [
     { itemId: one.itemId, x: 4, y: 4, angle: 45, roomId: null },
-    { itemId: two.itemId, x: 12, y: 4, angle: 0, roomId: null },
+    { itemId: two.itemId, x: 12, y: 4, angle: 0, roomId: existingLayout.rooms[0].roomId },
   ];
   await api(a, "PUT", "houses/" + house + "/layout", existingLayout, house);
   const devicePage = await a.context().newPage(),
@@ -355,7 +355,7 @@ async function verifyF4({
     .getByRole("button", { name: "设备与网关", exact: true })
     .click();
   await devicePage
-    .getByRole("button", { name: one.name + " · 开", exact: true })
+    .getByRole("button", { name: new RegExp(one.name + ".*已核实.*最后确认开") })
     .click();
   await mapPage.getByRole("button", { name: "房屋户型", exact: true }).click();
   await mapPage.getByText(/每格 0.20 米/).waitFor();
@@ -738,6 +738,31 @@ async function verifyF4({
       (d) => !d.mapping && !d.ready && !d.confirmedAt,
     ),
   );
+  for (const lock of [lockA, lockB]) {
+    await physical(independent, "add", { type: "smartLock" });
+    const child = (await state(independent)).children.at(-1);
+    await api(b, "POST", "house/gateway/map", { childId: child.childId, deviceId: lock.deviceId }, memberHome.houseId);
+    await link(independent, child.childId);
+  }
+  await b.reload();
+  await b.getByRole("button", { name: "房屋户型", exact: true }).click();
+  const canvas = b.locator("svg.plan-map");
+  for (const [index, lock] of [lockA, lockB].entries()) {
+    const point = await canvas.evaluate((el, x) => {
+      const target = new DOMPoint(x, 0).matrixTransform(el.getScreenCTM());
+      return { x: target.x, y: target.y };
+    }, imported.openings[index].offset * 30);
+    await b.mouse.click(point.x, point.y);
+    const door = b.getByRole("complementary", { name: "选中项" }).locator(".control");
+    await door.getByText(lock.deviceId, { exact: true }).waitFor();
+    await door.getByRole("button", { name: "开启门已上锁", exact: true }).click();
+    await until(async () => (await state(independent)).children[index].values.locked);
+    assert.equal((await state(independent)).children[1 - index].values.locked, false);
+    await door.getByRole("button", { name: "关闭门已上锁", exact: true }).click();
+    await until(async () => !(await state(independent)).children[index].values.locked);
+  }
+  assert.deepEqual((await state(independent)).children.map((d) => d.executions), [2, 2]);
+  console.log("A01/A02 两门两锁通过：布局导入新屋，分别指认、发送快照、点门查看原编号，逐把上锁和解锁。");
 
   assert.equal(
     (await api(b, "PUT", "session/house", { houseId: house })).role,

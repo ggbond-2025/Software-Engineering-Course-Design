@@ -1,6 +1,6 @@
 """根据动作定义和当前读数作决定。此层不访问数据库、网关或系统时钟。"""
 
-from backend.models.validation import check, fields, number, string
+from backend.models.validation import boolean, check, fields, number, string
 
 
 def plan_actions(definitions, now):
@@ -11,7 +11,7 @@ def plan_actions(definitions, now):
     )
     plan = []
     for entry in definitions:
-        fields(entry, ("deviceId", "values", "climate", "delay"), "action")
+        fields(entry, ("deviceId", "values", "climate", "delay", "onlyIfVacant"), "action")
         device = string(entry.get("deviceId"), "deviceId")
         delay = number(entry.get("delay", 0), "delay")
         check(0 <= delay <= 86400, "delay", "延时范围为 0 至 86400 秒")
@@ -35,13 +35,14 @@ def plan_actions(definitions, now):
             settings = entry.get("values")
             check(isinstance(settings, dict) and settings, "values", "设备参数不能为空")
             check("climate" not in settings, "climate", "无此能力权限", 403)
-        plan.append({"deviceId": device, "settings": settings, "due": now + delay})
+        vacancy = boolean(entry.get("onlyIfVacant", False), "onlyIfVacant")
+        check(not vacancy or settings == {"power": False}, "onlyIfVacant", "仅可用于按无人条件关闭照明")
+        plan.append({"deviceId": device, "settings": settings, "due": now + delay, "onlyIfVacant": vacancy})
     return plan
 
 
-def trigger_matches(trigger, readings):
-    value = readings.get(trigger["metric"])
-    return value is not None and value > trigger["threshold"]
+def threshold_matches(value, direction, threshold):
+    return value < threshold if direction == "below" else value > threshold
 
 
 def climate_decision(config, readings, power):

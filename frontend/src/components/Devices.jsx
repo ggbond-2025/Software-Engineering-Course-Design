@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, requestId } from "../api/client";
+import { Assistant } from "./Assistant";
 import { SceneForm } from "./SceneForm";
 import { ErrorNotice, Field } from "./ui";
+import { observeVisible } from "../stores/useDevices";
 
 const stateSources = {
   snapshot: "设备快照",
   physical: "现场回报",
+  physical_snapshot: "重连核实现场变化",
   receipt: "命令回报",
 };
 
@@ -18,6 +21,159 @@ function capabilityValue(value, unit) {
   if (value === undefined) return "尚无回报";
   if (typeof value === "boolean") return value ? "开启" : "关闭";
   return String(value) + (unit || "");
+}
+
+function connectionStatus(device) {
+  if (!device.mapping) return "待关联";
+  if (!device.online) return "离线 · 待核实";
+  return device.ready ? "已核实" : "待核实";
+}
+
+function lastDeviceValue(device, registry) {
+  const values = device.values ?? {};
+  if ("power" in values) return values.power ? "开" : "关";
+  if ("locked" in values) return values.locked ? "已上锁" : "已解锁";
+  const key = Object.keys(values).find((name) => ["curtain", "cookingStage", "fridgeReading"].includes(name))
+    ?? Object.keys(values)[0];
+  return key ? capabilityLabel(registry, key) + " " + capabilityValue(values[key], device.capabilities[key]?.unit) : "";
+}
+
+function reportTime(time) {
+  return time ? new Date(time * 1000).toLocaleString() : "未记录";
+}
+
+function StateHistory({ logs, capabilities, registry }) {
+  if (logs === null) return <p>正在读取历史…</p>;
+  const rows = logs.slice(-30);
+  if (!rows.length) return <p>尚无回报</p>;
+  const keys = [...new Set(rows.flatMap((row) => Object.keys(row.values)))].filter((key) => !capabilities || key in capabilities);
+  return <div className="state-history">
+    {keys.map((key) => {
+      const points = rows.filter((row) => Number.isFinite(row.values[key]));
+      if (!points.length) return null;
+      const label = capabilityLabel(registry, key);
+      const unit = (capabilities?.[key] ?? registry?.[key])?.unit;
+      const values = points.map((row) => row.values[key]);
+      const lower = Math.min(...values), upper = Math.max(...values);
+      const first = points[0].at, last = points.at(-1).at;
+      const positions = points.map((row) => [
+        last === first ? 150 : 8 + 284 * (row.at - first) / (last - first),
+        upper === lower ? 37 : 64 - 54 * (row.values[key] - lower) / (upper - lower),
+      ]);
+      return <figure key={key}>
+        <figcaption>{label} · {capabilityValue(lower, unit)}{lower !== upper && " 至 " + capabilityValue(upper, unit)}</figcaption>
+        <svg viewBox="0 0 300 74" role="img" aria-label={label + "历史曲线"}>
+          <path d="M 8 64 H 292" className="history-axis" />
+          <polyline points={positions.map((point) => point.join(",")).join(" ")} />
+          {positions.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="3">
+            <title>{reportTime(points[i].at)} · {capabilityValue(values[i], unit)}</title>
+          </circle>)}
+        </svg>
+        <details>
+          <summary>查看{label}曲线数据</summary>
+          <ul>{points.map((row, i) => <li key={i}>{reportTime(row.at)} · {capabilityValue(row.values[key], unit)}</li>)}</ul>
+        </details>
+      </figure>;
+    })}
+    <ul aria-label="状态回报记录">
+      {rows.toReversed().map((row, i) => (
+        <li key={i}>{reportTime(row.at)} · {stateSources[row.source] ?? "设备回报"} ·{" "}
+          {keys.filter((key) => key in row.values).map((key) => capabilityLabel(registry, key) + " " +
+            capabilityValue(row.values[key], (capabilities?.[key] ?? registry?.[key])?.unit)).join("，")}
+        </li>
+      ))}
+    </ul>
+  </div>;
+}
+
+const runStatus = { rejected: "预检拒绝", running: "执行中", success: "全部成功",
+  partial: "部分完成", incomplete: "全部未完成", restricted: "部分结果已失去查看权限" };
+const actionStatus = { ok: "已确认", denied: "服务端已拦截", failed: "设备已收到命令并拒绝执行",
+  skipped: "已跳过", waiting: "等待执行", pending: "处理中", sent: "已下发", timeout: "超时未确认" };
+
+function SceneRun({ result, registry }) {
+  return <div className="scene-result">
+    <p role="status"><strong>{runStatus[result.status]}</strong>
+      {" · "}{({ manual: "手动", sensor: "传感器", schedule: "定时" })[result.source] ?? "来源未记录"}
+      {" · "}{result.username} · {reportTime(result.created)}</p>
+    {result.definition?.name && <p>当时场景：{result.definition.name}</p>}
+    {result.rejection && <p>{result.rejection.message}</p>}
+    {result.firstStatus && <p>首次结果：{runStatus[result.firstStatus]} · {reportTime(result.firstFinishedAt)}</p>}
+    {result.actions.map((action) => <p key={action.id}>
+      {action.name} · {actionStatus[action.status]}
+      {action.values && " · " + Object.entries(action.values).map(([key, value]) =>
+        capabilityLabel(registry, key) + " " + capabilityValue(value, registry?.[key]?.unit)).join("，")}
+      {action.reason && " · " + action.reason}
+      {action.timeoutAt && " · 超时记录 " + reportTime(action.timeoutAt)}
+      {action.confirmedAt && <small className="scene-receipt">
+        回执 {reportTime(action.confirmedAt)}
+        {Object.entries(action.confirmedValues ?? {}).map(([key, value]) => " · " +
+          capabilityLabel(registry, key) + " " + capabilityValue(value, registry?.[key]?.unit))}
+      </small>}
+    </p>)}
+  </div>;
+}
+
+function SceneCard({ scene, call, edit, registry }) {
+  const [history, setHistory] = useState(null);
+  const [historyOpen, showHistory] = useState(false);
+  const [run, setRun] = useState(null);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!run && !historyOpen) return;
+    let active = true;
+    const stop = observeVisible(async () => {
+      try {
+        if (historyOpen) {
+          const rows = await call("scenes/" + scene.id + "/runs");
+          if (active) setHistory(rows);
+        }
+        if (run) {
+          const detail = await call("scene-runs/" + run);
+          if (active) setResult(detail);
+        }
+      } catch (failure) {
+        if (!active) return;
+        setResult(null);
+        setHistory(null);
+        setError(failure.message);
+      }
+    }, historyOpen ? 2000 : 800);
+    return () => { active = false; stop(); };
+  }, [run, historyOpen, scene.id, call]);
+  async function start() {
+    setError("");
+    setBusy(true);
+    setResult(null);
+    setRun(null);
+    try {
+      setRun((await call("scenes/" + scene.id + "/runs", "POST")).id);
+    } catch (failure) {
+      if (failure.detail?.runId) setRun(failure.detail.runId);
+      else setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <article className="scene-card">
+    <div className="scene-list-actions">
+      <button aria-disabled={busy} onClick={() => { if (!busy) start(); }}>运行{scene.name}</button>
+      {edit && <button aria-label={"编辑场景 " + scene.name} onClick={edit}>编辑</button>}
+      <button aria-expanded={historyOpen} aria-label={"运行历史 " + scene.name}
+        onClick={() => showHistory(!historyOpen)}>运行历史</button>
+    </div>
+    <ErrorNotice error={error} />
+    {historyOpen && <div className="scene-history">
+      {history?.length === 0 && <p>暂无运行记录</p>}
+      {history?.map((item) => <button key={item.id} aria-pressed={run === item.id}
+        onClick={() => { setResult(item); setRun(item.id); setError(""); }}>
+        {reportTime(item.created)} · {runStatus[item.status]} · {item.id.slice(-6)}
+      </button>)}
+    </div>}
+    {result && <SceneRun result={result} registry={registry} />}
+  </article>;
 }
 
 export function Control({ device, house, registry, hideId = false }) {
@@ -82,7 +238,7 @@ export function Control({ device, house, registry, hideId = false }) {
   if (!device) return <p>当前账号没有这台设备的可用状态。</p>;
   async function send(values, retry = false) {
     try {
-      if (!retry) request.current = { requestId: crypto.randomUUID(), values };
+      if (!retry) request.current = { requestId: requestId(), values };
       const r = await api(
         "devices/" + encodeURIComponent(device.deviceId) + "/commands",
         { method: "POST", house, body: { ...request.current, retry } },
@@ -101,17 +257,11 @@ export function Control({ device, house, registry, hideId = false }) {
       <h3>{device.name}</h3>
       {!hideId && <small>{device.deviceId}</small>}
       <p>
-        {!device.mapping
-          ? "待关联"
-          : device.ready
-            ? "已核实"
-            : device.online
-              ? "待核实"
-              : "离线 · 待核实"}{" "}
+        {connectionStatus(device)}{" "}
         ·{" "}
         {device.confirmedAt
           ? "最后回报 " +
-            new Date(device.confirmedAt * 1000).toLocaleTimeString()
+            reportTime(device.confirmedAt)
           : "尚无回报"}
       </p>
       {Object.entries(device.capabilities).map(([key, c]) => {
@@ -172,23 +322,7 @@ export function Control({ device, house, registry, hideId = false }) {
       <button onClick={() => showHistory(!historyOpen)}>
         {historyOpen ? "收起历史" : "查看状态历史"}
       </button>
-      {historyOpen && (
-        <ul>
-          {(logs || [])
-            .slice(-12)
-            .reverse()
-            .map((r, i) => (
-              <li key={i}>
-                {new Date(r.at * 1000).toLocaleTimeString()} · {stateSources[r.source] ?? "设备回报"} ·{" "}
-                {Object.entries(r.values)
-                  .filter(([key]) => key in device.capabilities)
-                  .map(([key, value]) => capabilityLabel(registry, key) + " " +
-                    capabilityValue(value, device.capabilities[key].unit))
-                  .join("，")}
-              </li>
-            ))}
-        </ul>
-      )}
+      {historyOpen && <StateHistory logs={logs} capabilities={device.capabilities} registry={registry} />}
     </section>
   );
 }
@@ -203,9 +337,7 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
     [members, setMembers] = useState([]),
     [grants, setGrants] = useState([]);
   const [scenes, setScenes] = useState([]),
-    [copies, setCopies] = useState([]),
-    [run, setRun] = useState(null),
-    [result, setResult] = useState(null);
+    [copies, setCopies] = useState([]);
   const [archived, setArchived] = useState(null);
   const [sceneEditor, setSceneEditor] = useState(null);
   const [selected, select] = useState(null),
@@ -215,42 +347,41 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
     (path, method = "GET", body) => api(path, { house, method, body }),
     [house],
   );
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (includeManagement = true, active = () => true) => {
     const [g, s] = await Promise.all([full ? call("house/gateway") : null, call("scenes")]);
+    if (!active()) return;
     setGateway(g);
     setScenes(s);
-    if (manage) {
+    if (includeManagement && manage) {
       const [team, access, backups] = await Promise.all([
         call("houses/" + house + "/members"),
         call("house/grants"),
         full ? call("house/backups") : [],
       ]);
-      setMembers(team.members);
-      setGrants(access);
-      setCopies(backups);
+      if (active()) {
+        setMembers(team.members);
+        setGrants(access);
+        setCopies(backups);
+      }
     }
   }, [call, house, manage, full]);
   useEffect(() => {
-    refresh().catch((e) => setError(e.message));
-  }, [refresh]);
-  useEffect(() => {
-    if (!run) return;
     let active = true;
-    const load = () =>
-      call("scene-runs/" + run)
-        .then((v) => {
-          if (active) setResult(v.actions);
-        })
-        .catch((e) => {
-          if (active) setError(e.message);
-        });
-    load();
-    const t = setInterval(load, 800);
+    let first = true;
+    const stop = observeVisible(async () => {
+      try {
+        await refresh(first, () => active);
+      } catch (failure) {
+        if (active && first) setError(failure.message);
+      } finally {
+        first = false;
+      }
+    });
     return () => {
       active = false;
-      clearInterval(t);
+      stop();
     };
-  }, [run, call]);
+  }, [refresh]);
   async function act(task) {
     setError("");
     setNotice("");
@@ -511,9 +642,10 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
               {devices.map((d) => (
                 <button key={d.deviceId} aria-pressed={selected === d.deviceId} onClick={() => select(d.deviceId)}>
                   <b>{d.name}</b>{" "}
-                  <span>· {d.values?.power === undefined
-                    ? d.ready ? "已核实" : "待核实"
-                    : d.values.power ? "开" : "关"}</span>
+                  <span>{connectionStatus(d)}
+                    {d.values && " · 最后确认" + lastDeviceValue(d, registry)}
+                    {d.confirmedAt && <small>{reportTime(d.confirmedAt)}</small>}
+                  </span>
                 </button>
               ))}
             </div>
@@ -550,19 +682,7 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
               </Field>
               <button>查询历史回报</button>
             </form>
-            {archived && (
-              <p>
-                {archived.length
-                  ? archived.slice(-10).map((r) => (
-                      <span key={r.at}>
-                        {new Date(r.at * 1000).toLocaleTimeString()} ·{" "}
-                        {JSON.stringify(r.values)}
-                        <br />
-                      </span>
-                    ))
-                  : "尚无回报"}
-              </p>
-            )}
+            {archived && <StateHistory logs={archived} registry={registry} />}
           </details>
         )}
       </section>}
@@ -572,34 +692,10 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
         {!scenes.length && <p className="service-meta equipment-empty">暂无已保存场景</p>}
         <div className="equipment-scene-actions">
           {scenes.map((scene) => (
-            <div className="scene-list-actions" key={scene.id}>
-              <button onClick={() => act(async () => {
-                setResult(null);
-                setRun((await call("scenes/" + scene.id + "/runs", "POST")).id);
-              })}>运行{scene.name}</button>
-              {!full && manage && <button aria-label={"编辑场景 " + scene.name}
-                onClick={() => openScene(scene.id)}>编辑</button>}
-            </div>
+            <SceneCard key={scene.id} scene={scene} call={call} registry={registry}
+              edit={!full && manage ? () => openScene(scene.id) : undefined} />
           ))}
         </div>
-        {result?.map((r, i) => (
-          <p key={i}>
-            {full ? devices.find((d) => d.deviceId === r.deviceId)?.name ?? r.deviceId : r.deviceId} ·{" "}
-            {
-              {
-                ok: "已确认",
-                denied: "服务端已拦截",
-                failed: "设备已收到命令并拒绝执行",
-                skipped: "已跳过",
-                waiting: "等待执行",
-                pending: "处理中",
-                sent: "已下发",
-                timeout: "超时未确认",
-              }[r.status]
-            }
-            {r.reason && " · " + r.reason}
-          </p>
-        ))}
         {!full && manage && (
           <button className="scene-new" onClick={() => setSceneEditor({})}
             disabled={!devices.some((device) => Object.values(device.capabilities).some((cap) => cap.access === "readWrite"))}>新建场景</button>
@@ -607,41 +703,7 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
         {sceneEditor && <SceneForm scene={sceneEditor} devices={devices} registry={registry}
           save={saveScene} close={() => setSceneEditor(null)} />}
       </section>
-      {full && devices.length > 0 && (
-        <section className="service-card">
-          <h2>家庭管家</h2>
-          <form
-            className="equipment-form"
-            onSubmit={(e) =>
-              form(e, async (v) => {
-                const text = v.instruction.trim();
-                const brightness = text.match(/^亮度\s*(\d+)\s*%?$/);
-                let values;
-                if (text === "打开" || text === "关闭")
-                  values = { power: text === "打开" };
-                else if (brightness)
-                  values = { brightness: Number(brightness[1]) };
-                else throw new Error("请输入打开、关闭或亮度数值");
-                await call("assistant/commands", "POST", {
-                  deviceId: v.device,
-                  requestId: crypto.randomUUID(),
-                  values,
-                });
-                select(v.device);
-                setNotice("管家已提交命令，设备回报见控制面板");
-              })
-            }
-          >
-            <Field label="管家目标">
-              <select name="device">{options}</select>
-            </Field>
-            <Field label="管家指令">
-              <input name="instruction" placeholder="例如：亮度 60%" required />
-            </Field>
-            <button>执行指令</button>
-          </form>
-        </section>
-      )}
+      {full && <Assistant house={house} devices={devices} registry={registry} onSelect={select} />}
       {full && memberAuthorization}
       {full && manage && (
         <details className="service-card equipment-management">
