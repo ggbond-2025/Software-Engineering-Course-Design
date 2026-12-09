@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from backend.models import control_store as store
 from backend.services import assistant as personal, environment as room_rules, strategy
 from backend.api.auth import session
-from backend.services.control import allowed, can_run, check_settings
+from backend.services.control import allowed, can_run, check_configuration_device, check_settings, configuration_issue
 from backend.models.control_store import role
 from backend.core.database import new_id, transaction, types_by_id
 from backend.api.devices import view
@@ -106,6 +106,8 @@ def grant(payload: dict, request: Request):
         ).fetchone()
         if row:
             return {"id": row[0]}
+        if kind == "device":
+            check_configuration_device(db, house, target, "target", require_enabled=False)
         key = new_id("grant")
         db.execute(
             "INSERT INTO grants VALUES (?,?,?,?,?)", (key, house, user, kind, target)
@@ -181,14 +183,14 @@ def environment(room: str, request: Request):
             "roomId", "当前房屋没有此房间", 404,
         )
         triggers = db.execute(
-            """SELECT s.id,s.name,t.deviceId,t.metric,t.threshold,t.direction
+            """SELECT s.id,s.name,s.actions,t.deviceId,t.metric,t.threshold,t.direction,t.roomId
             FROM triggers t JOIN scenes s ON s.id=t.sceneId
-            JOIN devices d ON d.houseId=s.houseId AND d.deviceId=t.deviceId
-            JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
-            WHERE s.houseId=? AND f.roomId=? AND f.removedAt IS NULL
+            LEFT JOIN devices d ON d.houseId=s.houseId AND d.deviceId=t.deviceId
+            LEFT JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
+            WHERE s.houseId=? AND (t.roomId=? OR (t.roomId IS NULL AND f.roomId=? AND f.removedAt IS NULL))
             AND s.id NOT IN (SELECT id FROM retired_scenes)
             ORDER BY s.rowid""",
-            (house, room),
+            (house, room, room),
         )
         rules = room_rules.configuration(db, house, room)
         readings, sample_times, vacant_since = room_rules.room_conditions(
@@ -199,13 +201,27 @@ def environment(room: str, request: Request):
             FROM environment_decisions e LEFT JOIN commands c ON c.id=e.commandId
             WHERE e.houseId=? AND e.roomId=? ORDER BY e.id DESC LIMIT 20""", (house, room),
         )
+        policies = []
+        for trigger in triggers:
+            entry = dict(trigger)
+            actions = json.loads(entry.pop("actions"))
+            source_issue = configuration_issue(db, house, entry["deviceId"], entry["roomId"])
+            if source_issue:
+                entry["issue"] = "读数来源：" + source_issue
+            else:
+                for action in actions:
+                    target_issue = configuration_issue(db, house, action["deviceId"], entry["roomId"])
+                    if target_issue:
+                        entry["issue"] = "执行目标：" + target_issue
+                        break
+            policies.append(entry)
         return {"readings": readings, "sampleTimes": sample_times, "vacantSince": vacant_since,
                 "rules": rules, "decisions": [
                     dict(row, context=json.loads(row["context"]),
                          confirmedValues=json.loads(row["confirmedValues"]) if row["confirmedValues"] else None)
                     for row in decisions
                 ],
-                "policies": [dict(row) for row in triggers]}
+                "policies": policies}
 
 
 @router.put("/api/house/rooms/{room}/environment")
@@ -466,7 +482,7 @@ def restore(key: str, request: Request):
         for trigger in data.get("triggers", []):
             if trigger["sceneId"] in saved_scenes:
                 db.execute(
-                    "INSERT INTO triggers VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO triggers(sceneId,username,deviceId,metric,threshold,direction,roomId) VALUES (?,?,?,?,?,?,?)",
                     tuple(
                         trigger[k]
                         for k in (
@@ -476,7 +492,7 @@ def restore(key: str, request: Request):
                             "metric",
                             "threshold",
                         )
-                    ) + (trigger.get("direction", "above"),),
+                    ) + (trigger.get("direction", "above"), trigger.get("roomId")),
                 )
         for timer in data.get("timers", []):
             if timer["sceneId"] in saved_scenes:

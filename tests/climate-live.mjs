@@ -94,10 +94,20 @@ try {
   await web.getByText("4 台电器", { exact: true }).waitFor();
   await waitFor(async () => (await ledgerCount.innerText()).trim().endsWith("4"));
   assert.equal(await web.getByRole("group", { name: "选择设备" }).getByRole("button").count(), 4);
-  // Both registered devices belong to the same room before taking an environmental sample.
+  const walls = [
+    { id: "kids-top", x1: 0, y1: 0, x2: 25, y2: 0 },
+    { id: "kids-right", x1: 25, y1: 0, x2: 25, y2: 20 },
+    { id: "kids-bottom", x1: 25, y1: 20, x2: 0, y2: 20 },
+    { id: "kids-left", x1: 0, y1: 20, x2: 0, y2: 0 },
+  ];
+  const floor = await web.request.put(base + "/api/houses/home/layout", { data: {
+    walls, roomOutlines: [{ roomId: "kids", wallIds: walls.map((wall) => wall.id) }],
+  }});
+  assert.ok(floor.ok(), await floor.text());
+  // Place the registered devices before using them for scenes and environment rules.
   for (const device of devices) {
     const response = await web.request.put(base + "/api/furniture/" + device.itemId, { data: {
-      name: device.name, roomId: "kids", x: 0, y: 0, angle: 0, placed: false, enabled: true,
+      name: device.name, roomId: "kids", x: 4, y: 4, angle: 0, placed: true, enabled: true,
     }});
     assert.ok(response.ok(), await response.text());
     await panel.locator("#devices .device-row").filter({ hasText: device.childId })
@@ -133,13 +143,18 @@ try {
   assert.equal(await ledger.getByLabel("筛选房间").inputValue(), "kids");
   assert.ok((await ledgerCount.innerText()).trim().endsWith("4"));
   await ledger.close();
+  const logicalOnly = await web.request.post(base + "/api/furniture", { data: {
+    name: "未接入验收灯", typeId: "lamp", roomId: "kids", x: 8, y: 8, placed: true,
+  }});
+  assert.ok(logicalOnly.ok(), await logicalOnly.text());
   assert.equal(await sensor.getByRole("button", { name: "现场温度采样" }).count(), 0);
   await simulate("sample", lamp.childId, { temperature: 32, humidity: 75 });
   assert.equal(await web.getByRole("button", { name: "新建场景", exact: true }).count(), 0);
-  await web.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await web.getByRole("button", { name: "编辑房屋", exact: true }).click();
   await web.getByRole("button", { name: "场景与授权", exact: true }).click();
   await web.getByRole("button", { name: "新建场景", exact: true }).click();
   await web.getByLabel("场景名称").fill("灯光与夏季温控");
+  assert.equal(await web.getByLabel("目标设备").locator("option").filter({ hasText: "未接入验收灯" }).count(), 0);
   await web.getByRole("group", { name: "动作 1" }).getByLabel("目标设备").selectOption(lamp.deviceId);
   await web.getByRole("button", { name: "添加动作" }).click();
   await web.getByRole("group", { name: "动作 2" }).getByLabel("目标设备").selectOption(ac.deviceId);
@@ -152,6 +167,7 @@ try {
   await web.getByLabel("室外温度（℃）").fill("35");
   await web.getByRole("button", { name: "保存场景" }).click();
   await web.getByRole("dialog", { name: "编辑场景" }).waitFor({ state: "hidden" });
+  await web.getByRole("button", { name: "完成编辑", exact: true }).click();
   await web.getByRole("button", { name: "设备与网关", exact: true }).click();
   assert.equal(await web.getByRole("button", { name: "编辑场景 灯光与夏季温控", exact: true }).count(), 0);
   const run = web.getByRole("button", { name: "运行灯光与夏季温控" });
@@ -172,10 +188,11 @@ try {
   await run.click();
   await web.getByText(/超时未确认/).waitFor();
   assert.equal((await gatewayState()).children.find((d) => d.childId === ac.childId).executions, 1);
-  await web.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await web.getByRole("button", { name: "编辑房屋", exact: true }).click();
   await web.getByRole("button", { name: "环境策略", exact: true }).click();
   await web.getByLabel("房间", { exact: true }).selectOption("kids");
   await web.getByText("75 %", { exact: true }).waitFor();
+  assert.equal(await web.getByLabel("读数来源").locator("option").filter({ hasText: "未接入验收灯" }).count(), 0);
   await web.getByLabel("策略名称").fill("湿度触发关灯");
   await web.getByLabel("读数来源").selectOption(lamp.deviceId);
   await web.getByLabel("触发条件").selectOption("humidity");
@@ -200,6 +217,7 @@ try {
   const childState = async () => (await gatewayState()).children.find((d) => d.childId === lamp.childId);
   const before = await childState();
   const findThreshold = () => web.locator("article.scene-card").filter({ has: web.getByRole("button", { name: "运行" + threshold }) });
+  await web.getByRole("button", { name: "完成编辑", exact: true }).click();
   await web.getByRole("button", { name: "设备与网关", exact: true }).click();
   const resultsByTemperature = [];
   for (const value of [22, 28, 29]) {
@@ -247,7 +265,7 @@ try {
   await findThreshold().getByRole("button", { name: "运行历史 " + threshold }).click();
   await findThreshold().getByRole("button", { name: /全部成功/ }).click();
   await findThreshold().getByText(/首次结果：全部成功/).waitFor();
-  await web.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await web.getByRole("button", { name: "编辑房屋", exact: true }).click();
   await web.getByRole("button", { name: "环境策略", exact: true }).click();
   await web.getByLabel("房间", { exact: true }).selectOption("kids");
   const teamRule = web.getByRole("group", { name: "低光补光" });
@@ -267,6 +285,7 @@ try {
   await teamRule.getByRole("checkbox", { name: lamp.name, exact: true }).uncheck();
   await web.getByRole("button", { name: "保存房间规则" }).click();
   await web.getByText("已保存房间规则", { exact: true }).waitFor();
+  await web.getByRole("button", { name: "完成编辑", exact: true }).click();
   await web.getByRole("button", { name: "设备与网关", exact: true }).click();
   const device = web.getByRole("group", { name: "选择设备" }).getByRole("button", { name: new RegExp(lamp.name) });
   await device.click();
@@ -297,10 +316,17 @@ try {
   await web.getByRole("button", { name: "执行指令" }).click();
   await web.getByText("请先选择要查询或调节的设备。").waitFor();
 
-  const guardSetup = await web.request.put(base + "/api/guard/config", { data: {
-    entryId: lock.deviceId, devices: [cooker.deviceId],
-  } });
+  await web.getByRole("button", { name: "编辑房屋", exact: true }).click();
+  await web.getByRole("button", { name: "静默守护", exact: true }).click();
+  await web.getByText("巡检目标", { exact: true }).click();
+  await web.getByLabel("入户门锁").selectOption(lock.deviceId);
+  await web.getByRole("checkbox", { name: cooker.name, exact: true }).check();
+  const guardSaved = web.waitForResponse((response) => response.url().endsWith("/api/guard/config")
+    && response.request().method() === "PUT");
+  await web.getByRole("button", { name: "保存巡检目标" }).click();
+  const guardSetup = await guardSaved;
   assert.ok(guardSetup.ok(), await guardSetup.text());
+  await web.getByRole("button", { name: "完成编辑", exact: true }).click();
   const cookerCard = panel.locator(".device-row").filter({ hasText: cooker.childId });
   await cookerCard.getByRole("button", { name: "现场操作", exact: true }).click();
   const physical = panel.getByRole("dialog", { name: "现场操作" });
@@ -308,7 +334,7 @@ try {
   await physical.getByRole("button", { name: "上报", exact: true }).click();
   await physical.waitFor({ state: "hidden" });
   for (const page of [web, member]) {
-    await page.getByRole("button", { name: "静默守护", exact: true }).click();
+    await page.getByRole("button", { name: "守护提醒", exact: true }).click();
     await page.getByRole("button", { name: "标记我离家" }).click();
   }
   await member.getByRole("button", { name: "确认家中无人", exact: true }).click();

@@ -7,10 +7,10 @@ from backend.core.database import new_id
 GATEWAY_LEASE = 15
 COMMAND_TIMEOUT = 8
 
-DEVICE = """SELECT d.houseId,d.deviceId,f.itemId,f.name,f.roomId,f.typeId,f.enabled,f.removedAt,t.icon
+DEVICE = """SELECT d.houseId,d.deviceId,f.itemId,f.name,f.roomId,f.typeId,f.placed,f.enabled,f.removedAt,t.icon
  FROM devices d JOIN furniture f USING(houseId,itemId) JOIN furniture_types t USING(houseId,typeId)"""
 ROUTE = """SELECT m.*,b.houseId,b.gatewayId,g.connection,g.seen,g.inventory,
- f.roomId,f.roomRevision,f.enabled,f.removedAt,room.name AS roomName FROM mappings m
+ f.roomId,f.roomRevision,f.placed,f.enabled,f.removedAt,room.name AS roomName FROM mappings m
  JOIN bindings b ON b.id=m.binding JOIN gateways g ON g.id=b.gatewayId
  JOIN devices d ON d.houseId=b.houseId AND d.deviceId=m.deviceId
  JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
@@ -147,7 +147,9 @@ def expire_commands(db, now):
 
 def outgoing_commands(db, gateway):
     return db.execute(
-        """SELECT c.*,r.sceneId FROM commands c JOIN bindings b ON b.id=c.binding
+        """SELECT c.*,r.sceneId,r.definition,
+         (SELECT e.roomId FROM environment_decisions e WHERE e.commandId=c.id LIMIT 1) AS environmentRoom
+         FROM commands c JOIN bindings b ON b.id=c.binding
         LEFT JOIN scene_actions a ON a.commandId=c.id LEFT JOIN scene_runs r ON r.id=a.runId
         WHERE b.gatewayId=? AND c.status IN ('pending','sent')""",
         (gateway,),
@@ -219,11 +221,15 @@ def active_scene(db, house, scene):
 
 def scene_trigger(db, scene):
     row = db.execute(
-        "SELECT deviceId,metric,threshold,direction FROM triggers WHERE sceneId=?",
+        "SELECT deviceId,metric,threshold,direction,roomId FROM triggers WHERE sceneId=?",
         (scene,),
     ).fetchone()
-    return ({"deviceId": row["deviceId"], "metric": row["metric"],
-             row["direction"]: row["threshold"]} if row else None)
+    if row is None:
+        return None
+    trigger = {"deviceId": row["deviceId"], "metric": row["metric"], row["direction"]: row["threshold"]}
+    if row["roomId"] is not None:
+        trigger["roomId"] = row["roomId"]
+    return trigger
 
 
 def save_scene(db, house, name, actions, trigger, user, key=None):
@@ -243,8 +249,8 @@ def save_scene(db, house, name, actions, trigger, user, key=None):
     if trigger is not None:
         direction = "below" if "below" in trigger else "above"
         db.execute(
-            "INSERT INTO triggers VALUES (?,?,?,?,?,?)",
-            (key, user, trigger["deviceId"], trigger["metric"], trigger[direction], direction),
+            "INSERT INTO triggers(sceneId,username,deviceId,metric,threshold,direction,roomId) VALUES (?,?,?,?,?,?,?)",
+            (key, user, trigger["deviceId"], trigger["metric"], trigger[direction], direction, trigger.get("roomId")),
         )
     return key
 
@@ -318,7 +324,8 @@ def schedule_action(db, run, action, route):
 
 def due_actions(db, now):
     return db.execute(
-        """SELECT a.*,r.houseId,r.username,r.sceneId,r.source AS runSource FROM scene_actions a JOIN scene_runs r ON r.id=a.runId
+        """SELECT a.*,r.houseId,r.username,r.sceneId,r.source AS runSource,r.definition
+        FROM scene_actions a JOIN scene_runs r ON r.id=a.runId
         WHERE a.status='waiting' AND a.due<=? ORDER BY a.due,a.rowid""",
         (now,),
     ).fetchall()
@@ -395,7 +402,7 @@ def room_samples(db, house, room, lease_cutoff):
         JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
         WHERE b.active=1 AND b.houseId=? AND s.houseId=b.houseId AND s.roomId=? AND f.roomId=s.roomId
         AND s.roomRevision=f.roomRevision
-        AND f.enabled=1 AND f.removedAt IS NULL AND m.verified=g.connection
+        AND f.placed=1 AND f.enabled=1 AND f.removedAt IS NULL AND m.verified=g.connection
         AND s.connection=g.connection AND g.seen>?
         AND s.seq > m.snapshotSeq
         ORDER BY s.id DESC""",

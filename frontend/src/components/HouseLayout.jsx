@@ -3,6 +3,7 @@ import { Grid2X2, MousePointer2, Move, Redo2, Undo2 } from "lucide-react";
 import { api, requestId } from "../api/client";
 import { Art, Dialog, ErrorNotice, Field } from "./ui";
 import { Control } from "./Devices";
+import { connectionLabel } from "./DeviceIdentification";
 import { closedPoints, containsPoint, nearestWall, outlineShape, outlineWalls, overlaps, roomShapes } from "./floorGeometry";
 import { lampGlowColor, PlanIcon, planVisual } from "./PlanIcon";
 
@@ -17,6 +18,13 @@ const labelShifts = [[0, 0], [0, 2], [0, -2], [-3, 0], [3, 0], [0, 4], [0, -4],
   [-7, -4], [7, -4], [-7, 4], [7, 4]];
 const labelMeasure = document.createElement("canvas").getContext("2d");
 labelMeasure.font = "650 11px system-ui, sans-serif";
+
+function openingCenter(opening, wall) {
+  return {
+    x: wall.x1 + (wall.x2 - wall.x1) * opening.offset,
+    y: wall.y1 + (wall.y2 - wall.y1) * opening.offset,
+  };
+}
 
 function sampleLabel(shape, text, items) {
   const center = shape.tiles.reduce((point, tile) => {
@@ -34,15 +42,68 @@ function sampleLabel(shape, text, items) {
   return { ...anchor, halfWidth, halfHeight };
 }
 
+function ReferenceOptions({ preview, choices, change, rooms, placements }) {
+  const used = new Set(Object.values(choices).map((choice) => choice.itemId));
+  const retained = new Set(preview.items.map((row) => choices[row.sampleId]?.itemId ?? row.itemId).filter(Boolean));
+  const returned = placements.filter((position) => !retained.has(position.itemId)).length;
+  const missing = preview.items.filter((row) => !row.templateAvailable && !retained.has(choices[row.sampleId]?.itemId ?? row.itemId));
+  const configurable = preview.items.filter((row) => row.kind === "device");
+  return <>
+    <dl className="reference-summary">
+      <div><dt>房间</dt><dd>{preview.counts.rooms}</dd></div>
+      <div><dt>门窗</dt><dd>{preview.counts.openings}</dd></div>
+      <div><dt>布置</dt><dd>{preview.counts.items}</dd></div>
+      <div><dt>复用台账</dt><dd>{retained.size}</dd></div>
+      <div><dt>新建台账</dt><dd>{preview.counts.items - retained.size}</dd></div>
+      <div><dt>收回台账</dt><dd>{returned}</dd></div>
+    </dl>
+    <p>原图纸将被替换，未选用的物品收回台账。撤销图纸变更后，本次新增记录留在台账待布放。</p>
+    {missing.length > 0 && <ErrorNotice error={"缺少可用模板：" + missing.map((row) => row.name).join("、")} />}
+    <details className="reference-devices" open={configurable.some((row) => row.candidates.length > 0)}>
+      <summary>智能电器与已有设备</summary>
+      <div className="reference-options">
+        {configurable.map((row) => <div className="reference-option" key={row.sampleId}>
+          {row.candidates.length ? <Field label={row.name}>
+            <select value={choices[row.sampleId]?.itemId ?? ""} onChange={(event) => {
+              const candidate = row.candidates.find((entry) => entry.itemId === event.target.value);
+              const next = { ...choices };
+              if (candidate) next[row.sampleId] = { itemId: candidate.itemId, mapping: candidate.mapping };
+              else delete next[row.sampleId];
+              change(next);
+            }}>
+              <option value="">{row.itemId ? "沿用未接入条目" : "新建未接入条目"}</option>
+              {row.candidates.map((entry) => {
+                const duplicate = row.candidates.some((other) => other.itemId !== entry.itemId &&
+                  other.name === entry.name && other.roomId === entry.roomId &&
+                  other.gatewayDeviceName === entry.gatewayDeviceName);
+                return <option value={entry.itemId} key={entry.itemId}
+                  disabled={used.has(entry.itemId) && choices[row.sampleId]?.itemId !== entry.itemId}>
+                  {entry.name} · {rooms.find((room) => room.roomId === entry.roomId)?.name ?? "未分房"}
+                  {entry.gatewayDeviceName && entry.gatewayDeviceName !== entry.name && " · " + entry.gatewayDeviceName}
+                  {duplicate && " · " + (entry.childId || entry.itemId).slice(-6)}
+                </option>;
+              })}
+            </select>
+          </Field> : <>
+            <strong>{row.name}</strong>
+            <small>{row.connected ? "沿用已接入 · " + row.existingName : row.itemId ? "沿用未接入条目" : "新建未接入条目"}</small>
+          </>}
+        </div>)}
+      </div>
+    </details>
+  </>;
+}
+
 export function HouseLayout({
   info, devices, onChange, revision, editing, selected, onSelect, types, registry,
   preview, placement, onPlaceTemplate, onPlaceItem, cancelPlacement, busy,
-  feedback, navigation, step, onBeginEdit,
-  onRoomFocus, focusedRoom,
+  feedback, navigation, step, renderIdentification,
+  onRoomFocus, focusedRoom, onLayoutRoomsChange,
 }) {
   const house = info.houseId;
   const manage = info.role === "admin";
   const drawing = manage && editing && step === "layout";
+  const furnitureEditing = manage && editing && (step === "layout" || step === "library");
   const path = "houses/" + house + "/layout";
   const [layout, setLayout] = useState(null);
   const [items, setItems] = useState([]);
@@ -54,11 +115,17 @@ export function HouseLayout({
   const [wallChain, setWallChain] = useState([]);
   const [room, setRoom] = useState("");
   const [roomName, setRoomName] = useState("");
+  const [naming, setNaming] = useState(null);
+  const [chooseExistingRoom, setChooseExistingRoom] = useState(false);
   const [object, setObject] = useState(null);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmReference, setConfirmReference] = useState(false);
+  const [referencePreview, setReferencePreview] = useState(null);
+  const [referenceChoices, setReferenceChoices] = useState({});
+  const [referenceError, setReferenceError] = useState("");
+  const [referenceReload, setReferenceReload] = useState(0);
   const [history, setHistory] = useState({ back: [], forward: [] });
   const [view, setView] = useState(defaultView);
   const [space, setSpace] = useState(false);
@@ -84,6 +151,23 @@ export function HouseLayout({
   }, [house, path, revision]);
 
   useEffect(() => {
+    if (layout && onLayoutRoomsChange) onLayoutRoomsChange(layout.rooms.filter((room) =>
+      layout.roomOutlines.some((outline) => outline.roomId === room.roomId)));
+  }, [layout, onLayoutRoomsChange]);
+
+  useEffect(() => {
+    if (!confirmReference) return;
+    let active = true;
+    setReferencePreview(null);
+    setReferenceChoices({});
+    setReferenceError("");
+    api(path + "/reference", { house, withVersion: true })
+      .then((data) => { if (active) setReferencePreview(data); })
+      .catch((failure) => { if (active) setReferenceError(failure.message); });
+    return () => { active = false; };
+  }, [confirmReference, house, path, referenceReload]);
+
+  useEffect(() => {
     setTool("select");
     setStart(null);
     setDraft(null);
@@ -91,7 +175,10 @@ export function HouseLayout({
     setHover(null);
     setWallChain([]);
     setObject(null);
-  }, [drawing, step]);
+    setNaming(null);
+    setChooseExistingRoom(false);
+    dragging.current = null;
+  }, [editing, step]);
   useEffect(() => { if (placement) map.current?.focus(); }, [placement]);
 
   function chooseTool(next) {
@@ -158,13 +245,14 @@ export function HouseLayout({
     }
   }
   async function importReference() {
-    if (changing.current || busy) return;
+    if (changing.current || busy || !referencePreview) return;
     changing.current = true;
     setSaving(true);
-    setError("");
+    setReferenceError("");
     try {
       const result = await api(path + "/reference", {
-        house, method: "POST", etag: version.current, withVersion: true,
+        house, method: "POST", etag: referencePreview.version, withVersion: true,
+        body: { selections: referenceChoices, validationToken: referencePreview.data.validationToken },
       });
       version.current = result.version;
       setLayout(result.data);
@@ -178,8 +266,7 @@ export function HouseLayout({
       setConfirmReference(false);
       onChange();
     } catch (failure) {
-      setConfirmReference(false);
-      setError(failure.message);
+      setReferenceError(failure.message);
       if (failure.status === 409) onChange();
     } finally {
       changing.current = false;
@@ -202,38 +289,52 @@ export function HouseLayout({
 
   if (!layout) return <><aside className="library-rail rail">{navigation}</aside><p>{error || "正在读用户型"}</p></>;
 
-  const item = items.find((entry) => entry.itemId === selected);
-  const itemType = types.find((type) => type.typeId === item?.typeId);
-  const device = devices.find((entry) => entry.itemId === selected);
   const rooms = layout.roomOutlines.map((outline) => ({ ...outline, ...outlineShape(outline, layout.walls) }));
   const activeRoom = object?.kind === "room" ? rooms.find((entry) => entry.roomId === object.id) : null;
   const activeWall = object?.kind === "wall" ? layout.walls.find((entry) => entry.id === object.id) : null;
   const activeOpening = object?.kind === "opening" ? layout.openings.find((entry) => entry.id === object.id) : null;
-  const placing = manage && (placement || moveItem);
+  const placing = furnitureEditing && (placement || moveItem);
   const activeLayout = draft?.layout || layout;
   const positions = new Map(activeLayout.placements.map((row) => [row.itemId, row]));
+  const pairedLocks = new Set(activeLayout.openings.map((opening) => opening.lockItemId).filter(Boolean));
+  const onMap = (itemId) => positions.has(itemId) || pairedLocks.has(itemId);
+  const item = items.find((entry) => entry.itemId === selected && (furnitureEditing || onMap(entry.itemId)));
+  const itemType = types.find((type) => type.typeId === item?.typeId);
+  const device = devices.find((entry) => entry.itemId === item?.itemId);
+  const roomChoices = layout.rooms.filter((entry) => !rooms.some((shape) => shape.roomId === entry.roomId));
+  const defaultRoomName = "房间 " + (layout.rooms.length + 1);
+  const sampleIds = new Set(Object.values(activeLayout.referenceSlots ?? {}));
+  const anchoredLocks = new Set([...pairedLocks]
+    .filter((id) => sampleIds.has(id) && positions.has(id)));
   const referenceItems = activeLayout.referenceItems ?? [];
   const reference = referenceItems.find((entry) => "reference:" + entry.id === selected);
-  const lights = referenceItems.filter((entry) => entry.typeId === "lamp" && entry.appearance?.power);
-  const samplePlan = Boolean(layout.referenceItems?.length);
+  const samplePlan = referenceItems.length > 0 || activeLayout.placements.some((row) => sampleIds.has(row.itemId));
   const mapItems = [
-    ...items.filter((entry) => positions.has(entry.itemId)),
+    ...items.filter((entry) => positions.has(entry.itemId) && !anchoredLocks.has(entry.itemId)),
     ...referenceItems.filter((entry) => entry.typeId !== "smartLock" || !entry.openingId).map((entry) => ({
       ...entry, itemId: "reference:" + entry.id, isReference: true,
     })),
   ].map((entry) => {
-    const position = positions.get(entry.itemId) ?? entry;
+    const storedPosition = positions.get(entry.itemId) ?? entry;
     const current = devices.find((row) => row.itemId === entry.itemId);
     const type = types.find((row) => row.typeId === entry.typeId);
     const artId = entry.isReference ? entry.typeId : type?.images[0].slice("builtin/".length);
-    const size = (entry.isReference ? planVisual(artId)?.size : type?.size) ?? [0.76, 0.58];
-    const opening = activeLayout.openings.find((row) => row.id === entry.openingId);
+    const size = ((entry.isReference || sampleIds.has(entry.itemId)) ? planVisual(artId)?.size : type?.size) ?? type?.size ?? [0.76, 0.58];
+    const opening = activeLayout.openings.find((row) => row.id === storedPosition.openingId);
+    const wall = opening && activeLayout.walls.find((row) => row.id === opening.wallId);
+    let position = storedPosition;
+    if (wall && !entry.isReference) {
+      const anchor = openingCenter(opening, wall);
+      position = { ...storedPosition, x: storedPosition.x + anchor.x - Math.round(anchor.x),
+        y: storedPosition.y + anchor.y - Math.round(anchor.y) };
+    }
     const scale = (position.iconScale ?? 100) / 100;
     const iconWidth = Math.min(200, (opening?.width ?? size[0] / 0.2) * scale);
     const iconHeight = Math.min(200, size[1] / 0.2 * scale);
     const angle = position.angle * Math.PI / 180;
     const sine = Math.abs(Math.sin(angle)), cosine = Math.abs(Math.cos(angle));
-    return { entry, position, artId, iconWidth, iconHeight, state: entry.appearance ?? current?.values,
+    const state = entry.appearance ?? current?.values ?? (entry.deviceId ? { power: false } : undefined);
+    return { entry, position, artId, iconWidth, iconHeight, state,
       extentX: (cosine * iconWidth + sine * iconHeight) / 2, extentY: (sine * iconWidth + cosine * iconHeight) / 2 };
   });
   const viewportWidth = Math.max(60, ...layout.walls.flatMap((w) => [w.x1 + 5, w.x2 + 5]),
@@ -291,7 +392,7 @@ export function HouseLayout({
 
   async function saveRoom(ids, walls) {
     const roomId = room || requestId();
-    const record = { roomId, name: roomName.trim() || "房间 " + (layout.rooms.length + 1) };
+    const record = { roomId, name: roomName.trim() || defaultRoomName };
     const shape = outlineShape({ wallIds: ids }, walls);
     if (rooms.some((entry) => shape.tiles.some((tile) => entry.tiles.some((other) => overlaps(other, tile))))) {
       setError("房间与现有轮廓重叠。");
@@ -309,6 +410,22 @@ export function HouseLayout({
       setWallChain([]);
       pickGeometry("room", roomId);
     }
+  }
+
+  async function saveRoomName(event) {
+    event.preventDefault();
+    const name = new FormData(event.currentTarget).get("name").trim();
+    if (!name) {
+      setError("房间名称不能为空。");
+      return;
+    }
+    if (!naming.roomId) {
+      setRoomName(name);
+      setNaming(null);
+      return;
+    }
+    if (await save({ ...layout, rooms: layout.rooms.map((entry) =>
+      entry.roomId === naming.roomId ? { ...entry, name } : entry) }, "已更新房间名称")) setNaming(null);
   }
 
   async function addOpening(point) {
@@ -335,8 +452,18 @@ export function HouseLayout({
     if (placing) {
       if (placement?.spec) onPlaceTemplate(placement.spec, { ...point, roomId: roomAt(point) || null });
       else if (item) {
-        onPlaceItem(item, { ...point, roomId: roomAt(point) || item.roomId });
-        setMoveItem(false);
+        const roomId = roomAt(point) ?? (rooms.length ? null : item.roomId);
+        if (moveItem && positions.has(item.itemId)) {
+          const placements = layout.placements.map((row) => {
+            if (row.itemId !== item.itemId) return row;
+            const moved = { ...row, ...point, roomId };
+            delete moved.openingId;
+            return moved;
+          });
+          save({ ...layout, placements }, "已移动物品").then((saved) => { if (saved) setMoveItem(false); });
+        } else {
+          onPlaceItem(item, { ...point, roomId });
+        }
       }
       return;
     }
@@ -368,7 +495,7 @@ export function HouseLayout({
       dragging.current = { kind: "pan", matrix, start: localPoint(event, matrix), view };
     } else {
       const itemId = event.target.closest("[data-item]")?.dataset.item;
-      if (manage && editing && tool === "select" && !placing && itemId && positions.has(itemId)) {
+      if (furnitureEditing && tool === "select" && !placing && itemId && positions.has(itemId) && !anchoredLocks.has(itemId)) {
         pickItem(itemId);
         dragging.current = { kind: "item", itemId, position: positions.get(itemId), matrix,
           start: localPoint(event, matrix), screenX: event.clientX, screenY: event.clientY };
@@ -412,6 +539,13 @@ export function HouseLayout({
       ["x1", "y1", "x2", "y2"].some((key) => wall[key] !== sides.get(wall.id)[key]));
     const nextShape = outlineShape(session.entry, updatedWalls);
     const moved = layout.placements.map((row) => {
+      const anchor = layout.openings.find((entry) => entry.id === row.openingId ||
+        anchoredLocks.has(row.itemId) && entry.lockItemId === row.itemId);
+      if (anchor && sides.has(anchor.wallId)) {
+        const from = gridFloor(openingCenter(anchor, layout.walls.find((wall) => wall.id === anchor.wallId)));
+        const to = gridFloor(openingCenter(anchor, sides.get(anchor.wallId)));
+        return { ...row, x: Math.max(0, row.x + to.x - from.x), y: Math.max(0, row.y + to.y - from.y) };
+      }
       if (!session.entry.tiles.some((tile) => containsPoint(tile, row)) || row.roomId && row.roomId !== session.entry.roomId) return row;
       return {
         ...row, roomId: session.entry.roomId,
@@ -454,6 +588,7 @@ export function HouseLayout({
       if (!session.target && Math.hypot(event.clientX - session.screenX, event.clientY - session.screenY) < 4) return;
       const moved = gridFloor({ x: session.position.x + point.x - session.start.x, y: session.position.y + point.y - session.start.y });
       const placement = { ...session.position, ...moved, roomId: roomAt(moved) ?? null };
+      delete placement.openingId;
       session.target = { layout: { ...layout, placements: layout.placements.map((row) =>
         row.itemId === session.itemId ? placement : row) }, moved };
       setDraft(session.target);
@@ -490,10 +625,17 @@ export function HouseLayout({
     const walls = activeRoom?.wallIds.filter((id) => !rooms.some((entry) =>
       entry.roomId !== activeRoom.roomId && entry.wallIds.includes(id))) || (activeWall ? [activeWall.id] : []);
     const openings = layout.openings.filter((entry) => entry.id !== activeOpening?.id && !walls.includes(entry.wallId));
+    const placements = layout.placements.map((row) => {
+      if (!row.openingId || openings.some((opening) => opening.id === row.openingId)) return row;
+      const detached = { ...row };
+      delete detached.openingId;
+      return detached;
+    });
     save({
       ...layout,
       walls: layout.walls.filter((wall) => !walls.includes(wall.id)),
       openings,
+      placements,
       ...(layout.referenceItems && { referenceItems: layout.referenceItems.filter((row) =>
         (!activeRoom || row.roomId !== activeRoom.roomId)
         && (!row.openingId || openings.some((opening) => opening.id === row.openingId))) }),
@@ -511,6 +653,8 @@ export function HouseLayout({
   }
 
   const drawingTool = placing || drawing && tool !== "select" && tool !== "pan";
+  const importBlocked = referencePreview?.data.items.some((row) =>
+    !row.templateAvailable && !row.itemId && !referenceChoices[row.sampleId]);
   let mapHint = "左上原点 · 每格 0.20 米";
   if (placing) mapHint = "点击户型图中的目标位置";
   else if (drawing && tool === "wall") mapHint = start ? "点击墙段终点" : "点击墙段起点";
@@ -528,16 +672,19 @@ export function HouseLayout({
               {tools.map(([id, label]) => <button key={id} type="button"
                 aria-pressed={tool === id} onClick={() => chooseTool(id)}>{label}</button>)}
             </div>
-            <Field label="本次绘制的房间">
-              <select value={room} onChange={(event) => setRoom(event.target.value)}>
-                <option value="">新建房间</option>
-                {layout.rooms.filter((entry) => !rooms.some((shape) => shape.roomId === entry.roomId))
-                  .map((entry) => <option key={entry.roomId} value={entry.roomId}>{entry.name}</option>)}
-              </select>
-            </Field>
-            {!room && <Field label="新房间名称">
-              <input value={roomName} maxLength={24} onChange={(event) => setRoomName(event.target.value)} placeholder="可在绘制后改名" />
-            </Field>}
+            <div className="drawing-room">
+              <div>
+                <small>本次绘制的房间</small>
+                <strong>{activeRoom ? labelForRoom(activeRoom.roomId) : room ? labelForRoom(room) : roomName || defaultRoomName}</strong>
+              </div>
+              <button type="button" disabled={saving} onClick={() => {
+                setError("");
+                const roomId = activeRoom?.roomId || room;
+                setNaming({ roomId, name: roomId ? labelForRoom(roomId) : roomName || defaultRoomName });
+              }}>编辑名称</button>
+            </div>
+            {roomChoices.length > 0 && <button type="button" className="draw-existing-room"
+              onClick={() => setChooseExistingRoom(true)}>补画已有房间</button>}
             <div className="map-tool-group" role="group" aria-label="房间形状">
               {Object.entries(roomShapes).map(([id, shape]) => (
                 <button key={id} type="button" draggable aria-pressed={tool === id}
@@ -581,7 +728,8 @@ export function HouseLayout({
         <ErrorNotice error={error} />
         <div className="floor-stage">
           <svg ref={map} tabIndex={0} aria-label="本屋二维户型"
-            className={drawingTool ? "plan-map drawing" : space || tool === "pan" ? "plan-map panning" : "plan-map"}
+            className={["plan-map", drawing && "editing", drawingTool && "drawing",
+              (space || tool === "pan") && "panning"].filter(Boolean).join(" ")}
             viewBox={`${originX} ${originY} ${width} ${height}`}
             onClick={clickMap}
             onPointerDown={startDrag} onPointerMove={movePointer}
@@ -601,14 +749,14 @@ export function HouseLayout({
             onKeyUp={(event) => { if (event.code === "Space") setSpace(false); }}
             onBlur={() => setSpace(false)}
             onDragOver={(event) => {
-              if (manage && event.dataTransfer.types.includes(templateTransfer) ||
+              if (furnitureEditing && event.dataTransfer.types.includes(templateTransfer) ||
                   drawing && event.dataTransfer.types.includes(shapeTransfer)) {
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";
               }
             }}
             onDrop={(event) => {
-              if (!manage || busy || changing.current) return;
+              if (!furnitureEditing || busy || changing.current) return;
               const shape = event.dataTransfer.getData(shapeTransfer);
               const type = types.find((entry) => entry.typeId === event.dataTransfer.getData(templateTransfer));
               const point = gridFloor(localPoint(event));
@@ -635,7 +783,7 @@ export function HouseLayout({
               const shape = active && draft ? draft.shape : entry;
               const { box } = shape;
               return (
-                <g key={entry.roomId} data-outline={entry.roomId}
+                <g key={entry.roomId} data-outline={entry.roomId} data-focusable={onRoomFocus ? "" : undefined}
                   onClick={onRoomFocus && ((event) => {
                     event.stopPropagation();
                     onRoomFocus(entry.roomId);
@@ -654,15 +802,15 @@ export function HouseLayout({
                 </g>
               );
             })}
-            {lights.map((entry) => {
-              const { brightness, kelvin } = { ...planVisual(entry.typeId).defaults, ...entry.appearance };
-              const id = "glow-" + entry.id;
-              return <g key={entry.id} pointerEvents="none">
+            {mapItems.filter(({ artId, state }) => artId === "lamp" && state?.power).map(({ entry, position, state }) => {
+              const { brightness, kelvin } = { ...planVisual("lamp").defaults, ...state };
+              const id = "glow-" + entry.itemId.replace(":", "-");
+              return <g key={entry.itemId} pointerEvents="none">
                 <radialGradient id={id}>
                   <stop stopColor={lampGlowColor(kelvin)} stopOpacity={0.2 + brightness * 0.006} />
                   <stop offset="100%" stopColor={lampGlowColor(kelvin)} stopOpacity="0" />
                 </radialGradient>
-                <circle cx={entry.x} cy={entry.y} r={4.4 + brightness * 0.073} fill={`url(#${id})`} />
+                <circle cx={position.x} cy={position.y} r={4.4 + brightness * 0.073} fill={`url(#${id})`} />
               </g>;
             })}
             {activeLayout.walls.filter((wall) => !wall.outlineOnly).map((wall) => {
@@ -684,7 +832,10 @@ export function HouseLayout({
               const half = (entry.width || (entry.type === "door" ? 4 : 4.5)) / 2;
               const depth = half * 2;
               const refLock = referenceItems.find((row) => row.openingId === entry.id && row.typeId === "smartLock");
-              const lockScale = (refLock?.iconScale ?? 100) / 100;
+              const lockId = anchoredLocks.has(entry.lockItemId) ? entry.lockItemId : "";
+              const lockName = items.find((row) => row.itemId === lockId)?.name;
+              const lockScale = (refLock?.iconScale ?? positions.get(lockId)?.iconScale ?? 100) / 100;
+              const lockSelection = refLock ? "reference:" + refLock.id : lockId;
               const angle = Math.atan2(dy, dx) * 180 / Math.PI + (entry.side === -1 ? 180 : 0);
               return <g key={entry.id} data-opening={entry.id}
                 className={activeOpening?.id === entry.id ? "plan-opening active" : "plan-opening"}
@@ -700,13 +851,14 @@ export function HouseLayout({
                 }}>
                 <title>{entry.type === "door" ? "门" : "窗"}</title>
                 <path className="opening-break" d={`M${-half} 0H${half}`} />
-                {entry.type === "door" ? refLock ? (
+                {entry.type === "door" ? lockSelection ? (
                   <>
                     <path className="door-shape reference-door" d={`M${-half} 0H${half}`} />
-                    <g data-reference-item={refLock.id} onClick={(event) => clickIcon(event, "reference:" + refLock.id)}>
-                      <title>{refLock.name}</title>
+                    <g data-reference-item={refLock?.id} data-item={lockId || undefined}
+                      data-sample-icon={lockId ? "" : undefined} onClick={(event) => clickIcon(event, lockSelection)}>
+                      <title>{refLock?.name ?? lockName ?? "门锁"}</title>
                       <rect x={half - 1.15} y={-0.4 * lockScale} width={0.8 * lockScale} height={0.8 * lockScale}
-                        className={reference?.id === refLock.id ? "reference-lock active" : "reference-lock"} />
+                        className={selected === lockSelection ? "reference-lock active" : "reference-lock"} />
                     </g>
                   </>
                 ) : <>
@@ -722,7 +874,7 @@ export function HouseLayout({
               return <g className={selected === entry.itemId ? "map-item is-selected" : "map-item"}
                 data-reference-item={entry.isReference ? entry.id : undefined}
                 data-item={!entry.isReference ? entry.itemId : undefined}
-                data-sample-icon={samplePlan && (entry.isReference || entry.itemId.startsWith("reference-")) ? "" : undefined}
+                data-sample-icon={samplePlan && (entry.isReference || sampleIds.has(entry.itemId) || entry.itemId.startsWith("reference-")) ? "" : undefined}
                 key={entry.itemId} transform={`translate(${position.x} ${position.y})`}
                 onClick={(event) => clickIcon(event, entry.itemId)}>
                 <g transform={`rotate(${position.angle})`}>
@@ -746,8 +898,8 @@ export function HouseLayout({
             {start && <circle cx={start.x} cy={start.y} r=".65" fill="var(--accent)" />}
             {start && hover && <line className="wall-preview" x1={start.x} y1={start.y} x2={hover.x} y2={hover.y} />}
           </svg>
-          {manage && !editing && !layout.walls.length && !layout.placements.length && !placing && !preview && (
-            <div className="floor-starter"><button className="primary" onClick={onBeginEdit}>绘制户型</button></div>
+          {!editing && !layout.walls.length && !layout.placements.length && !preview && (
+            <p className="floor-starter">{manage ? "点击「编辑房屋」绘制户型" : "本屋还没有绘制户型"}</p>
           )}
           <div className="map-view-actions" aria-label="画布视图">
             <button className="icon" aria-label="平移画布" aria-pressed={tool === "pan"} onClick={() => chooseTool(tool === "pan" ? "select" : "pan")}><Move size={17} /></button>
@@ -760,7 +912,7 @@ export function HouseLayout({
         <footer className="floor-foot">
           <MousePointer2 size={16} />
           <span>{mapHint}</span>
-          {placement && <button type="button" onClick={cancelPlacement}>取消布放</button>}
+          {placing && placement && <button type="button" onClick={cancelPlacement}>取消布放</button>}
           <output role="status">{saving ? "正在保存" : status}</output>
         </footer>
       </section>
@@ -768,20 +920,13 @@ export function HouseLayout({
         {preview || <>
           {drawing && activeRoom && <section>
             <h2>房间属性</h2>
-            <form className="room-details" key={activeRoom.roomId + labelForRoom(activeRoom.roomId)} onSubmit={(event) => {
-              event.preventDefault();
-              const name = new FormData(event.currentTarget).get("name").trim();
-              if (!name) return;
-              save({ ...layout, rooms: layout.rooms.map((row) =>
-                row.roomId === activeRoom.roomId ? { ...row, name } : row) }, "已更新房间名称");
-            }}>
-              <Field label="房间名称"><input name="name" maxLength={24} required defaultValue={labelForRoom(activeRoom.roomId)} /></Field>
+            <div className="room-details">
+              <h3>{labelForRoom(activeRoom.roomId)}</h3>
               <p>{(activeRoom.area * 0.04).toFixed(2)} 平方米</p>
               <div className="service-actions">
-                <button>保存房间名称</button>
                 <button type="button" onClick={removeGeometry}>移除绘制轮廓</button>
               </div>
-            </form>
+            </div>
           </section>}
           {drawing && activeWall && <section><h2>墙体属性</h2>
             <p>长度 {(Math.hypot(activeWall.x2 - activeWall.x1, activeWall.y2 - activeWall.y1) * 0.2).toFixed(2)} 米</p>
@@ -799,41 +944,46 @@ export function HouseLayout({
                   .map((entry) => <option key={entry.itemId} value={entry.itemId}>{entry.name}</option>)}
               </select>
             </Field>}
-            {activeOpening.lockItemId && <Control key={activeOpening.lockItemId}
-              device={devices.find((entry) => entry.itemId === activeOpening.lockItemId)} house={house} registry={registry} />}
-            <button onClick={removeGeometry}>移除{activeOpening.type === "door" ? "门" : "窗"}</button>
+            <div className="service-actions">
+              {activeOpening.lockItemId && <button type="button" onClick={() => pickItem(activeOpening.lockItemId)}>查看门锁</button>}
+              <button onClick={removeGeometry}>移除{activeOpening.type === "door" ? "门" : "窗"}</button>
+            </div>
           </section>}
           {!activeRoom && !activeWall && !activeOpening && <section className="inspector-section">
-            <h2>{drawing ? "户型属性" : "选中项"}</h2>
+            <h2>{item?.name || reference?.name || (drawing ? "户型属性" : "物品详情")}</h2>
             {drawing && !item && <p className="service-meta">在图中选择房间、墙体或门窗。</p>}
-            <Field label="台账物品"><select value={selected} onChange={(event) => pickItem(event.target.value)}>
+            <Field label={furnitureEditing ? "台账物品" : "户型中的物品"}>
+              <select value={item || reference ? selected : ""} onChange={(event) => pickItem(event.target.value)}>
               <option value="">选择物品</option>
-              {items.map((entry) => <option key={entry.itemId} value={entry.itemId}>{entry.name}</option>)}
+               {items.filter((entry) => furnitureEditing || onMap(entry.itemId))
+                .map((entry) => <option key={entry.itemId} value={entry.itemId}>{entry.name}</option>)}
               {referenceItems.length > 0 && <optgroup label="参考电器图标">
                 {referenceItems.map((entry) => <option key={entry.id} value={"reference:" + entry.id}>{entry.name}</option>)}
               </optgroup>}
             </select></Field>
             {reference && <div className="map-item-summary">
-              <h3>{reference.name}</h3>
               <p>参考图标 · {labelForRoom(reference.roomId)}</p>
-              {manage && editing && <button type="button" disabled={saving} onClick={async () => {
+              {furnitureEditing && <button type="button" disabled={saving} onClick={async () => {
                 if (await save({ ...layout, referenceItems: referenceItems.filter((row) => row.id !== reference.id) }, "已移除参考图标")) pickItem("");
               }}>移除参考图标</button>}
             </div>}
             {item && <div className="map-item-summary">
               {itemType && <div className="preview-art"><Art model id={itemType.images[0]} /></div>}
-              <h3>{item.name}</h3>
-              <p>{item.placed ? "已布放" : "待布放"} · 坐标 ({item.x}, {item.y}) · 朝向 {item.angle}°</p>
+              {furnitureEditing
+                ? <p>{positions.has(item.itemId) ? "已布放" : "待布放"} · 坐标 ({item.x}, {item.y}) · 朝向 {item.angle}°</p>
+                : <p>{labelForRoom(item.roomId)}</p>}
+              {item.deviceId && <p>{connectionLabel(item)}
+                {item.connected && device && !device.ready && " · " + (device.online ? "待核实" : "离线")}</p>}
             </div>}
-            {manage && item && <div className="service-actions">
+            {furnitureEditing && item && !anchoredLocks.has(item.itemId) && <div className="service-actions">
               <button disabled={busy || saving} onClick={() => { setTool("select"); setMoveItem(!moveItem); map.current?.focus(); }}>
                 {moveItem ? "取消布放" : item.placed ? "移动物品" : "布放物品"}
               </button>
-              {item.placed && <button disabled={busy || saving}
+              {positions.has(item.itemId) && <button disabled={busy || saving}
                 onClick={() => save({ ...layout, placements: layout.placements.map((row) =>
                   row.itemId === item.itemId ? { ...row, angle: (row.angle + 45) % 360 } : row) }, "已旋转物品")}>旋转 45°</button>}
             </div>}
-            {manage && editing && (item?.placed || reference) && (
+            {furnitureEditing && (positions.has(item?.itemId) || reference) && (
               <form className="icon-size-form" key={selected + ":" + (reference?.iconScale ?? positions.get(selected)?.iconScale ?? 100)}
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -850,10 +1000,40 @@ export function HouseLayout({
                 <button disabled={busy || saving}>应用大小</button>
               </form>
             )}
-            {device && <Control key={device.deviceId} device={device} house={house} registry={registry} hideId />}
+            {furnitureEditing && item?.deviceId && !item.connected && !device?.mapping && renderIdentification?.(item)}
+            {!editing && device && <Control key={device.deviceId} device={device} house={house} registry={registry} hideId />}
           </section>}
         </>}
       </aside>
+      {naming && <Dialog title="编辑房间名称" close={() => setNaming(null)}>
+        <form className="editor" onSubmit={saveRoomName}>
+          <Field label="房间名称"><input name="name" data-dialog-focus maxLength={24} required defaultValue={naming.name} /></Field>
+          <ErrorNotice error={error} />
+          <footer>
+            <button type="button" onClick={() => setNaming(null)}>取消</button>
+            <button className="primary" disabled={saving}>保存名称</button>
+          </footer>
+        </form>
+      </Dialog>}
+      {chooseExistingRoom && <Dialog title="补画已有房间" close={() => setChooseExistingRoom(false)}>
+        <div className="editor">
+          <p>选择台账中的房间后，拖入房间形状或沿墙围出轮廓。</p>
+          <ul className="room-choice-list">
+            {roomChoices.map((entry) => <li key={entry.roomId}>
+              <button type="button" onClick={() => {
+                setRoom(entry.roomId);
+                pickGeometry("", "");
+                setChooseExistingRoom(false);
+              }}>{entry.name}</button>
+            </li>)}
+          </ul>
+          <footer><button type="button" onClick={() => {
+            setRoom("");
+            pickGeometry("", "");
+            setChooseExistingRoom(false);
+          }}>用新房间</button></footer>
+        </div>
+      </Dialog>}
       {confirmClear && <Dialog title="清空户型" close={() => setConfirmClear(false)}>
         <div className="editor">
           <p>将移除图纸上的墙体和门窗，并把已布放物品收回台账。这次操作可在当前编辑页撤销。</p>
@@ -869,10 +1049,16 @@ export function HouseLayout({
       </Dialog>}
       {confirmReference && <Dialog title="导入参考户型" close={() => setConfirmReference(false)}>
         <div className="editor">
-          <p>载入 Demo 的房间、门窗和全部布置。电器以参考图标显示。原图纸将被替换，原有物品将收回台账。可撤销图纸和布放变更，导入的普通家具会保留在台账。</p>
+          {!referenceError && !referencePreview && <p role="status">正在预览参考户型</p>}
+          {referencePreview && <ReferenceOptions preview={referencePreview.data} choices={referenceChoices}
+            change={setReferenceChoices} rooms={layout.rooms} placements={layout.placements} />}
+          <ErrorNotice error={referenceError} />
           <footer>
             <button onClick={() => setConfirmReference(false)}>取消</button>
-            <button className="primary" disabled={busy || saving} onClick={importReference}>确认导入</button>
+            {referenceError ? <button className="primary" disabled={saving}
+              onClick={() => setReferenceReload((value) => value + 1)}>重新读取预览</button> :
+              <button className="primary" disabled={busy || saving || !referencePreview || importBlocked}
+                onClick={importReference}>确认导入</button>}
           </footer>
         </div>
       </Dialog>}

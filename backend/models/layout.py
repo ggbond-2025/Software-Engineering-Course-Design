@@ -1,3 +1,5 @@
+import json
+
 from backend.models.validation import CATALOG, REGISTRY, boolean, check, fields, identifier, number, string
 
 
@@ -14,21 +16,17 @@ def icon_scale(value):
 def geometry(db, house, payload):
     result = {}
     walls = {}
-    openings = set()
+    openings = {}
+    curtain_windows = set()
     locks = set()
     placed = set()
     for group, allowed in [
         ("walls", ("id", "x1", "y1", "x2", "y2", "outlineOnly")),
         ("openings", ("id", "wallId", "type", "offset", "lockItemId", "width", "side")),
-        ("placements", ("itemId", "x", "y", "angle", "roomId", "iconScale")),
+        ("placements", ("itemId", "x", "y", "angle", "roomId", "iconScale", "openingId")),
     ]:
         rows = payload.get(group, [])
         check(isinstance(rows, list), group, "应为列表")
-        if group == "placements" and group in payload:
-            db.execute(
-                "UPDATE furniture SET placed=0 WHERE houseId=? AND placed=1 AND removedAt IS NULL",
-                (house,),
-            )
         for row in rows:
             fields(row, allowed, group)
             if group == "walls":
@@ -44,7 +42,7 @@ def geometry(db, house, payload):
                     "wallId",
                     "门窗或墙体引用无效",
                 )
-                openings.add(key)
+                openings[key] = row.get("type")
                 if "width" in row:
                     check(0 < number(row["width"], "width") <= 30, "width", "门窗宽度无效")
                 if "side" in row:
@@ -82,6 +80,16 @@ def geometry(db, house, payload):
                         )
                 room = row.get("roomId")
                 scale = icon_scale(row.get("iconScale", 100))
+                if "openingId" in row:
+                    opening = identifier(row["openingId"], "openingId")
+                    curtain = db.execute(
+                        """SELECT 1 FROM furniture JOIN furniture_types USING (houseId,typeId)
+                        WHERE houseId=? AND itemId=? AND removedAt IS NULL AND icon='curtain'""",
+                        (house, key),
+                    ).fetchone()
+                    check(curtain and openings.get(opening) == "window" and opening not in curtain_windows,
+                          "openingId", "窗帘应挂在尚未配置窗帘的窗户上")
+                    curtain_windows.add(opening)
                 check(
                     room is None
                     or db.execute(
@@ -97,6 +105,12 @@ def geometry(db, house, payload):
                     (row["x"], row["y"], row["angle"], room, scale, house, key),
                 )
                 check(updated.rowcount, "itemId", "物品引用无效")
+        if group == "placements" and group in payload:
+            db.execute(
+                """UPDATE furniture SET placed=0 WHERE houseId=? AND placed=1 AND removedAt IS NULL
+                AND itemId NOT IN (SELECT value FROM json_each(?))""",
+                (house, json.dumps(list(placed))),
+            )
         result[group] = rows
     result["roomOutlines"] = room_outlines(db, house, payload.get("roomOutlines", []), result["walls"])
     if "referenceItems" in payload:

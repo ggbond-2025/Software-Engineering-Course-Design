@@ -9,10 +9,11 @@ from starlette.requests import Request
 
 from backend.api.auth import digest
 from backend.core.database import initialize, save_type, transaction, types_by_id
-from backend.api.devices import scan
+from backend.api.devices import remap, scan, view
 from backend.api.gateways import claim
 from backend.api.houses import accept, invite, remove_member, revoke
 from backend.models.validation import Problem
+from backend.services.ledger import export_file, items
 from gateway.simulator import Station
 
 
@@ -187,3 +188,42 @@ class ClaimTests(unittest.TestCase):
                 ).fetchone()[0],
                 1,
             )
+
+    def test_pending_read_and_ledger_project_active_binding(self):
+        house = claim(self.payload, self.request)["houseId"]
+        with transaction(True) as db:
+            db.execute("""UPDATE gateways SET inventory=
+                '[{"childId":"light","name":"现场灯","type":"lamp"}]' WHERE id='unit'""")
+            pending = scan(db, house, register=False)
+            self.assertEqual(items(db, house), [])
+            self.assertEqual(pending["pending"][0]["childId"], "light")
+            self.assertEqual(scan(db, house)["pending"], [])
+            item = items(db, house)[0]
+            self.assertTrue(item["connected"])
+            self.assertTrue(item["enabled"])
+            self.assertFalse(item["placed"])
+            self.assertFalse(view(db, house, "admin")[0]["placed"])
+            self.assertNotIn("connected", export_file(db, house)["items"][0])
+            db.execute("UPDATE gateways SET seen=0 WHERE id='unit'")
+            self.assertTrue(items(db, house)[0]["connected"])
+            db.execute("UPDATE bindings SET active=0 WHERE houseId=?", (house,))
+            self.assertFalse(items(db, house)[0]["connected"])
+
+    def test_remap_from_missing_child_checks_expected_target_mapping(self):
+        house = claim(self.payload, self.request)["houseId"]
+        with transaction(True) as db:
+            db.execute("""UPDATE gateways SET inventory='[
+                {"childId":"original","name":"原灯","type":"lamp"},
+                {"childId":"replacement","name":"新灯","type":"lamp"}]' WHERE id='unit'""")
+            original, target = scan(db, house)["children"]
+            db.execute("""UPDATE gateways SET inventory=
+                '[{"childId":"replacement","name":"新灯","type":"lamp"}]' WHERE id='unit'""")
+            db.execute("DELETE FROM mappings WHERE id=?", (target["mapping"],))
+        request = dict(deviceId=original["deviceId"], previousMapping=original["mapping"],
+                       childId=target["childId"], targetMapping=target["mapping"])
+        with self.assertRaisesRegex(Problem, "目标映射已变更"):
+            remap(request, self.request)
+        request["targetMapping"] = None
+        self.assertEqual(remap(request, self.request)["deviceId"], original["deviceId"])
+        with transaction() as db:
+            self.assertEqual(scan(db, house, register=False)["children"][0]["deviceId"], original["deviceId"])

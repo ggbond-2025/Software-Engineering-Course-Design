@@ -134,7 +134,7 @@ def initialize():
             },
             "scene_actions": {"reason": "TEXT", "failure": "TEXT", "timeoutAt": "REAL",
                               "onlyIfVacant": "INTEGER NOT NULL DEFAULT 0"},
-            "triggers": {"direction": "TEXT NOT NULL DEFAULT 'above'"},
+            "triggers": {"direction": "TEXT NOT NULL DEFAULT 'above'", "roomId": "TEXT"},
             "state_logs": {"commandId": "TEXT"},
             "commands": {"source": "TEXT", "confirmedAt": "REAL", "confirmedValues": "TEXT", "timedOutAt": "REAL"},
             "scenes": {"version": "INTEGER NOT NULL DEFAULT 1"},
@@ -147,6 +147,12 @@ def initialize():
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
         db.execute("""CREATE TRIGGER IF NOT EXISTS furniture_room_changed
             AFTER UPDATE OF roomId ON furniture WHEN OLD.roomId IS NOT NEW.roomId
+            BEGIN
+                UPDATE furniture SET roomRevision=OLD.roomRevision+1
+                WHERE houseId=NEW.houseId AND itemId=NEW.itemId;
+            END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS furniture_placement_changed
+            AFTER UPDATE OF placed ON furniture WHEN OLD.placed IS NOT NEW.placed AND OLD.roomId IS NEW.roomId
             BEGIN
                 UPDATE furniture SET roomRevision=OLD.roomRevision+1
                 WHERE houseId=NEW.houseId AND itemId=NEW.itemId;

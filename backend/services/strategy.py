@@ -13,15 +13,24 @@ def single(db, house, user, device, values, request_id, retry=False, source="man
 
 
 def save_scene(db, house, user, payload, scene_id=None):
+    prior_scene = None
     if scene_id is not None:
-        check(store.active_scene(db, house, scene_id), "scene", "找不到场景", 404)
+        prior_scene = store.active_scene(db, house, scene_id)
+        check(prior_scene, "scene", "找不到场景", 404)
     name = string(payload.get("name"), "name")
     actions = payload.get("actions")
-    control.check_scene_targets(db, house, user, policy.plan_actions(actions, 0))
+    plan = policy.plan_actions(actions, 0)
     trigger = payload.get("trigger")
+    prior_trigger = store.scene_trigger(db, scene_id) if prior_scene else None
+    room = None
     if trigger is not None:
-        fields(trigger, ("deviceId", "metric", "above", "below"), "trigger")
-        control.device_row(db, house, trigger.get("deviceId"))
+        fields(trigger, ("deviceId", "metric", "above", "below", "roomId"), "trigger")
+        sensor = string(trigger.get("deviceId"), "deviceId")
+        if "roomId" in trigger:
+            room = string(trigger["roomId"], "roomId")
+        elif prior_trigger and prior_trigger.get("roomId"):
+            room = prior_trigger["roomId"]
+            trigger = dict(trigger, roomId=room)
         check(
             trigger.get("metric") in control.SAMPLE_METRICS,
             "metric",
@@ -30,6 +39,20 @@ def save_scene(db, house, user, payload, scene_id=None):
         check(("above" in trigger) != ("below" in trigger), "trigger", "请选择一个阈值方向")
         direction = "below" if "below" in trigger else "above"
         number(trigger[direction], direction)
+        if trigger != prior_trigger:
+            control.check_configuration_device(db, house, sensor, "trigger", room)
+            check(control.device_row(db, house, sensor)["roomId"], "trigger", "触发设备尚未分房", 409)
+    previous = []
+    if prior_scene and (room is None or room == (prior_trigger or {}).get("roomId")):
+        previous = policy.plan_actions(json.loads(prior_scene["actions"]), 0)
+    for action in plan:
+        if action in previous:
+            previous.remove(action)
+            continue
+        control.check_configuration_device(db, house, action["deviceId"], room=room)
+        control.check_scene_targets(db, house, user, [action])
+        if "climate" in action["settings"] or action["onlyIfVacant"]:
+            check(control.device_row(db, house, action["deviceId"])["roomId"], "deviceId", "请选已分房的设备", 409)
     prior = store.scene_timer(db, scene_id) if scene_id else None
     scheduled_at = payload.get("scheduledAt")
     if scheduled_at is not None:

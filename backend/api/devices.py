@@ -40,6 +40,7 @@ def view(db, house, user):
                 name=row["name"],
                 icon=row["icon"],
                 roomId=row["roomId"],
+                placed=bool(row["placed"]),
                 enabled=bool(row["enabled"]),
                 mapping=r["id"] if r else None,
                 childId=r["childId"] if r else None,
@@ -127,7 +128,9 @@ def candidates(db, b, child):
         (SELECT 1 FROM mappings m WHERE m.binding=? AND m.deviceId=d.deviceId)""",
         (b["houseId"], child["type"], b["id"]),
     )
-    return types, [dict(deviceId=r["deviceId"], name=r["name"]) for r in rows]
+    return types, [
+        dict(deviceId=r["deviceId"], name=r["name"], roomId=r["roomId"]) for r in rows
+    ]
 
 
 def attach(db, b, child, device, type_id):
@@ -158,40 +161,54 @@ def attach(db, b, child, device, type_id):
     return device
 
 
-def scan(db, house):
+def scan(db, house, *, register=True):
     b = binding(db, house)
     if not b or b["inventory"] is None or b["seen"] <= time.time() - LEASE:
-        return {"pending": [], "synced": False}
+        return {"pending": [], "children": [], "binding": b["id"] if b else None, "synced": False}
     pending = []
+    children = []
     for c in json.loads(b["inventory"]):
         args = (b["id"], c["childId"])
-        if db.execute(
-            "SELECT 1 FROM mappings WHERE binding=? AND childId=?", args
-        ).fetchone():
+        linked = db.execute(
+            """SELECT m.id AS mapping,m.deviceId,f.name AS itemName
+               FROM mappings m JOIN devices d ON d.houseId=? AND d.deviceId=m.deviceId
+               JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
+               WHERE m.binding=? AND m.childId=?""",
+            (house, *args),
+        ).fetchone()
+        if linked:
+            children.append(dict(c, **dict(linked)))
             continue
         removed = db.execute(
             "SELECT 1 FROM deleted_children WHERE houseId=? AND gatewayId=? AND childId=?",
             (house, b["gatewayId"], c["childId"]),
         ).fetchone()
         types, items = candidates(db, b, c)
-        if not removed and len(types) == 1 and not items:
-            attach(db, b, c, None, types[0])
-        else:
-            reassign = [
+        if register and not removed and len(types) == 1 and not items:
+            device = attach(db, b, c, None, types[0])
+            linked = route(db, house, device)
+            children.append(dict(c, mapping=linked["id"], deviceId=device, itemName=c["name"]))
+            continue
+        entry = dict(
+            c,
+            removed=bool(removed),
+            types=types,
+            candidates=items,
+            reassign=[
                 dict(deviceId=r["deviceId"], mapping=r["id"])
                 for r in db.execute(ROUTE + " AND b.id=?", (b["id"],))
                 if device_row(db, house, r["deviceId"])["icon"] == c["type"]
-            ]
-            pending.append(
-                dict(
-                    **c,
-                    removed=bool(removed),
-                    types=types,
-                    candidates=items,
-                    reassign=reassign,
-                )
-            )
-    return {"pending": pending, "synced": True}
+            ],
+        )
+        pending.append(entry)
+        children.append(entry)
+    return {"pending": pending, "children": children, "binding": b["id"], "synced": True}
+
+
+@router.get("/house/gateway/pending")
+def pending_devices(request: Request):
+    with transaction() as db:
+        return scan(db, session(db, request, True)["houseId"], register=False)
 
 
 @router.post("/house/gateway/sync")
@@ -206,6 +223,7 @@ def identify(payload: dict, request: Request):
         house = session(db, request, True)["houseId"]
         b = binding(db, house)
         check(b and b["seen"] > time.time() - LEASE, "gateway", "网关离线或已解绑", 409)
+        check(payload.get("binding", b["id"]) == b["id"], "gateway", "网关已变更，请重新选择", 409)
         child = next(
             (
                 c
@@ -259,7 +277,8 @@ def remap(payload: dict, request: Request):
         old = route(db, house, dev)
         b = binding(db, house)
         check(
-            old and old["id"] == payload.get("previousMapping"),
+            b and old and old["id"] == payload.get("previousMapping")
+            and payload.get("binding", b["id"]) == b["id"],
             "mapping",
             "原映射已变更",
             409,
@@ -298,13 +317,14 @@ def remap(payload: dict, request: Request):
             "SELECT id FROM mappings WHERE binding=? AND childId=?",
             (b["id"], child["childId"]),
         ).fetchone()
-        if target:
+        if target or "targetMapping" in payload:
             check(
-                payload.get("targetMapping") == target[0],
+                payload.get("targetMapping") == (target[0] if target else None),
                 "mapping",
                 "目标映射已变更，请重新选择",
                 409,
             )
+        if target:
             db.execute("DELETE FROM mappings WHERE id=?", (target[0],))
             audit(db, house, "mapping", target[0], None)
         db.execute("DELETE FROM mappings WHERE id=?", (old["id"],))

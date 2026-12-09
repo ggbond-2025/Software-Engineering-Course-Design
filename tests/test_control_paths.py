@@ -109,10 +109,90 @@ class ControlPaths(unittest.TestCase):
         self.assertEqual(self.api("GET", route), dict(updated, id=scene))
         self.assertEqual(self.api("GET", "scenes"), [{"id": scene, "name": "晚间阅读"}])
 
-    def query(self, sql):
+    def test_new_configuration_requires_placed_and_mapped_devices(self):
+        child, mapped = self.add("lamp", snapshot=False)
+        unlinked = self.api("POST", "furniture", {
+            "name": "仅在图上", "typeId": "lamp", "roomId": "kids", "x": 1, "y": 1, "placed": True,
+        }, expected=201)
+        room_url = "house/rooms/kids/environment"
+
+        def config(device, expected):
+            device_id = device["deviceId"]
+            self.api("POST", "grants", {"username": "member", "kind": "device", "target": device_id}, expected=expected)
+            self.api("PUT", room_url, {"lights": [device_id]}, expected=expected)
+            return self.api("POST", "scenes", {"name": "设备资格", "actions": [
+                {"deviceId": device_id, "values": {"power": True}},
+            ]}, expected=expected)
+
+        config(unlinked, 409)
+        self.move(mapped, "kids", placed=False)
+        config(mapped, 409)
+        self.move(mapped, "kids")
+        scene = config(mapped, 200)["id"]
+        self.station.act({"action": "snapshot", "childId": child["childId"]})
+        run = self.run_scene(scene)["id"]
+        self.move(mapped, "kids", placed=False)
+        self.station.tick()
+        self.result(run, ["denied"])
+        self.assertEqual(child["deliveries"], 0)
+        self.assertEqual(self.api("GET", room_url)["rules"]["lights"], [mapped["deviceId"]])
+        self.api("PUT", room_url, {"lights": []})
+
+    def test_room_policy_does_not_follow_a_relocated_source_or_target(self):
+        source, sensor = self.add("lamp")
+        target, device = self.add("lamp", "living")
+        actions = [{"deviceId": device["deviceId"], "values": {"power": True}, "delay": 0.7}]
+        trigger = {"deviceId": sensor["deviceId"], "metric": "temperature", "above": 28, "roomId": "kids"}
+        data = {"name": "儿童房策略", "actions": actions, "trigger": trigger}
+        self.api("POST", "scenes", data, expected=409)
+        self.move(device, "kids")
+        scene = self.api("POST", "scenes", data)["id"]
+        self.assertEqual(self.api("GET", "scenes/" + scene)["trigger"], trigger)
+        self.station.act({"action": "sample", "childId": source["childId"], "values": {"temperature": 32}})
+        run = self.query("SELECT id FROM scene_runs WHERE sceneId=?", (scene,))[0][0]
+        self.move(device, "living")
+        self.result(run, ["denied"])
+        self.station.tick()
+        self.assertEqual(target["deliveries"], 0)
+        policies = self.api("GET", "house/rooms/kids/environment")["policies"]
+        self.assertEqual(policies[0]["id"], scene)
+        self.assertIn("执行目标", policies[0]["issue"])
+        self.move(sensor, "living")
+        self.assertIn("读数来源", self.api("GET", "house/rooms/kids/environment")["policies"][0]["issue"])
+        self.assertEqual(self.api("GET", "house/rooms/living/environment")["policies"], [])
+        self.api("DELETE", "scenes/" + scene + "/trigger", expected=204)
+
+    def test_same_room_replacement_invalidates_old_samples_not_unchanged_geometry(self):
+        sensor, device = self.add("lamp")
+        room_url = "house/rooms/kids/environment"
+        floor_url = "houses/home/layout"
+        floor = self.api("GET", floor_url)
+
+        def report(value):
+            self.station.act({"action": "sample", "childId": sensor["childId"], "values": {"temperature": value}})
+
+        def revision():
+            return self.query("SELECT roomRevision FROM furniture WHERE houseId='home' AND itemId=?", (device["itemId"],))[0][0]
+
+        report(30)
+        original = revision()
+        self.api("PUT", floor_url, floor)
+        self.assertEqual(revision(), original)
+        self.assertEqual(self.api("GET", room_url)["readings"]["temperature"], 30)
+        self.station.act({"action": "hold-sample", "childId": sensor["childId"]})
+        self.api("PUT", floor_url, dict(floor, placements=[]))
+        self.api("PUT", floor_url, floor)
+        self.assertEqual(revision(), original + 2)
+        self.assertNotIn("temperature", self.api("GET", room_url)["readings"])
+        with self.assertRaises(ValueError):
+            self.station.act({"action": "release-sample"})
+        report(32)
+        self.assertEqual(self.api("GET", room_url)["readings"]["temperature"], 32)
+
+    def query(self, sql, parameters=()):
         db = sqlite3.connect(self.database)
         try:
-            return db.execute(sql).fetchall()
+            return db.execute(sql, parameters).fetchall()
         finally:
             db.close()
 
@@ -129,7 +209,7 @@ class ControlPaths(unittest.TestCase):
             self.station.act({"action": "snapshot", "childId": child["childId"]})
         return child, device
 
-    def move(self, device, room):
+    def move(self, device, room, placed=True):
         self.api(
             "PUT",
             "furniture/" + device["itemId"],
@@ -140,7 +220,7 @@ class ControlPaths(unittest.TestCase):
                 "y": 0,
                 "angle": 0,
                 "enabled": True,
-                "placed": False,
+                "placed": placed,
             },
         )
 
@@ -391,7 +471,7 @@ class ControlPaths(unittest.TestCase):
         self.assertEqual(self.api("GET", "scene-runs/" + run)["firstStatus"], "success")
         self.api("PUT", "furniture/" + lamp["itemId"], {
             "name": lamp["name"], "roomId": "kids", "x": 0, "y": 0, "angle": 0,
-            "enabled": False, "placed": False,
+            "enabled": False, "placed": True,
         })
         self.station.act({"action": "reject-next", "childId": second["childId"]})
         run = self.run_scene(scene)["id"]

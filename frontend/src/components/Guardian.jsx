@@ -57,7 +57,7 @@ function EventCard({ event, busy, select, action }) {
   </article>;
 }
 
-export function Guardian({ info, devices, registry, select }) {
+export function Guardian({ info, devices, registry, select, mode = "daily" }) {
   const house = info.houseId;
   const [data, setData] = useState(null);
   const [advice, setAdvice] = useState([]);
@@ -67,7 +67,7 @@ export function Guardian({ info, devices, registry, select }) {
   const [busy, setBusy] = useState(false);
   const [adviceOpen, showAdvice] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
-  const manage = info.role === "admin";
+  const settings = mode === "settings" && info.role === "admin";
   async function read() {
     return api("guard", { house });
   }
@@ -76,14 +76,14 @@ export function Guardian({ info, devices, registry, select }) {
     const stop = observeVisible(async () => {
       try {
         const current = await api("guard", { house });
-        const proposals = manage && adviceOpen ? await api("guard/scene-advice", { house }) : [];
+        const proposals = settings && adviceOpen ? await api("guard/scene-advice", { house }) : [];
         if (active) { setData(current); setAdvice(proposals); }
       } catch (failure) {
         if (active) setError(failure.message);
       }
     });
     return () => { active = false; stop(); };
-  }, [house, manage, adviceOpen]);
+  }, [house, settings, adviceOpen]);
 
   async function action(route, body, method = "POST") {
     if (busy) return;
@@ -93,7 +93,8 @@ export function Guardian({ info, devices, registry, select }) {
     try {
       const result = await api("guard/" + route, { house, method, body });
       setData(await read());
-      if (manage && adviceOpen) setAdvice(await api("guard/scene-advice", { house }));
+      if (settings && adviceOpen) setAdvice(await api("guard/scene-advice", { house }));
+      if (route === "config") setNotice("已保存巡检目标。");
       if (result.inspectionId) setNotice("已确认家中无人，已完成巡检。");
       if (result.cancelled) setNotice("已取消本轮离家确认。");
       if (result.status === "approve") setNotice("已保存原场景的新版本。");
@@ -110,7 +111,7 @@ export function Guardian({ info, devices, registry, select }) {
     <ErrorNotice error={error} />
     {notice && <p role="status" className="notice">{notice}</p>}
     {data && <>
-      <section className="service-card">
+      {!settings && <section className="service-card">
         <h3>全家离家确认</h3>
         <ul>{Object.entries(data.presence).map(([name, status]) =>
           <li key={name}>{name} · {presenceLabels[status]}</li>)}</ul>
@@ -122,12 +123,12 @@ export function Guardian({ info, devices, registry, select }) {
         <p className="service-meta">{({ waiting: "等待成员标记离家", pending: "等待最后一位标记者确认", confirmed: "本轮已确认",
           cancelled: "本轮已取消" })[data.departureStatus]}</p>
         {data.inspection && <p>最近巡检 {date(data.inspection.at)} · {data.inspection.username}</p>}
-      </section>
-      {data.config && <details className="service-card equipment-disclosure">
-        <summary>巡检目标</summary>
+      </section>}
+      {settings && data.config && <section className="service-card">
+        <h3>巡检目标</h3>
         <GuardSetup initial={data.config} devices={devices} busy={busy} change={(body) => action("config", body, "PUT")} />
-      </details>}
-      <section className="service-card">
+      </section>}
+      {!settings && <section className="service-card">
         <h3>巡检与设备事件</h3>
         <details className="equipment-disclosure">
           <summary>提醒设置</summary>
@@ -142,8 +143,8 @@ export function Guardian({ info, devices, registry, select }) {
         {data.events.filter((event) => event.reminded || showHidden).map((event) =>
           <EventCard key={event.id} event={event} busy={busy} select={select} action={action} />)}
         {!data.events.some((event) => event.reminded || showHidden) && <p>暂无待显示事件</p>}
-      </section>
-      {manage && <details className="service-card equipment-disclosure" onToggle={(event) => showAdvice(event.currentTarget.open)}>
+      </section>}
+      {settings && <details className="service-card equipment-disclosure" onToggle={(event) => showAdvice(event.currentTarget.open)}>
         <summary>共享场景建议</summary>
         {!advice.length && <p>暂无可审批的场景建议</p>}
         {advice.map((item) => <article className="device-row" key={item.id}>

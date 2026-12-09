@@ -32,6 +32,7 @@ def set_configuration(db, house, room, user, payload):
         low, high = (18, 22) if config["season"] == "winter" else (24, 28)
         check(low <= number(config["fixedTarget"], "fixedTarget") <= high,
               "fixedTarget", "固定目标超出本季范围")
+    previous = configuration(db, house, room)
     seen = set()
     for group, keys in (("lights", ("power", "brightness")), ("climate", ("power", "acMode", "roomTemperature")),
                         ("fans", ("power",))):
@@ -39,12 +40,14 @@ def set_configuration(db, house, room, user, payload):
         check(isinstance(ids, list) and len(ids) <= 100, group, "请在本房间选择目标设备")
         for device in ids:
             check(isinstance(device, str) and device not in seen, group, "目标无效或重复")
+            seen.add(device)
+            if device in previous[group]:
+                continue
+            control.check_configuration_device(db, house, device, group, room)
             row = control.device_row(db, house, device)
             caps = control.allowed(db, row, user)
-            check(row["roomId"] == room and not row["removedAt"] and
-                  all(key in caps and caps[key]["access"] == "readWrite" for key in keys) and
+            check(all(key in caps and caps[key]["access"] == "readWrite" for key in keys) and
                   (group != "fans" or row["icon"] == "exhaustFan"), group, "请选择本房间内支持该策略的设备")
-            seen.add(device)
     if not seen:
         db.execute("DELETE FROM room_rules WHERE houseId=? AND roomId=?", (house, room))
     else:
@@ -110,7 +113,7 @@ def evaluate(db, rule_row, now):
     for group in ("lights", "climate", "fans"):
         for target in rule[group]:
             route = store.route(db, house, target)
-            if (not control.ready(route) or not route["enabled"] or route["removedAt"] or
+            if (not control.ready(route) or not route["placed"] or not route["enabled"] or route["removedAt"] or
                     route["roomId"] != room or store.pending_command(db, house, target)):
                 continue
             state = store.last_state(db, house, target)

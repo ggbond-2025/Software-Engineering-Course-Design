@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, requestId } from "../api/client";
 import { Assistant } from "./Assistant";
 import { SceneForm } from "./SceneForm";
+import { candidateLabel, eligibleDevice } from "./deviceEligibility";
 import { ErrorNotice, Field } from "./ui";
 import { observeVisible } from "../stores/useDevices";
 
@@ -114,7 +115,7 @@ function SceneRun({ result, registry }) {
   </div>;
 }
 
-function SceneCard({ scene, call, edit, registry }) {
+function SceneCard({ scene, call, edit, registry, useScene }) {
   const [history, setHistory] = useState(null);
   const [historyOpen, showHistory] = useState(false);
   const [run, setRun] = useState(null);
@@ -159,10 +160,11 @@ function SceneCard({ scene, call, edit, registry }) {
   }
   return <article className="scene-card">
     <div className="scene-list-actions">
-      <button aria-disabled={busy} onClick={() => { if (!busy) start(); }}>运行{scene.name}</button>
+      {useScene ? <button aria-disabled={busy} onClick={() => { if (!busy) start(); }}>运行{scene.name}</button>
+        : <strong>{scene.name}</strong>}
       {edit && <button aria-label={"编辑场景 " + scene.name} onClick={edit}>编辑</button>}
-      <button aria-expanded={historyOpen} aria-label={"运行历史 " + scene.name}
-        onClick={() => showHistory(!historyOpen)}>运行历史</button>
+      {useScene && <button aria-expanded={historyOpen} aria-label={"运行历史 " + scene.name}
+        onClick={() => showHistory(!historyOpen)}>运行历史</button>}
     </div>
     <ErrorNotice error={error} />
     {historyOpen && <div className="scene-history">
@@ -327,13 +329,12 @@ export function Control({ device, house, registry, hideId = false }) {
   );
 }
 
-export function Equipment({ info, devices, onChange, registry, view = "equipment" }) {
+export function Equipment({ info, devices, onChange, registry, rooms = [], pendingCount = 0, openLedger, view = "equipment" }) {
   const house = info.houseId,
     manage = info.role === "admin";
   const full = view === "equipment";
-  const MemberAccess = full ? "details" : "section";
-  const [pending, setPending] = useState([]),
-    [gateway, setGateway] = useState(null),
+  const availableDevices = devices.filter(eligibleDevice);
+  const [gateway, setGateway] = useState(null),
     [members, setMembers] = useState([]),
     [grants, setGrants] = useState([]);
   const [scenes, setScenes] = useState([]),
@@ -405,7 +406,6 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
   ));
   async function sync() {
     const r = await call("house/gateway/sync", "POST");
-    setPending(r.pending);
     setNotice(r.synced ? "已同步本次清单" : "清单待同步");
   }
   async function openScene(id) {
@@ -427,9 +427,22 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
       setError(failure.message);
     }
   }
-  const memberAuthorization = manage && (
-    <MemberAccess className={full ? "service-card equipment-management" : "service-card"}>
-      {full ? <summary>成员授权</summary> : <h2>成员授权</h2>}
+  const grantOptions = [
+    ["设备", "device", availableDevices.map((device) => [device.deviceId,
+      candidateLabel(device, info.rooms)])],
+    ["房间", "room", rooms.map((room) => [room.roomId, room.name])],
+    ["场景", "scene", scenes.map((scene) => [scene.id, scene.name])],
+  ];
+  function grantName(grant) {
+    const group = grantOptions.find(([, kind]) => kind === grant.kind);
+    const option = group?.[2].find(([id]) => id === grant.target);
+    if (option) return option[1];
+    return (grant.kind === "device" ? devices.find((device) => device.deviceId === grant.target)?.name
+      : info.rooms.find((room) => room.roomId === grant.target)?.name) ?? "目标已不可用";
+  }
+  const memberAuthorization = manage && !full && (
+    <section className="service-card">
+      <h2>成员授权</h2>
       <form
         className="equipment-form"
         onSubmit={(e) =>
@@ -443,27 +456,26 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
           })
         }
       >
-        <select name="username" aria-label="授权成员">
-          {members.map((m) => (
-            <option key={m.username}>{m.username}</option>
-          ))}
-        </select>
-        <select name="scope" aria-label="授权目标">
-          {[
-            ...devices.map((d) => ["device", d.deviceId, d.name]),
-            ...info.rooms.map((r) => ["room", r.roomId, r.name]),
-            ...(!full ? scenes.map((s) => ["scene", s.id, s.name]) : []),
-          ].map(([k, id, l]) => (
-            <option key={k + id} value={JSON.stringify([k, id])}>
-              {l}
-            </option>
-          ))}
-        </select>
-        <button>添加授权</button>
+        <Field label="授权成员"><select name="username" defaultValue="" required>
+          <option value="" disabled>请选择成员</option>
+          {members.map((member) => <option key={member.username}>{member.username}</option>)}
+        </select></Field>
+        <Field label="授权目标"><select name="scope" defaultValue="" required>
+          <option value="" disabled>请选择目标</option>
+          {grantOptions.map(([label, kind, choices]) => choices.length > 0 &&
+            <optgroup key={kind} label={label}>
+              {choices.map(([id, name]) => <option key={id} value={JSON.stringify([kind, id])}>
+                {name}
+              </option>)}
+            </optgroup>)}
+        </select></Field>
+        <button disabled={!members.length || !grantOptions.some(([, , choices]) => choices.length)}>添加授权</button>
       </form>
-      {grants.filter((g) => !full || g.kind !== "scene").map((g) => (
+      {grants.map((g) => (
         <p key={g.id}>
-          {g.username} · {g.target}{" "}
+          {g.username} · {grantName(g)}
+          {!grantOptions.some(([, kind, choices]) => kind === g.kind && choices.some(([id]) => id === g.target)) &&
+            <span className="service-meta"> · 当前不可用 </span>}{" "}
           <button
             onClick={() => act(() => call("grants/" + g.id, "DELETE"))}
           >
@@ -471,7 +483,7 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
           </button>
         </p>
       ))}
-    </MemberAccess>
+    </section>
   );
   return (
     <div className={full ? "access-page equipment equipment-full" : "access-page equipment equipment-embedded"}>
@@ -496,14 +508,14 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
             </div>
             {gateway?.binding && <button className="primary" onClick={() => act(sync)}>同步清单</button>}
           </div>
+          {pendingCount > 0 && <button onClick={openLedger}>去台账处理 {pendingCount} 台待处理设备</button>}
           <details className="equipment-disclosure" open={!!gateway && !gateway.binding}>
             <summary>{gateway?.binding ? "网关设置" : "绑定网关"}</summary>
             <form
               className="equipment-form equipment-form-single"
               onSubmit={(e) =>
                 form(e, async (v) => {
-                  const r = await call("house/gateway/replace", "POST", v);
-                  setPending(r.pending);
+                  await call("house/gateway/replace", "POST", v);
                 })
               }
             >
@@ -512,56 +524,11 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
               </Field>
               <button className={gateway?.binding ? undefined : "primary"}>绑定替换网关</button>
             </form>
-            {devices.filter((d) => d.mapping).length > 1 && (
-              <form
-                className="equipment-form"
-                onSubmit={(e) =>
-                  form(e, async (v) => {
-                    const previous = devices.find(
-                        (d) => d.deviceId === v.original,
-                      ),
-                      target = devices.find((d) => d.deviceId === v.target);
-                    await call("house/gateway/remap", "POST", {
-                      deviceId: previous.deviceId,
-                      previousMapping: previous.mapping,
-                      childId: target.childId,
-                      targetMapping: target.mapping,
-                    });
-                    await sync();
-                  })
-                }
-              >
-                <Field label="保留逻辑设备">
-                  <select name="original">
-                    {devices
-                      .filter((d) => d.mapping)
-                      .map((d) => (
-                        <option value={d.deviceId} key={d.deviceId}>
-                          {d.name}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <Field label="改指现场电器">
-                  <select name="target">
-                    {devices
-                      .filter((d) => d.mapping)
-                      .map((d) => (
-                        <option value={d.deviceId} key={d.deviceId}>
-                          {d.name} · {d.childId.slice(-6)}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-                <button>确认改指并释放原关联</button>
-              </form>
-            )}
             {gateway?.binding && (
               <button
                 onClick={() =>
                   act(async () => {
                     await call("house/gateway", "DELETE");
-                    setPending([]);
                   })
                 }
               >
@@ -569,69 +536,6 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
               </button>
             )}
           </details>
-        </section>
-      )}
-      {full && manage && gateway?.binding && pending.length > 0 && (
-        <section className="service-card">
-          <h2>待指认电器</h2>
-          {pending.map((c) => (
-            <form
-              className="equipment-form equipment-pending"
-              key={c.childId}
-              onSubmit={(e) =>
-                form(e, async (v) => {
-                  const [kind, id] = JSON.parse(v.choice);
-                  if (kind === "remap") {
-                    const old = c.reassign.find((m) => m.deviceId === id);
-                    await call("house/gateway/remap", "POST", {
-                      deviceId: id,
-                      previousMapping: old.mapping,
-                      childId: c.childId,
-                    });
-                  } else
-                    await call("house/gateway/map", "POST", {
-                      childId: c.childId,
-                      [kind]: id,
-                      rejoin: c.removed,
-                    });
-                  await sync();
-                })
-              }
-            >
-              <span><b>{c.name}</b> <small className="service-meta">{c.childId.slice(-6)}</small></span>
-              <select name="choice" aria-label="指认台账" defaultValue="" required>
-                <option value="" disabled>选择关联方式</option>
-                {!c.removed &&
-                  c.candidates.map((d) => (
-                    <option
-                      key={d.deviceId}
-                      value={JSON.stringify(["deviceId", d.deviceId])}
-                    >
-                      {d.name} · 原编号 {d.deviceId.slice(-6)}
-                    </option>
-                  ))}
-                {!c.removed &&
-                  c.reassign?.map((m) => (
-                    <option
-                      key={m.mapping}
-                      value={JSON.stringify(["remap", m.deviceId])}
-                    >
-                      改指原设备 · {m.deviceId.slice(-6)}
-                    </option>
-                  ))}
-                {c.types.map((t) => (
-                  <option key={t} value={JSON.stringify(["typeId", t])}>
-                    新建 · {t}
-                  </option>
-                ))}
-              </select>
-              {c.types.length ? (
-                <button>{c.removed ? "确认重新接入" : "确认指认"}</button>
-              ) : (
-                <span>待配置模板</span>
-              )}
-            </form>
-          ))}
         </section>
       )}
       {full && <section className="service-card">
@@ -686,25 +590,24 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
           </details>
         )}
       </section>}
-      {!full && memberAuthorization}
+      {memberAuthorization}
       <section className="service-card">
         <h2>场景</h2>
         {!scenes.length && <p className="service-meta equipment-empty">暂无已保存场景</p>}
         <div className="equipment-scene-actions">
           {scenes.map((scene) => (
-            <SceneCard key={scene.id} scene={scene} call={call} registry={registry}
+            <SceneCard key={scene.id} scene={scene} call={call} registry={registry} useScene={full}
               edit={!full && manage ? () => openScene(scene.id) : undefined} />
           ))}
         </div>
         {!full && manage && (
           <button className="scene-new" onClick={() => setSceneEditor({})}
-            disabled={!devices.some((device) => Object.values(device.capabilities).some((cap) => cap.access === "readWrite"))}>新建场景</button>
+            disabled={!availableDevices.some((device) => device.enabled && Object.values(device.capabilities).some((cap) => cap.access === "readWrite"))}>新建场景</button>
         )}
-        {sceneEditor && <SceneForm scene={sceneEditor} devices={devices} registry={registry}
+        {sceneEditor && <SceneForm scene={sceneEditor} devices={devices} rooms={rooms} registry={registry}
           save={saveScene} close={() => setSceneEditor(null)} />}
       </section>
       {full && <Assistant house={house} devices={devices} registry={registry} onSelect={select} />}
-      {full && memberAuthorization}
       {full && manage && (
         <details className="service-card equipment-management">
           <summary>同屋业务备份</summary>
@@ -718,7 +621,6 @@ export function Equipment({ info, devices, onChange, registry, view = "equipment
                 onClick={() =>
                   act(async () => {
                     await call("house/backups/" + id + "/restore", "POST");
-                    setPending([]);
                     setNotice("业务数据已恢复，等待网关核实");
                   })
                 }

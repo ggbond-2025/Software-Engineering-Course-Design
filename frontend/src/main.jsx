@@ -12,9 +12,9 @@ function App() {
   const [info, setInfo] = useState(undefined);
   const [error, setError] = useState("");
   const [access, setAccess] = useState(false);
-  const [landingPage, setLandingPage] = useState("library");
+  const [landingPage, setLandingPage] = useState("layout");
   function applySession(next) {
-    if (!next) setLandingPage("library");
+    if (!next || next.houseId !== info?.houseId) setLandingPage("layout");
     setInfo(next);
   }
   useEffect(() => {
@@ -65,7 +65,7 @@ function App() {
           if (claimed) setAccess(true);
           applySession(next);
         }}
-        close={(page = "library") => {
+        close={(page = "layout") => {
           setLandingPage(page);
           setAccess(false);
         }}

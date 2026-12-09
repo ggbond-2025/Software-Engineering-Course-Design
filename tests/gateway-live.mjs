@@ -153,7 +153,7 @@ try {
     .click();
   await until(async () => (await api(c, "GET", "session")).role === "admin");
   const seed = await account("admin", false, "HomeAdmin123");
-  await seed.getByRole("heading", { name: "家具库" }).waitFor();
+  await seed.getByRole("heading", { name: "房屋平面图" }).waitFor();
   const ledger = await api(seed, "GET", "furniture/export");
   await api(
     a,
@@ -180,7 +180,7 @@ try {
   );
   const removed = await c.context().newPage();
   await removed.goto(base);
-  await removed.getByRole("heading", { name: "家具库" }).waitFor();
+  await removed.getByRole("heading", { name: "房屋平面图" }).waitFor();
   await a
     .locator(".member")
     .filter({ hasText: "丙" })
@@ -255,13 +255,14 @@ try {
 } finally {
   await browser.close();
   for (const proc of processes.reverse()) {
-    if (proc.exitCode === null) {
+    if (proc.exitCode === null && proc.signalCode === null) {
       const finished = once(proc, "exit");
-      proc.kill();
+      if (proc === service) proc.stdin.end();
+      else proc.kill();
       await finished;
     }
   }
-  await rm(folder, { recursive: true, force: true });
+  await rm(folder, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
 }
 
 async function verifyF4({
@@ -290,7 +291,32 @@ async function verifyF4({
   const link = async (site, childId) => physical(site, "snapshot", { childId });
   const send = (id, requestId, values) =>
     api(a, "POST", "devices/" + id + "/commands", { requestId, values }, house);
+  const manual = await api(a, "POST", "furniture", {
+    typeId: "lamp", name: "首次指认验收灯", x: 0, y: 0,
+  }, house);
   await physical(site, "add", { type: "lamp" });
+  const firstChild = (await state(site)).children[0];
+  const identifyPage = await a.context().newPage();
+  await identifyPage.goto(base);
+  await identifyPage.getByRole("button", { name: "物品台账", exact: true }).click();
+  const manualRow = identifyPage.getByRole("row").filter({ hasText: manual.name });
+  await manualRow.getByText("未接入", { exact: true }).waitFor();
+  await identifyPage.getByRole("button", { name: /编辑台账/ }).click();
+  await identifyPage.getByRole("dialog", { name: "物品台账", exact: true })
+    .getByRole("button", { name: "关闭", exact: true }).click();
+  const inspector = identifyPage.getByRole("complementary", { name: "选中项" });
+  await inspector.getByLabel("台账物品").selectOption(manual.itemId);
+  await inspector.getByLabel("选择现场设备").selectOption(firstChild.childId);
+  assert.equal(await inspector.getByRole("button", { name: "确认指认" }).isEnabled(), true);
+  await identifyPage.getByRole("button", { name: "物品台账", exact: true }).click();
+  const pendingRow = identifyPage.locator(".identification-list form").filter({ hasText: firstChild.childId.slice(-6) });
+  await pendingRow.getByText(/未指认/).waitFor();
+  await pendingRow.getByRole("combobox").selectOption(JSON.stringify(["deviceId", manual.deviceId]));
+  await pendingRow.getByRole("button", { name: "确认指认", exact: true }).click();
+  await manualRow.getByText("已启用", { exact: true }).waitFor();
+  assert.equal((await list()).find((device) => device.childId === firstChild.childId).itemId, manual.itemId);
+  await identifyPage.close();
+  console.log("台账指认通过：识别未接入物品，选择待指认电器，原物品编号保留并显示已启用。");
   await physical(site, "add", { type: "lamp" });
   const children = (await state(site)).children;
   const pending = await api(a, "POST", "house/gateway/sync", {}, house);
@@ -493,6 +519,21 @@ async function verifyF4({
     (await api(a, "GET", "houses/" + house + "/members")).members.length,
     2,
   );
+  await physical(next, "add", { type: "lamp" });
+  const spare = (await state(next)).children[1];
+  if (!(await list()).some((device) => device.childId === spare.childId)) {
+    await api(a, "POST", "house/gateway/map", { deviceId: one.deviceId, childId: spare.childId }, house);
+  }
+  const remapPage = await a.context().newPage();
+  await remapPage.goto(base);
+  await remapPage.getByRole("button", { name: "编辑房屋", exact: true }).click();
+  await remapPage.getByRole("button", { name: "物品台账", exact: true }).click();
+  const originalLedgerRow = remapPage.getByRole("row").filter({ hasText: two.itemId });
+  await originalLedgerRow.getByRole("button", { name: "编辑", exact: true }).click();
+  const editor = remapPage.getByRole("dialog", { name: "编辑物品", exact: true });
+  await editor.getByLabel("改指现场电器").selectOption(spare.childId);
+  await editor.getByRole("button", { name: "改指设备", exact: true }).click();
+  await editor.getByText(/将失去当前接入关系/).waitFor();
   const remapScene = await api(
     a,
     "POST",
@@ -514,22 +555,12 @@ async function verifyF4({
     house,
   );
   await until(async () => (await state(next)).children[0].executions === 2);
-  await physical(next, "add", { type: "lamp" });
-  const spare = (await state(next)).children[1];
-  const mapped = await list(),
-    oldMap = mapped.find((d) => d.deviceId === two.deviceId);
-  await api(
-    a,
-    "POST",
-    "house/gateway/remap",
-    {
-      deviceId: two.deviceId,
-      previousMapping: oldMap.mapping,
-      childId: spare.childId,
-      targetMapping: mapped.find((d) => d.childId === spare.childId)?.mapping,
-    },
-    house,
-  );
+  const remapped = remapPage.waitForResponse((response) => response.url().endsWith("/house/gateway/remap")
+    && response.request().method() === "POST");
+  await editor.getByRole("button", { name: "确认改指并释放原关联", exact: true }).click();
+  assert.equal((await remapped).status(), 200);
+  assert.equal((await list()).find((device) => device.deviceId === two.deviceId).childId, spare.childId);
+  await remapPage.close();
   await link(next, spare.childId);
   await until(
     async () =>
@@ -690,7 +721,7 @@ async function verifyF4({
   const copyPath = "houses/" + memberHome.houseId + "/layout";
   const exportPage = await a.context().newPage();
   await exportPage.goto(base);
-  await exportPage.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await exportPage.getByRole("button", { name: "编辑房屋", exact: true }).click();
   const gotFile = exportPage.waitForEvent("download");
   await exportPage.getByRole("button", { name: "导出完整布局" }).click();
   const layoutFile = await (await gotFile).path();
@@ -718,7 +749,7 @@ async function verifyF4({
     0,
   );
   await b.goto(base);
-  await b.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await b.getByRole("button", { name: "编辑房屋", exact: true }).click();
   const submitted = b.waitForResponse((response) =>
     response.url() === base + "/api/" + copyPath + "/import" && response.request().method() === "POST"
   );
@@ -754,7 +785,8 @@ async function verifyF4({
     }, imported.openings[index].offset * 30);
     await b.mouse.click(point.x, point.y);
     const door = b.getByRole("complementary", { name: "选中项" }).locator(".control");
-    await door.getByText(lock.deviceId, { exact: true }).waitFor();
+    await door.getByRole("heading", { name: lock.name, exact: true }).waitFor();
+    assert.equal(await b.getByLabel("户型中的物品").inputValue(), lock.itemId);
     await door.getByRole("button", { name: "开启门已上锁", exact: true }).click();
     await until(async () => (await state(independent)).children[index].values.locked);
     assert.equal((await state(independent)).children[1 - index].values.locked, false);
@@ -876,6 +908,10 @@ async function verifyF4({
   );
 
   await link(next, television.childId);
+  const restoredTv = (await list()).find((device) => device.deviceId === revived.deviceId);
+  await api(a, "PUT", "furniture/" + restoredTv.itemId, {
+    name: restoredTv.name, roomId: null, x: 6, y: 5, angle: 0, enabled: true, placed: true,
+  }, house);
   const guarded = await api(
     a,
     "POST",

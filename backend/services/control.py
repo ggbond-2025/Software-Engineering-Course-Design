@@ -34,6 +34,26 @@ def device_row(db, house, device):
     return row
 
 
+def configuration_issue(db, house, device, room=None, require_enabled=True):
+    row = store.find_device(db, house, device)
+    if not row or row["removedAt"]:
+        return "设备已移除或不属于当前房屋"
+    if not row["placed"]:
+        return "设备尚未布放到户型图"
+    if room is not None and row["roomId"] != room:
+        return "设备已不在所选房间"
+    if not store.route(db, house, device):
+        return "设备未接入网关"
+    if require_enabled and not row["enabled"]:
+        return "设备已停用"
+    return None
+
+
+def check_configuration_device(db, house, device, field="deviceId", room=None, require_enabled=True):
+    issue = configuration_issue(db, house, device, room, require_enabled)
+    check(issue is None, field, issue or "", 409)
+
+
 def allowed(db, row, user):
     house = row["houseId"]
     role = store.role(db, house, user)
@@ -137,7 +157,9 @@ def check_scene_targets(db, house, user, plan):
 
 def check_scene_condition(db, house, trigger):
     route = store.route(db, house, trigger["deviceId"])
-    if not ready(route) or not route["roomId"] or not route["enabled"] or route["removedAt"]:
+    required_room = trigger.get("roomId")
+    if (not ready(route) or not route["placed"] or not route["roomId"] or not route["enabled"]
+            or route["removedAt"] or required_room is not None and route["roomId"] != required_room):
         problem = Problem("trigger", "条件来源已失效，需核对房间、连接及本次快照", 409)
         problem.detail["code"] = "sensor_unavailable"
         raise problem
@@ -197,6 +219,9 @@ def execute_due(db, action):
     if not row["enabled"]:
         store.action_status(db, action["id"], "skipped", reason="设备已停用")
         return
+    room = check_scoped_scene_source(db, house, action["definition"])
+    check(row["placed"], "deviceId", "目标设备已收回台账", 409)
+    check(room is None or row["roomId"] == room, "roomId", "策略目标已不在原房间", 409)
     route = store.route(db, house, device)
     check(
         ready(route)
@@ -234,6 +259,18 @@ def advance(db):
     store.refresh_actions(db, now)
 
 
+def check_scoped_scene_source(db, house, definition):
+    if not definition:
+        return None
+    trigger = json.loads(definition).get("trigger")
+    if not trigger or "roomId" not in trigger:
+        return None
+    room = trigger["roomId"]
+    check_configuration_device(db, house, trigger["deviceId"], "trigger", room)
+    check(ready(store.route(db, house, trigger["deviceId"])), "trigger", "等待读数来源的有效快照", 409)
+    return room
+
+
 def deliver(db, gid, epoch):
     now = time.time()
     store.expire_commands(db, now)
@@ -251,6 +288,10 @@ def deliver(db, gid, epoch):
                     "场景权限已撤回",
                     403,
                 )
+            if cmd["sceneId"] or cmd["source"] == "environment":
+                check(row["placed"], "deviceId", "目标设备已收回台账", 409)
+                room = cmd["environmentRoom"] or check_scoped_scene_source(db, house, cmd["definition"])
+                check(room is None or row["roomId"] == room, "roomId", "策略目标已不在原房间", 409)
             check(
                 ready(route)
                 and route["id"] == cmd["mapping"]
@@ -348,6 +389,7 @@ def accept_sample(db, gid, payload):
     route = store.child_route(db, gid, payload.get("childId"))
     check(
         ready(route)
+        and route["placed"]
         and route["enabled"]
         and not route["removedAt"]
         and route["roomId"] is not None
