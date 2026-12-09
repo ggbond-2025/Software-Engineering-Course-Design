@@ -15,7 +15,10 @@ from backend.models.validation import (
 
 ITEM_QUERY = """
     SELECT i.itemId,i.typeId,i.name,i.roomId,i.x,i.y,i.angle,i.placed,i.enabled,
-           d.deviceId,t.category FROM furniture i
+           d.deviceId,t.category,EXISTS(
+               SELECT 1 FROM mappings m JOIN bindings b ON b.id=m.binding
+               WHERE b.houseId=i.houseId AND b.active=1 AND m.deviceId=d.deviceId
+           ) AS connected FROM furniture i
     JOIN furniture_types t USING(houseId,typeId)
     LEFT JOIN devices d USING(houseId,itemId) WHERE i.houseId=? AND i.removedAt IS NULL
 """
@@ -39,6 +42,7 @@ def items(db, house, room=None, category=None, keyword="", item_id=None):
         data = dict(row)
         data["placed"] = bool(data["placed"])
         data["enabled"] = bool(data["enabled"])
+        data["connected"] = bool(data["connected"])
         result.append(data)
     return result
 
@@ -79,6 +83,7 @@ def export_file(db, house):
     room_refs = {}
     for row in rows:
         del row["category"]
+        del row["connected"]
         type_refs[row["typeId"]] = types[row["typeId"]]
         if row["roomId"] is not None:
             room_refs[row["roomId"]] = rooms[row["roomId"]]

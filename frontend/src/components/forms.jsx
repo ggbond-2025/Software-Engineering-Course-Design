@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Art, CapPreview, ErrorNotice, Field } from "./ui";
 
 function decimal(value) {
@@ -241,14 +241,85 @@ export function TemplateForm({ source, catalog, save, close }) {
   );
 }
 
-export function ItemForm({ item, spec, types, rooms, registry, save, close }) {
+function TypePicker({ types, selected, select }) {
+  const fieldId = useId();
+  const listId = useId();
+  const field = useRef(null);
+  const list = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [position, setPosition] = useState(-1);
+  const search = query.trim().toLowerCase();
+  const matches = types.filter((type) => type.name.toLowerCase().includes(search) ||
+    type.category.toLowerCase().includes(search));
+  useEffect(() => {
+    if (open && position >= 0) list.current?.children[position]?.scrollIntoView({ block: "nearest" });
+  }, [open, position]);
+
+  function closeList() {
+    setOpen(false);
+    setQuery("");
+    setPosition(-1);
+  }
+  function choose(type) {
+    select(type.typeId);
+    closeList();
+  }
+  function navigate(event) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+      if (!matches.length) return;
+      if (event.key === "ArrowDown") setPosition(Math.min(position + 1, matches.length - 1));
+      else setPosition(position < 0 ? matches.length - 1 : Math.max(0, position - 1));
+      return;
+    }
+    if (!open) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (matches[position]) choose(matches[position]);
+      else if (matches.length === 1) choose(matches[0]);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeList();
+    }
+  }
+  return <div className="field type-picker">
+    <label htmlFor={fieldId}>类型模板</label>
+    <div className="type-picker-control">
+      <input id={fieldId} ref={field} role="combobox" aria-autocomplete="list" aria-expanded={open}
+        aria-controls={listId} aria-activedescendant={open && matches[position] ? listId + "-" + position : undefined}
+        placeholder="搜索模板名称或类别" autoComplete="off"
+        value={open ? query : selected?.name ?? ""}
+        onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={closeList} onKeyDown={navigate}
+        onChange={(event) => { setOpen(true); setQuery(event.target.value); setPosition(0); }} />
+      <button type="button" className="type-picker-toggle" aria-label={open ? "收起模板列表" : "展开模板列表"}
+        tabIndex={-1} onPointerDown={(event) => event.preventDefault()}
+        onClick={() => {
+          if (open) closeList();
+          else { field.current?.focus(); setOpen(true); }
+        }}><ChevronDown size={17} /></button>
+    </div>
+    <ul className="type-picker-list" ref={list} id={listId} role="listbox" aria-label="匹配的类型模板" hidden={!open}>
+      {matches.map((type, index) => <li key={type.typeId} id={listId + "-" + index}
+        role="option" aria-selected={index === position}
+        onPointerDown={(event) => event.preventDefault()} onClick={() => choose(type)}>
+        <span>{type.name}</span><small>{type.category}</small>
+      </li>)}
+      {!matches.length && <li role="presentation" className="service-meta">没有匹配的模板</li>}
+    </ul>
+  </div>;
+}
+
+export function ItemForm({ item, spec, types, rooms, registry, save, close, identification }) {
   const [typeId, setTypeId] = useState(spec?.typeId || types[0]?.typeId || "");
   const selected = spec || types.find((type) => type.typeId === typeId);
   const [form, setForm] = useState(
     item || { name: spec?.name || "", roomId: "", x: 0, y: 0, angle: 0, placed: false, enabled: true },
   );
   const { error, busy, submit } = useSave(save);
-  const change = (k, v) => setForm({ ...form, [k]: v });
+  const change = (k, v) => setForm((current) => ({ ...current, [k]: v }));
   function write(e) {
     const payload = {
       name: form.name,
@@ -264,13 +335,7 @@ export function ItemForm({ item, spec, types, rooms, registry, save, close }) {
   }
   return (
     <form onSubmit={write} className="editor">
-      {!spec && (
-        <Field label="类型模板">
-          <select required value={typeId} onChange={(e) => setTypeId(e.target.value)}>
-            {types.map((type) => <option key={type.typeId} value={type.typeId}>{type.name}</option>)}
-          </select>
-        </Field>
-      )}
+      {!spec && <TypePicker types={types} selected={selected} select={setTypeId} />}
       {selected && (
         <div className="item-summary">
           <Art model id={selected.images[0]} />
@@ -312,23 +377,24 @@ export function ItemForm({ item, spec, types, rooms, registry, save, close }) {
         ))}
       </div>
       <div className="checks">
-        <label>
+        {item?.placed && <label>
           <input
             type="checkbox"
             checked={form.placed}
             onChange={(e) => change("placed", e.target.checked)}
           />
           已布放
-        </label>
+        </label>}
         {selected?.kind === "device" && <label>
           <input
             type="checkbox"
             checked={form.enabled}
             onChange={(e) => change("enabled", e.target.checked)}
           />
-          启用物品
+          {item?.connected ? "启用物品" : "启用物品（接入后生效）"}
         </label>}
       </div>
+      {identification}
       {selected && <CapPreview spec={selected} registry={registry} />}
       <ErrorNotice error={error} />
       <footer>

@@ -22,8 +22,13 @@ export function Dialog({ title, close, children, className }) {
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
+    const opener = document.activeElement;
     dialog.showModal();
-    return () => dialog.close();
+    dialog.querySelector("[data-dialog-focus]")?.focus({ preventScroll: true });
+    return () => {
+      dialog.close();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog

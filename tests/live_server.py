@@ -1,5 +1,6 @@
 """浏览器验收专用进程。用独立数据库和回环端口，关闭标准输入即可正常停机。"""
 
+import os
 import socket
 import sys
 import threading
@@ -23,7 +24,7 @@ def main():
 
     threading.Thread(target=stop, daemon=True).start()
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", int(sys.argv[1])))
+        sock.bind((os.environ.get("SMART_HOME_TEST_HOST", "127.0.0.1"), int(sys.argv[1])))
         print(sock.getsockname()[1], flush=True)
         server.run(sockets=[sock])
 

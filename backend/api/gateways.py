@@ -63,14 +63,16 @@ def poll(gid: str, payload: dict, request: Request):
         store.record_heartbeat(db, gid, time.time())
         from backend.services.control import deliver, sample_token
 
+        mapped = store.gateway_routes(db, gid)
         routes = [
             dict(childId=r["childId"], mapping=r["id"], binding=r["binding"], sampleToken=sample_token(r))
-            for r in store.gateway_routes(db, gid)
+            for r in mapped
         ]
         return {
             "codeActive": bool(gateway["codeHash"] and gateway["expires"]>time.time()),
             "wantInventory": gateway["inventory"] is None,
             "routes": routes,
+            "rooms": {r["childId"]: r["roomName"] for r in mapped if r["roomName"] and not r["removedAt"]},
             "commands": deliver(db, gid, payload["connection"]),
         }
 

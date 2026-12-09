@@ -1,6 +1,28 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 
+export function observeVisible(refresh, interval = 2000) {
+  let running = false;
+  async function update() {
+    if (running || document.visibilityState !== "visible") return;
+    running = true;
+    try {
+      await refresh();
+    } finally {
+      running = false;
+    }
+  }
+  update();
+  const timer = interval ? setInterval(update, interval) : null;
+  window.addEventListener("focus", update);
+  document.addEventListener("visibilitychange", update);
+  return () => {
+    clearInterval(timer);
+    window.removeEventListener("focus", update);
+    document.removeEventListener("visibilitychange", update);
+  };
+}
+
 export function useDevices(house) {
   const [devices, setDevices] = useState([]);
   useEffect(() => {
@@ -15,7 +37,6 @@ export function useDevices(house) {
         .catch(() => {
           if (active) setDevices([]);
         });
-    load();
     socket = new WebSocket(
       (location.protocol === "https:" ? "wss://" : "ws://") +
         location.host +
@@ -28,12 +49,12 @@ export function useDevices(house) {
     socket.onclose = (e) => {
       if (active && e.code === 1008) setDevices([]);
     };
-    const timer = setInterval(() => {
-      if (socket.readyState !== WebSocket.OPEN) load();
+    const stop = observeVisible(() => {
+      if (socket.readyState !== WebSocket.OPEN) return load();
     }, 1500);
     return () => {
       active = false;
-      clearInterval(timer);
+      stop();
       socket.close();
     };
   }, [house]);

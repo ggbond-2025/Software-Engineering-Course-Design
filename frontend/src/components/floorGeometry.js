@@ -3,9 +3,25 @@ export const roomShapes = {
   rectangle: { label: "长方形", width: 30, height: 20 },
 };
 
+export function closedPoints(sides) {
+  const edges = sides.map(({ x1, y1, x2, y2 }) => [{ x: x1, y: y1 }, { x: x2, y: y2 }]);
+  if (!edges.length) return [];
+  const equal = (a, b) => a.x === b.x && a.y === b.y;
+  for (const ends of [edges[0], [...edges[0]].reverse()]) {
+    const points = [...ends];
+    for (const [from, to] of edges.slice(1)) {
+      if (equal(points.at(-1), from)) points.push(to);
+      else if (equal(points.at(-1), to)) points.push(from);
+      else break;
+    }
+    if (points.length === sides.length + 1 && equal(points[0], points.at(-1))) return points.slice(0, -1);
+  }
+  return [];
+}
+
 export function outlineShape(outline, walls) {
   const sides = outline.wallIds.map((id) => walls.find((wall) => wall.id === id));
-  const points = sides.map(({ x1, y1 }) => ({ x: x1, y: y1 }));
+  const points = closedPoints(sides);
   const yLevels = [...new Set(points.map((point) => point.y))].sort((a, b) => a - b);
   const tiles = [];
   for (let index = 1; index < yLevels.length; index++) {

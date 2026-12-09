@@ -11,11 +11,16 @@ from urllib.request import Request as HttpRequest
 from urllib.request import urlopen
 from uuid import uuid4
 
-import uvicorn
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from backend.models.validation import CATALOG, REGISTRY, Problem
+from backend.services.control import values_ok
 
 from .identity import gateway_key
+
+
+def apply_values(child, values):
+    child["values"].update(values)
+    if "riceMode" in values:
+        child["values"]["cookingStage"] = {"待机": "待机", "煮饭": "工作", "保温": "保温"}[values["riceMode"]]
 
 
 class Station:
@@ -37,6 +42,7 @@ class Station:
         self.code = None
         self.held = {}
         self.routes = {}
+        self.rooms = {}
         self.error = ""
 
     def save(self):
@@ -85,6 +91,7 @@ class Station:
             self.inventory()
         batch = self.send("poll")
         self.routes = {r["childId"]: r for r in batch["routes"]}
+        self.rooms = batch.get("rooms", {})
         if not batch.get("codeActive"):
             self.code = None
         if batch.get("wantInventory"):
@@ -118,7 +125,7 @@ class Station:
                 continue
             receipt = child["receipts"].get(cmd["id"])
             if not receipt:
-                child["values"].update(cmd["values"])
+                apply_values(child, cmd["values"])
                 child["seq"] += 1
                 child["executions"] += 1
                 receipt = dict(values=dict(child["values"]), seq=child["seq"])
@@ -161,15 +168,8 @@ class Station:
             self.save()
         elif action == "add":
             kind = payload.get("type", "lamp")
-            config = Path(__file__).resolve().parents[1] / "backend" / "config"
-            templates = json.loads(
-                (config / "templates.json").read_text(encoding="utf-8")
-            )
-            caps = json.loads(
-                (config / "capabilities.json").read_text(encoding="utf-8")
-            )
             template = next(
-                (t for t in templates if t["id"] == kind and t["keys"]), None
+                (t for t in CATALOG if t["id"] == kind and t["keys"]), None
             )
             if not template:
                 raise ValueError("请选择电器类型")
@@ -179,7 +179,7 @@ class Station:
                 number += 1
             values = {}
             for k in template["keys"]:
-                cap = caps[k]
+                cap = REGISTRY[k]
                 if cap["valueType"] == "boolean":
                     values[k] = False
                 elif cap["valueType"] == "enum":
@@ -240,7 +240,7 @@ class Station:
             if kind not in self.held:
                 raise ValueError("没有暂存的现场读数")
             self.send(kind, **self.held[kind])
-        elif action in ("snapshot", "press", "child-online", "sample"):
+        elif action in ("snapshot", "press", "physical", "child-online", "sample"):
             child = self.child(payload.get("childId"))
             if action == "child-online":
                 child["online"] = not child["online"]
@@ -254,10 +254,20 @@ class Station:
                 if "power" not in child["values"]:
                     raise ValueError("此电器无电源开关")
                 child["values"]["power"] = not child["values"]["power"]
+                child["physicalPending"] = True
+            if action == "physical":
+                values = payload.get("values")
+                caps = {key: REGISTRY[key] for key in child["values"]}
+                try:
+                    values_ok(caps, values, False)
+                except Problem as error:
+                    raise ValueError(str(error)) from error
+                apply_values(child, values)
+                child["physicalPending"] = True
             child["seq"] += 1
             self.save()
             if not self.online or not child["online"]:
-                if action == "press":
+                if action in ("press", "physical"):
                     return
                 raise ValueError("网关或电器离线")
             target = self.routes.get(child["childId"])
@@ -278,12 +288,18 @@ class Station:
                     seq=child["seq"],
                     values=child["values"],
                     source="snapshot" if action == "snapshot" else "physical",
+                    **({"physicalSinceSnapshot": True} if action == "snapshot" and child.get("physicalPending") else {}),
                 )
+                if child.pop("physicalPending", False):
+                    self.save()
         else:
             raise ValueError("未知操作")
 
 
 def application(station):
+    from fastapi import FastAPI, HTTPException, Request
+    from fastapi.responses import FileResponse, HTMLResponse
+
     app = FastAPI()
 
     @app.get("/", response_class=HTMLResponse)
@@ -301,12 +317,18 @@ def application(station):
     def status():
         with station.lock:
             return dict(
-                station.data,
+                id=station.data["id"],
+                children=[dict(child, room=station.rooms.get(child["childId"]))
+                          for child in station.data["children"]],
                 online=station.online,
                 connected=bool(station.connection),
                 pairingCode=station.code,
                 error=station.error,
             )
+
+    @app.get("/catalog")
+    def catalog():
+        return {"types": [entry for entry in CATALOG if entry["keys"]], "capabilities": REGISTRY}
 
     @app.post("/action")
     def action(payload: dict, request: Request):
@@ -324,6 +346,8 @@ def application(station):
 
 
 def main():
+    import uvicorn
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", default="http://127.0.0.1:8000")
     parser.add_argument("--host", default="127.0.0.1")

@@ -2,7 +2,8 @@ import React from "react";
 import { BookOpen, Plus, Search, Zap } from "lucide-react";
 import { Art, CapPreview } from "./ui";
 
-export function Preview({ spec, catalog, manage, register, copy, place }) {
+export function Preview({ spec, catalog, manage, register, copy, place, registeredItems = [], placeExisting }) {
+  const waiting = registeredItems.filter((item) => item.typeId === spec.typeId && !item.placed);
   return (
     <div className="editor">
       <div className="preview-art">
@@ -26,11 +27,19 @@ export function Preview({ spec, catalog, manage, register, copy, place }) {
       </dl>
       {manage && (
         <footer>
-          <button className="primary" onClick={place}>布放到户型</button>
+          <button className="primary" onClick={place}>布放新物品</button>
           <button onClick={register}>登记物品</button>
           <button onClick={copy}>以此新建模板</button>
         </footer>
       )}
+      {manage && placeExisting && waiting.length > 0 && <section className="catalog-waiting">
+        <h3>已登记的待布放物品</h3>
+        <ul>
+          {waiting.map((item) => <li key={item.itemId}>
+            <button type="button" onClick={() => placeExisting(item)}>布放 {item.name}</button>
+          </li>)}
+        </ul>
+      </section>}
       <CapPreview spec={spec} registry={catalog.capabilities} />
     </div>
   );
@@ -38,12 +47,18 @@ export function Preview({ spec, catalog, manage, register, copy, place }) {
 
 export function Catalog({
   types, kind, setKind, typeSearch, setTypeSearch, catalog, onPreview,
-  onCreate, onDrag, selected,
+  onCreate, onDrag, selected, registeredItems = [],
 }) {
+  const [registration, setRegistration] = React.useState("");
   const categories = [...new Set(types.map((t) => t.category))];
+  const counts = new Map();
+  for (const item of registeredItems) {
+    counts.set(item.typeId, (counts.get(item.typeId) ?? 0) + 1);
+  }
   const shown = types.filter(
     (t) =>
       (!kind || t.kind === kind || "category:" + t.category === kind) &&
+      (!registration || counts.has(t.typeId) === (registration === "registered")) &&
       t.name.toLowerCase().includes(typeSearch.trim().toLowerCase()),
   );
   return (
@@ -74,6 +89,14 @@ export function Catalog({
             </button>
           ))}
         </div>
+        <div className="catalog-filters" role="group" aria-label="登记情况">
+          {[
+            ["", "全部"],
+            ["registered", "已有登记"],
+            ["unregistered", "尚无登记"],
+          ].map(([value, label]) => <button key={value} type="button"
+            aria-pressed={registration === value} onClick={() => setRegistration(value)}>{label}</button>)}
+        </div>
         <div className="catalog-filters" role="group" aria-label="家具分类">
           {categories.map((category) => {
             const filter = "category:" + category;
@@ -99,6 +122,7 @@ export function Catalog({
             </div>
             <div className="card-text">
               <strong>{t.name}</strong>
+              {counts.has(t.typeId) && <small>已登记 {counts.get(t.typeId)} 件</small>}
             </div>
             {t.kind === "device" && <Zap className="smart-badge" size={14} aria-label="智能电器" />}
           </button>

@@ -5,14 +5,16 @@ import json
 from backend.core.database import new_id
 
 GATEWAY_LEASE = 15
+COMMAND_TIMEOUT = 8
 
-DEVICE = """SELECT d.houseId,d.deviceId,f.itemId,f.name,f.roomId,f.typeId,f.enabled,f.removedAt,t.icon
+DEVICE = """SELECT d.houseId,d.deviceId,f.itemId,f.name,f.roomId,f.typeId,f.placed,f.enabled,f.removedAt,t.icon
  FROM devices d JOIN furniture f USING(houseId,itemId) JOIN furniture_types t USING(houseId,typeId)"""
 ROUTE = """SELECT m.*,b.houseId,b.gatewayId,g.connection,g.seen,g.inventory,
- f.roomId,f.enabled,f.removedAt FROM mappings m
+ f.roomId,f.roomRevision,f.placed,f.enabled,f.removedAt,room.name AS roomName FROM mappings m
  JOIN bindings b ON b.id=m.binding JOIN gateways g ON g.id=b.gatewayId
  JOIN devices d ON d.houseId=b.houseId AND d.deviceId=m.deviceId
- JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId WHERE b.active=1"""
+ JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
+ LEFT JOIN rooms room ON room.houseId=f.houseId AND room.roomId=f.roomId WHERE b.active=1"""
 
 
 def registered_gateway(db, gateway):
@@ -108,10 +110,11 @@ def request_command(db, house, user, request_id):
     ).fetchone()
 
 
-def save_command(db, house, user, device, rid, route, values, now):
+def save_command(db, house, user, device, rid, route, values, now, source):
     key = new_id("cmd")
     db.execute(
-        "INSERT INTO commands VALUES (?,?,?,?,?,?,?,?,?,'pending',?)",
+        """INSERT INTO commands(id,houseId,username,deviceId,requestId,binding,mapping,connection,data,status,created,source)
+        VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?)""",
         (
             key,
             house,
@@ -123,6 +126,7 @@ def save_command(db, house, user, device, rid, route, values, now):
             route["connection"],
             json.dumps(values),
             now,
+            source,
         ),
     )
     return key
@@ -132,17 +136,20 @@ def retry_command(db, key, now):
     db.execute("UPDATE commands SET status='pending',created=? WHERE id=?", (now, key))
 
 
-def expire_commands(db, cutoff):
+def expire_commands(db, now):
     db.execute(
-        """UPDATE commands SET status=CASE status WHEN 'sent' THEN 'timeout' ELSE 'denied' END
+        """UPDATE commands SET status=CASE status WHEN 'sent' THEN 'timeout' ELSE 'denied' END,
+        timedOutAt=CASE status WHEN 'sent' THEN ? ELSE timedOutAt END
         WHERE status IN ('pending','sent') AND created<?""",
-        (cutoff,),
+        (now, now - COMMAND_TIMEOUT),
     )
 
 
 def outgoing_commands(db, gateway):
     return db.execute(
-        """SELECT c.*,r.sceneId FROM commands c JOIN bindings b ON b.id=c.binding
+        """SELECT c.*,r.sceneId,r.definition,
+         (SELECT e.roomId FROM environment_decisions e WHERE e.commandId=c.id LIMIT 1) AS environmentRoom
+         FROM commands c JOIN bindings b ON b.id=c.binding
         LEFT JOIN scene_actions a ON a.commandId=c.id LEFT JOIN scene_runs r ON r.id=a.runId
         WHERE b.gatewayId=? AND c.status IN ('pending','sent')""",
         (gateway,),
@@ -153,19 +160,21 @@ def command_status(db, key, status):
     db.execute("UPDATE commands SET status=? WHERE id=?", (status, key))
 
 
-def receive_command(db, route, key, status):
+def receive_command(db, route, key, status, now=None, values=None):
     previous = ("sent", "timeout", status)
     return db.execute(
-        """UPDATE commands SET status=? WHERE id=? AND mapping=? AND connection=?
+        """UPDATE commands SET status=?,confirmedAt=COALESCE(confirmedAt,?),
+        confirmedValues=COALESCE(confirmedValues,?) WHERE id=? AND mapping=? AND connection=?
         AND status IN (?,?,?)""",
-        (status, key, route["id"], route["connection"], *previous),
+        (status, now, json.dumps(values) if values is not None else None,
+         key, route["id"], route["connection"], *previous),
     ).rowcount
 
 
-def save_state(db, route, seq, now, source, values):
+def save_state(db, route, seq, now, source, values, command=None):
     db.execute(
-        """INSERT OR IGNORE INTO state_logs(houseId,deviceId,mapping,connection,seq,at,source,state)
-        VALUES (?,?,?,?,?,?,?,?)""",
+        """INSERT OR IGNORE INTO state_logs(houseId,deviceId,mapping,connection,seq,at,source,state,commandId)
+        VALUES (?,?,?,?,?,?,?,?,?)""",
         (
             route["houseId"],
             route["deviceId"],
@@ -175,6 +184,7 @@ def save_state(db, route, seq, now, source, values):
             now,
             source,
             json.dumps(values),
+            command,
         ),
     )
     db.execute(
@@ -190,7 +200,7 @@ def save_state(db, route, seq, now, source, values):
 
 def last_state(db, house, device):
     return db.execute(
-        "SELECT at,state FROM state_logs WHERE houseId=? AND deviceId=? ORDER BY id DESC LIMIT 1",
+        "SELECT at,state,mapping,connection FROM state_logs WHERE houseId=? AND deviceId=? ORDER BY id DESC LIMIT 1",
         (house, device),
     ).fetchone()
 
@@ -211,44 +221,93 @@ def active_scene(db, house, scene):
 
 def scene_trigger(db, scene):
     row = db.execute(
-        "SELECT deviceId,metric,threshold AS above FROM triggers WHERE sceneId=?",
+        "SELECT deviceId,metric,threshold,direction,roomId FROM triggers WHERE sceneId=?",
         (scene,),
     ).fetchone()
-    return dict(row) if row else None
+    if row is None:
+        return None
+    trigger = {"deviceId": row["deviceId"], "metric": row["metric"], row["direction"]: row["threshold"]}
+    if row["roomId"] is not None:
+        trigger["roomId"] = row["roomId"]
+    return trigger
 
 
 def save_scene(db, house, name, actions, trigger, user, key=None):
     if key is None:
         key = new_id("scene")
         db.execute(
-            "INSERT INTO scenes VALUES (?,?,?,?)", (key, house, name, json.dumps(actions))
+            "INSERT INTO scenes(id,houseId,name,actions) VALUES (?,?,?,?)", (key, house, name, json.dumps(actions))
         )
     else:
-        db.execute(
-            "UPDATE scenes SET name=?,actions=? WHERE id=? AND houseId=?",
-            (name, json.dumps(actions), key, house),
-        )
+        prior = active_scene(db, house, key)
+        if prior["name"] != name or json.loads(prior["actions"]) != actions or trigger != scene_trigger(db, key):
+            db.execute("UPDATE scenes SET name=?,actions=?,version=version+1 WHERE id=? AND houseId=?",
+                       (name, json.dumps(actions), key, house))
     if trigger == scene_trigger(db, key):
         return key
     db.execute("DELETE FROM triggers WHERE sceneId=?", (key,))
     if trigger is not None:
+        direction = "below" if "below" in trigger else "above"
         db.execute(
-            "INSERT INTO triggers VALUES (?,?,?,?,?)",
-            (key, user, trigger["deviceId"], trigger["metric"], trigger["above"]),
+            "INSERT INTO triggers(sceneId,username,deviceId,metric,threshold,direction,roomId) VALUES (?,?,?,?,?,?,?)",
+            (key, user, trigger["deviceId"], trigger["metric"], trigger[direction], direction, trigger.get("roomId")),
         )
     return key
 
 
-def start_run(db, scene, house, user):
+def scene_timer(db, scene):
+    return db.execute("SELECT * FROM scene_timers WHERE sceneId=?", (scene,)).fetchone()
+
+
+def set_scene_timer(db, scene, user, scheduled_at):
+    prior = scene_timer(db, scene)
+    if scheduled_at is None:
+        db.execute("DELETE FROM scene_timers WHERE sceneId=?", (scene,))
+    elif not prior or prior["scheduledAt"] != scheduled_at:
+        db.execute("INSERT OR REPLACE INTO scene_timers VALUES (?,?,?)", (scene, user, scheduled_at))
+
+
+def command_receipt(db, key):
+    return db.execute("SELECT * FROM commands WHERE id=?", (key,)).fetchone()
+
+
+def receipt_matches(command, values):
+    if not command or command["status"] != "ok" or not command["confirmedValues"]:
+        return False
+    confirmed = json.loads(command["confirmedValues"])
+    return all(confirmed.get(key) == value for key, value in values.items())
+
+
+def due_timers(db, after, now):
+    return db.execute(
+        """SELECT t.*,s.houseId FROM scene_timers t JOIN scenes s ON s.id=t.sceneId
+        WHERE t.scheduledAt>? AND t.scheduledAt<=? AND s.id NOT IN (SELECT id FROM retired_scenes)
+        AND NOT EXISTS (SELECT 1 FROM scene_timer_fires f WHERE f.sceneId=t.sceneId AND f.scheduledAt=t.scheduledAt)
+        ORDER BY t.scheduledAt,t.sceneId""",
+        (after, now),
+    ).fetchall()
+
+
+def claim_timer(db, timer):
+    return db.execute("INSERT OR IGNORE INTO scene_timer_fires VALUES (?,?)",
+                      (timer["sceneId"], timer["scheduledAt"])).rowcount
+
+
+def start_run(db, scene, house, user, source, now, definition, rejection=None):
     key = new_id("run")
-    db.execute("INSERT INTO scene_runs VALUES (?,?,?,?)", (key, scene, house, user))
+    db.execute(
+        """INSERT INTO scene_runs(id,sceneId,houseId,username,source,created,definition,rejection)
+        VALUES (?,?,?,?,?,?,?,?)""",
+        (key, scene, house, user, source, now, json.dumps(definition),
+         json.dumps(rejection) if rejection else None),
+    )
     return key
 
 
 def schedule_action(db, run, action, route):
     db.execute(
-        """INSERT INTO scene_actions(id,runId,deviceId,data,binding,mapping,due,status,reason)
-        VALUES (?,?,?,?,?,?,?,'waiting',?)""",
+        """INSERT INTO scene_actions(id,runId,deviceId,data,binding,mapping,due,status,reason,onlyIfVacant)
+        VALUES (?,?,?,?,?,?,?,'waiting',?,?)""",
         (
             new_id("action"),
             run,
@@ -258,13 +317,15 @@ def schedule_action(db, run, action, route):
             route["id"] if route else None,
             action["due"],
             action.get("reason"),
+            action.get("onlyIfVacant", False),
         ),
     )
 
 
 def due_actions(db, now):
     return db.execute(
-        """SELECT a.*,r.houseId,r.username,r.sceneId FROM scene_actions a JOIN scene_runs r ON r.id=a.runId
+        """SELECT a.*,r.houseId,r.username,r.sceneId,r.source AS runSource,r.definition
+        FROM scene_actions a JOIN scene_runs r ON r.id=a.runId
         WHERE a.status='waiting' AND a.due<=? ORDER BY a.due,a.rowid""",
         (now,),
     ).fetchall()
@@ -277,9 +338,26 @@ def action_status(db, action, status, command=None, reason=None):
     )
 
 
-def refresh_actions(db):
-    db.execute("""UPDATE scene_actions SET status=(SELECT status FROM commands c WHERE c.id=scene_actions.commandId)
-        WHERE commandId IS NOT NULL AND status IN ('pending','sent','timeout')""")
+def command_failure(db, command, message):
+    db.execute("UPDATE scene_actions SET failure=? WHERE commandId=?", (message, command))
+
+
+def refresh_actions(db, now):
+    db.execute("""UPDATE scene_actions SET status=c.status,
+        timeoutAt=CASE WHEN c.status='timeout' THEN COALESCE(timeoutAt,?) ELSE timeoutAt END
+        FROM commands c WHERE c.id=scene_actions.commandId
+        AND scene_actions.status IN ('pending','sent','timeout')
+        AND scene_actions.status<>c.status""", (now,))
+    db.execute("""WITH outcomes AS (
+        SELECT a.runId,
+            CASE WHEN SUM(a.status='ok')=COUNT(*) THEN 'success'
+                 WHEN SUM(a.status='ok')>0 THEN 'partial' ELSE 'incomplete' END AS outcome
+        FROM scene_actions a JOIN scene_runs r ON r.id=a.runId
+        WHERE r.created IS NOT NULL AND r.firstStatus IS NULL
+        GROUP BY a.runId HAVING SUM(a.status IN ('waiting','pending','sent'))=0
+        )
+        UPDATE scene_runs SET firstStatus=outcomes.outcome,firstFinishedAt=?
+        FROM outcomes WHERE outcomes.runId=scene_runs.id""", (now,))
 
 
 def sample_triggers(db, house, device):
@@ -297,10 +375,10 @@ def last_sample_seq(db, route):
     ).fetchone()[0]
 
 
-def save_sample(db, route, seq, readings):
+def save_sample(db, route, seq, readings, now):
     db.execute(
-        """INSERT INTO samples(houseId,roomId,deviceId,mapping,connection,seq,data)
-        VALUES (?,?,?,?,?,?,?)""",
+        """INSERT INTO samples(houseId,roomId,deviceId,mapping,connection,seq,data,at,roomRevision)
+        VALUES (?,?,?,?,?,?,?,?,?)""",
         (
             route["houseId"],
             route["roomId"],
@@ -309,24 +387,40 @@ def save_sample(db, route, seq, readings):
             route["connection"],
             seq,
             json.dumps(readings),
+            now,
+            route["roomRevision"],
         ),
     )
 
 
 def room_samples(db, house, room, lease_cutoff):
     return db.execute(
-        """SELECT s.data,m.childId,g.inventory FROM samples s
+        """SELECT s.data,s.at,s.deviceId,s.mapping,s.connection,m.childId,g.inventory FROM samples s
         JOIN mappings m ON m.id=s.mapping JOIN bindings b ON b.id=m.binding
         JOIN gateways g ON g.id=b.gatewayId
         JOIN devices d ON d.houseId=b.houseId AND d.deviceId=m.deviceId
         JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
         WHERE b.active=1 AND b.houseId=? AND s.houseId=b.houseId AND s.roomId=? AND f.roomId=s.roomId
-        AND f.enabled=1 AND f.removedAt IS NULL AND m.verified=g.connection
+        AND s.roomRevision=f.roomRevision
+        AND f.placed=1 AND f.enabled=1 AND f.removedAt IS NULL AND m.verified=g.connection
         AND s.connection=g.connection AND g.seen>?
         AND s.seq > m.snapshotSeq
         ORDER BY s.id DESC""",
         (house, room, lease_cutoff),
     )
+
+
+def sensor_reading(db, route, metric):
+    for sample in db.execute(
+        """SELECT data FROM samples WHERE houseId=? AND deviceId=? AND roomId=?
+        AND mapping=? AND connection=? AND roomRevision=? AND seq>? ORDER BY seq DESC""",
+        (route["houseId"], route["deviceId"], route["roomId"],
+         route["id"], route["connection"], route["roomRevision"], route["snapshotSeq"]),
+    ):
+        readings = json.loads(sample["data"])
+        if metric in readings:
+            return readings[metric]
+    return None
 
 
 def find_run(db, house, run):
@@ -337,6 +431,39 @@ def find_run(db, house, run):
 
 def run_actions(db, run):
     return db.execute(
-        "SELECT deviceId,status,reason FROM scene_actions WHERE runId=? ORDER BY rowid",
+        """SELECT a.id,a.deviceId,a.data,a.status,a.reason,a.failure,a.timeoutAt,a.commandId,
+        c.confirmedAt,c.confirmedValues FROM scene_actions a LEFT JOIN commands c ON c.id=a.commandId
+        WHERE a.runId=? ORDER BY a.rowid""",
         (run,),
     )
+
+
+def scene_history(db, house, scene, user):
+    return db.execute(
+        """SELECT * FROM scene_runs WHERE houseId=? AND sceneId=? AND (? IS NULL OR username=?)
+        ORDER BY rowid DESC LIMIT 30""",
+        (house, scene, user, user),
+    )
+
+
+def pending_command(db, house, device):
+    return db.execute(
+        "SELECT 1 FROM commands WHERE houseId=? AND deviceId=? AND status IN ('pending','sent')",
+        (house, device),
+    ).fetchone()
+
+
+def last_manual_control(db, route, after):
+    return db.execute(
+        """SELECT MAX(at) FROM (
+            SELECT confirmedAt AS at FROM commands c WHERE houseId=? AND deviceId=? AND mapping=? AND connection=?
+            AND status='ok' AND confirmedAt>? AND source IN ('manual','assistant','scene-manual','preference','guard')
+            AND NOT EXISTS (SELECT 1 FROM json_each(c.data) p
+                            WHERE json_extract(c.confirmedValues,'$.' || p.key) IS NOT p.value)
+            UNION ALL
+            SELECT at FROM state_logs WHERE houseId=? AND deviceId=? AND mapping=? AND connection=?
+            AND at>? AND source IN ('physical','physical_snapshot')
+        )""",
+        (route["houseId"], route["deviceId"], route["id"], route["connection"], after,
+         route["houseId"], route["deviceId"], route["id"], route["connection"], after),
+    ).fetchone()[0]

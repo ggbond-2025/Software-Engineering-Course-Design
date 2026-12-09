@@ -1,15 +1,19 @@
 import json
+import sqlite3
 import time
 from hashlib import sha256
 
 from fastapi import APIRouter, Request, Response
 
 from backend.api.auth import account, select_house, session
-from backend.core.database import ROOT, new_id, transaction
-from backend.models.validation import check, fields, identifier, string
+from backend.core.database import new_id, transaction
+from backend.models.validation import Problem, check, fields, identifier, string
+from backend.services import reference_layout
 
 router = APIRouter(prefix="/api")
-LAYOUT_FIELDS = ("rooms", "walls", "openings", "placements", "roomOutlines", "referenceItems")
+LAYOUT_FIELDS = (
+    "rooms", "walls", "openings", "placements", "roomOutlines", "referenceItems", "referenceSlots",
+)
 
 
 def managed(db, request, house):
@@ -186,11 +190,14 @@ def layout_etag(data):
     return '"' + sha256(json.dumps(data, sort_keys=True).encode()).hexdigest() + '"'
 
 
-def read_layout(db, house):
+def stored_layout(db, house):
     row = db.execute("SELECT data FROM layouts WHERE houseId=?", (house,)).fetchone()
-    data = (
-        json.loads(row[0]) if row else {"walls": [], "openings": [], "placements": []}
-    )
+    return json.loads(row[0]) if row else {"walls": [], "openings": [], "placements": []}
+
+
+def read_layout(db, house):
+    data = stored_layout(db, house)
+    anchors = {row["itemId"]: row for row in data["placements"] if row.get("openingId")}
     data.setdefault("roomOutlines", [])
     data["rooms"] = [
         dict(r)
@@ -209,6 +216,16 @@ def read_layout(db, house):
     for placement in data["placements"]:
         if placement["iconScale"] == 100:
             del placement["iconScale"]
+        anchor = anchors.get(placement["itemId"])
+        if anchor and all(anchor.get(key) == placement[key] for key in ("x", "y", "roomId")):
+            placement["openingId"] = anchor["openingId"]
+    if "referenceSlots" in data:
+        active = {row[0] for row in db.execute(
+            "SELECT itemId FROM furniture WHERE houseId=? AND removedAt IS NULL", (house,)
+        )}
+        data["referenceSlots"] = {
+            key: item_id for key, item_id in data["referenceSlots"].items() if item_id in active
+        }
     for opening in data["openings"]:
         if (
             opening.get("lockItemId")
@@ -237,66 +254,50 @@ def save_layout(house: str, payload: dict, request: Request, response: Response)
         return data
 
 
-@router.post("/houses/{house}/layout/reference")
-def import_reference_layout(house: str, request: Request, response: Response):
-    from backend.services.ledger import insert_item
-
-    # 源自 演示demo/family-sample.js，已换成正式户型使用的左上原点。
-    sample = json.loads(
-        (ROOT / "backend/config/reference-layout.json").read_text(encoding="utf-8")
-    )
-    with transaction(True) as db:
+@router.get("/houses/{house}/layout/reference")
+def preview_reference_layout(house: str, request: Request, response: Response):
+    with transaction() as db:
         managed(db, request, house)
         current = read_layout(db, house)
-        check(
-            request.headers.get("If-Match") == layout_etag(current),
-            "layout", "户型已在另一处更新，请核对当前图纸后重试", 409,
-        )
-        plan = sample["layout"]
-        available_rooms = {room["name"]: room["roomId"] for room in current["rooms"]}
-        occupied_room_ids = {room["roomId"] for room in current["rooms"]}
-        room_ids = {}
-        for room in plan["rooms"]:
-            room_id = room["roomId"]
-            target_id = available_rooms.get(room["name"])
-            if target_id is None:
-                target_id = new_id("room") if room_id in occupied_room_ids else room_id
-            room["roomId"] = room_ids[room_id] = target_id
-        for outline in plan["roomOutlines"]:
-            outline["roomId"] = room_ids[outline["roomId"]]
-        for reference in plan["referenceItems"]:
-            reference["roomId"] = room_ids[reference["roomId"]]
-        write_layout(db, house, {"rooms": plan["rooms"]})
-        for item in sample["furniture"]:
-            spec = db.execute(
-                """SELECT 1 FROM furniture_types WHERE houseId=? AND typeId=? AND kind='furniture'
-                AND typeId NOT IN (SELECT typeId FROM retired_types WHERE houseId=?)""",
-                (house, item["typeId"], house),
-            ).fetchone()
-            if not spec:
-                continue
-            existing = db.execute(
-                "SELECT typeId,removedAt FROM furniture WHERE houseId=? AND itemId=?",
-                (house, item["itemId"]),
-            ).fetchone()
-            if existing is not None and (existing["typeId"] != item["typeId"] or existing["removedAt"] is not None):
-                continue
-            item["roomId"] = room_ids[item["roomId"]]
-            if existing is None:
-                insert_item(
-                    db, house, item["typeId"], item["itemId"], None,
-                    dict(item, placed=True, enabled=True),
-                )
-            plan["placements"].append({
-                key: item[key] for key in ("itemId", "roomId", "x", "y", "angle")
-            })
-        data = write_layout(db, house, plan)
-        response.headers["ETag"] = layout_etag(data)
-        return data
+        slots = stored_layout(db, house).get("referenceSlots", {})
+        result = reference_layout.preview(db, house, reference_layout.load_sample(), current["placements"], slots)
+        response.headers["ETag"] = layout_etag(current)
+        return dict(result, validationToken=layout_etag(result))
 
 
-def write_layout(db, house, payload):
-    rooms = payload.get("rooms", [])
+@router.post("/houses/{house}/layout/reference")
+def import_reference_layout(house: str, request: Request, response: Response, payload: dict | None = None):
+    if payload is None:
+        payload = {}
+    fields(payload, ("selections", "validationToken"), "reference")
+    sample = reference_layout.load_sample()
+    try:
+        with transaction(True) as db:
+            managed(db, request, house)
+            current = read_layout(db, house)
+            check(
+                request.headers.get("If-Match") == layout_etag(current),
+                "layout", "户型已在另一处更新，请核对当前图纸后重试", 409,
+            )
+            slots = stored_layout(db, house).get("referenceSlots", {})
+            preview = reference_layout.preview(db, house, sample, current["placements"], slots)
+            check("validationToken" not in payload or payload["validationToken"] == layout_etag(preview),
+                  "reference", "台账或网关映射已更新，请重新预览参考户型", 409)
+            resolved = reference_layout.resolve(preview, payload.get("selections", {}))
+            entries = reference_layout.sample_items(sample)
+            plan = sample["layout"]
+            del plan["referenceItems"]
+            room_ids = reference_layout.prepare_rooms(plan, current)
+            store_rooms(db, house, plan["rooms"])
+            reference_layout.place_items(db, house, plan, entries, room_ids, resolved)
+            data = write_layout(db, house, plan, replace_reference_slots=True)
+            response.headers["ETag"] = layout_etag(data)
+            return data
+    except sqlite3.DatabaseError as error:
+        raise Problem("database", "导入参考户型失败，本次变更已回滚", 503) from error
+
+
+def store_rooms(db, house, rooms):
     check(isinstance(rooms, list), "rooms", "房间列表无效")
     ids = set()
     for room in rooms:
@@ -310,9 +311,20 @@ def write_layout(db, house, payload):
         )
         if room["name"] == "客厅":
             db.execute("INSERT OR IGNORE INTO living_rooms VALUES (?,?)", (house, key))
+
+
+def write_layout(db, house, payload, replace_reference_slots=False):
+    store_rooms(db, house, payload.get("rooms", []))
     from backend.models.layout import geometry
 
     data = geometry(db, house, payload)
+    if replace_reference_slots:
+        slots = payload.get("referenceSlots", {})
+        reference_layout.validate_slots(db, house, slots)
+    else:
+        slots = stored_layout(db, house).get("referenceSlots", {})
+    if slots:
+        data["referenceSlots"] = slots
     db.execute(
         "INSERT OR REPLACE INTO layouts VALUES (?,?)",
         (house, json.dumps(data, ensure_ascii=False)),
@@ -364,4 +376,4 @@ def import_layout(house: str, payload: dict, request: Request):
         )
         write_layout(db, house, {"rooms": data.get("rooms", [])})
         import_file(db, house, payload.get("ledger"))
-        return write_layout(db, house, data)
+        return write_layout(db, house, data, replace_reference_slots=True)

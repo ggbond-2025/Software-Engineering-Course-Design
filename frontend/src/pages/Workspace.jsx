@@ -8,6 +8,7 @@ import {
   LogOut,
   Pencil,
   Router,
+  ShieldCheck,
   Users,
   Trash2,
   X,
@@ -16,11 +17,15 @@ import { api } from "../api/client";
 import { Art, Brand, Dialog, ErrorNotice } from "../components/ui";
 import { ItemForm, TemplateForm } from "../components/forms";
 import { HouseLayout } from "../components/HouseLayout";
+import { Guardian } from "../components/Guardian";
 import { RoomEnvironment } from "../components/RoomEnvironment";
 import { Control, Equipment } from "../components/Devices";
-import { useDevices } from "../stores/useDevices";
+import { observeVisible, useDevices } from "../stores/useDevices";
 import { Catalog, Preview } from "../components/Catalog";
 import { Ledger } from "../components/Ledger";
+import { connectionLabel, ItemIdentification, PendingDevices } from "../components/DeviceIdentification";
+
+const emptyInventory = { pending: [], children: [], binding: null, synced: false };
 
 export function Workspace({ info, onSession, openAccount, landingPage }) {
   const [page, setPage] = useState(landingPage);
@@ -29,6 +34,9 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
   const [types, setTypes] = useState([]);
   const [catalog, setCatalog] = useState(null);
   const [rows, setRows] = useState([]);
+  const [registeredItems, setRegisteredItems] = useState([]);
+  const [inventory, setInventory] = useState(emptyInventory);
+  const [drawnRooms, setDrawnRooms] = useState([]);
   const [typeSearch, setTypeSearch] = useState("");
   const [kind, setKind] = useState("");
   const emptyFilters = { keyword: "", category: "", roomId: "" };
@@ -90,23 +98,45 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
     setLoading(true);
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries(filters)) if (v) query.set(k, v);
-    call("furniture?" + query)
-      .then((data) => {
-        if (active) setRows(data.items);
-      })
-      .catch((e) => {
+    let initial = true;
+    async function load() {
+      try {
+        const [data, all] = await Promise.all([
+          call(query.size ? "furniture?" + query : "furniture"),
+          query.size ? call("furniture") : null,
+        ]);
         if (active) {
-          setRows([]);
+          setRows(data.items);
+          setRegisteredItems((all ?? data).items);
+        }
+      } catch (e) {
+        if (active && initial) {
           setError(e.message);
         }
-      })
-      .finally(() => {
+      } finally {
+        initial = false;
         if (active) setLoading(false);
-      });
+      }
+    }
+    const stop = observeVisible(load, ledgerOpen || page === "library" ? 2000 : 0);
     return () => {
       active = false;
+      stop();
     };
-  }, [house, filters, revision]);
+  }, [house, filters, revision, ledgerOpen, page]);
+  useEffect(() => {
+    if (!manage || !(editing || ledgerOpen || page === "equipment")) return;
+    let active = true;
+    const stop = observeVisible(async () => {
+      try {
+        const next = await api("house/gateway/pending", { house });
+        if (active) setInventory(next);
+      } catch {
+        if (active) setInventory(emptyInventory);
+      }
+    });
+    return () => { active = false; stop(); };
+  }, [house, manage, editing, ledgerOpen, page, revision]);
   function go(to) {
     setPage(to);
     setError("");
@@ -117,13 +147,14 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
     if (to === "equipment") setEditing(false);
   }
   function beginEdit() {
-    setEditing(manage);
+    if (!manage) return;
+    setEditing(true);
     go("layout");
   }
   function toggleEdit() {
     if (editing) {
       setEditing(false);
-      go("library");
+      go("layout");
     } else beginEdit();
   }
   function selectMap(itemId) {
@@ -139,6 +170,25 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
     setError("");
     setNotice("");
     setLedgerOpen(true);
+  }
+  function editLedger() {
+    beginEdit();
+    showLedger();
+  }
+  async function identifyDevice(action, payload) {
+    await call("house/gateway/" + action, { method: "POST", body: payload });
+    setRevision((number) => number + 1);
+    setNotice(action === "remap" ? "已改指设备，等待当前连接核实" : "已完成指认，等待当前连接核实");
+    setError("");
+  }
+  function identification(item, allowRemap = false) {
+    if (!editing || !manage || !item?.deviceId) return null;
+    const latest = registeredItems.find((entry) => entry.itemId === item.itemId) ?? item;
+    const spec = types.find((type) => type.typeId === latest.typeId);
+    const currentDevice = devices.find((device) => device.deviceId === latest.deviceId);
+    return <ItemIdentification key={latest.itemId + "-" + inventory.binding} item={latest} icon={spec?.icon}
+      currentDevice={currentDevice} inventory={inventory} save={identifyDevice}
+      busy={busy} allowRemap={allowRemap} />;
   }
   function close() {
     setModal(null);
@@ -188,6 +238,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
     refresh("已保存「" + result.name + "」");
   }
   async function placeTemplate(spec, point) {
+    if (!manage || !editing) return;
     await act(async () => {
       const result = await call("furniture", {
         method: "POST",
@@ -199,6 +250,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
     });
   }
   async function placeItem(item, point) {
+    if (!manage || !editing) return;
     await act(async () => {
       await call("furniture/" + encodeURIComponent(item.itemId), {
         method: "PUT",
@@ -217,9 +269,13 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
   }
   function locate(item) {
     closeLedger();
-    go("library");
+    if (!item.placed && manage) {
+      beginEdit();
+      setPlacement({ itemId: item.itemId });
+    } else {
+      go("layout");
+    }
     selectMap(item.itemId);
-    if (manage && !item.placed) setPlacement({ itemId: item.itemId });
   }
   async function exchange(e) {
     const selected = e.target.files[0];
@@ -246,7 +302,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setNotice("已导出全屋 " + data.items.length + " 条记录");
   }
-  const library = page === "library";
+  const library = editing && page === "library";
   function openTemplate(spec, trigger) {
     setMapItem("");
     setPlacement(null);
@@ -272,7 +328,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
           />
         </Dialog>
       );
-    if (view === "item")
+    if (view === "item" && editing && manage)
       return (
         <Dialog key="item" title={item ? "编辑物品" : "登记物品"} close={close}>
           <ItemForm
@@ -283,10 +339,11 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             rooms={info.rooms}
             save={saveItem}
             close={close}
+            identification={identification(item, true)}
           />
         </Dialog>
       );
-    if (view === "delete")
+    if (view === "delete" && editing && manage)
       return (
         <Dialog key="delete" title="删除物品" close={close}>
           <div className="editor">
@@ -333,7 +390,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
               ["坐标", "(" + item.x + ", " + item.y + ")"],
               ["朝向", item.angle + "°"],
               ["布放状态", item.placed ? "已布放" : "待布放"],
-              ...(item.deviceId ? [["启用状态", item.enabled ? "启用" : "停用"]] : []),
+              ...(item.deviceId ? [["接入状态", connectionLabel(item)]] : []),
             ].map(([k, v]) => (
               <React.Fragment key={k}>
                 <dt>{k}</dt>
@@ -343,7 +400,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
               </React.Fragment>
             ))}
           </dl>
-          {item.deviceId && (
+          {!editing && item.deviceId && (
             <Control
               device={devices.find((d) => d.deviceId === item.deviceId)}
               house={house}
@@ -351,7 +408,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
               hideId
             />
           )}
-          {manage && (
+          {manage && editing && (
             <footer>
               <button onClick={() => setModal({ view: "delete", item })}>
                 <Trash2 size={16} />
@@ -380,23 +437,19 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
     <>
       <nav aria-label={editing ? "房屋编辑步骤" : "住宅导航"}>
         <button
-          onClick={beginEdit}
+          onClick={() => go("layout")}
           aria-current={page === "layout" ? "page" : undefined}
           className={page === "layout" ? "active" : ""}
         >
           <Grid2X2 />
           {editing ? "户型与门窗" : "房屋户型"}
         </button>
-        <button
-          aria-current={library ? "page" : undefined}
-          className={library ? "active" : ""}
-          onClick={() => go("library")}
-        >
-          <LayoutGrid />
-          {editing ? "家具与台账" : "家具库"}
-        </button>
         {editing && (
           <>
+            <button aria-current={library ? "page" : undefined}
+              className={library ? "active" : ""} onClick={() => go("library")}>
+              <LayoutGrid /> 家具库
+            </button>
             <button onClick={() => go("scenes")}
               aria-current={page === "scenes" ? "page" : undefined} className={page === "scenes" ? "active" : ""}>
               <Users /> 场景与授权
@@ -414,13 +467,17 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
           <Archive />
           物品台账
         </button>
-        <button
+        {!editing && <button
           onClick={() => go("equipment")}
           aria-current={page === "equipment" ? "page" : undefined}
           className={page === "equipment" ? "active" : ""}
         >
           <Router />
           设备与网关
+        </button>}
+        <button onClick={() => go(editing ? "guard-settings" : "guard")}
+          aria-current={page.startsWith("guard") ? "page" : undefined} className={page.startsWith("guard") ? "active" : ""}>
+          <ShieldCheck /> {editing ? "静默守护" : "守护提醒"}
         </button>
       </nav>
       {library && (
@@ -430,6 +487,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
           <Catalog
             types={types}
             catalog={catalog}
+            registeredItems={registeredItems}
             kind={kind}
             setKind={setKind}
             typeSearch={typeSearch}
@@ -474,8 +532,8 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             ))}
           </select>
         </div>
-        <button onClick={openAccount}>家庭账户与成员</button>
-        {manage && page !== "equipment" && (
+        {!editing && <button onClick={openAccount}>家庭账户与成员</button>}
+        {manage && (
           <button className={editing ? "primary" : undefined} onClick={toggleEdit}>
             {editing ? "完成编辑" : "编辑房屋"}
           </button>
@@ -507,6 +565,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             <section className="content">
               {!ledgerOpen && feedback}
               <Equipment info={info} devices={devices} registry={catalog?.capabilities}
+                pendingCount={inventory.pending.length} openLedger={editLedger}
                 onChange={() => setRevision((n) => n + 1)} />
             </section>
           </>
@@ -521,6 +580,8 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             step={page}
             navigation={navigation}
             onBeginEdit={beginEdit}
+            onLayoutRoomsChange={setDrawnRooms}
+            renderIdentification={(item) => identification(item)}
             onRoomFocus={page === "environment" ? setEnvironmentRoom : undefined}
             focusedRoom={page === "environment" ? environmentRoom : ""}
             selected={mapItem}
@@ -533,11 +594,16 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             feedback={!ledgerOpen && feedback}
             onChange={() => setRevision((n) => n + 1)}
             preview={page === "environment" ? (
-              <RoomEnvironment info={info} devices={devices}
+              <RoomEnvironment info={info} devices={devices} rooms={drawnRooms}
                 focusedRoom={environmentRoom} onRoomFocus={setEnvironmentRoom} />
             ) : page === "scenes" ? (
-              <Equipment key="editor-scenes" view="scenes" info={info} devices={devices} registry={catalog?.capabilities}
+              <Equipment key="editor-scenes" view="scenes" info={info} devices={devices} rooms={drawnRooms} registry={catalog?.capabilities}
                 onChange={() => setRevision((n) => n + 1)} />
+            ) : page.startsWith("guard") ? (
+              <Guardian key={page} mode={editing ? "settings" : "daily"} info={info} devices={devices} registry={catalog?.capabilities} select={(deviceId) => {
+                const device = devices.find((item) => item.deviceId === deviceId);
+                if (device) { go("layout"); selectMap(device.itemId); }
+              }} />
             ) : template && catalog && (
               <section className="template-inspector" aria-label="模板预览">
                 <div className="row">
@@ -546,7 +612,8 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
                     <X size={19} />
                   </button>
                 </div>
-                <Preview spec={template} catalog={catalog} manage={manage}
+                <Preview spec={template} catalog={catalog} manage={manage} registeredItems={registeredItems}
+                  placeExisting={locate}
                   copy={() => setModal({ view: "type", spec: template })}
                   register={() => setModal({ view: "item", spec: template })}
                   place={() => setPlacement({ spec: template })}
@@ -560,6 +627,11 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
         <Dialog title="物品台账" close={closeLedger} className="ledger-sheet">
           <div className="ledger-body">
             {feedback}
+            {manage && editing && <PendingDevices inventory={inventory} rooms={info.rooms} types={types} busy={busy}
+              save={(action, body) => act(() => identifyDevice(action, body))} />}
+            {manage && !editing && <div className="ledger-edit-link">
+              <button onClick={editLedger}>编辑台账{inventory.pending.length ? " · 待处理 " + inventory.pending.length : ""}</button>
+            </div>}
             <Ledger
               rooms={info.rooms}
               types={types}
@@ -569,6 +641,8 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
               rows={rows}
               loading={loading}
               manage={manage}
+              editing={editing}
+              devices={devices}
               busy={busy}
               importFile={exchange}
               exportFile={() => act(download)}

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from http.cookiejar import CookieJar
 from pathlib import Path
 from unittest.mock import patch
@@ -33,6 +34,12 @@ class ControlPaths(unittest.TestCase):
         variables.start()
         self.addCleanup(variables.stop)
 
+        self.start_server()
+        self.station = Station(folder_path / "station.json", self.base)
+        self.station.act({"action": "code"})
+        self.api("POST", "house/gateway/replace", {"pairingCode": self.station.code})
+
+    def start_server(self):
         server = subprocess.Popen(
             [sys.executable, "-m", "tests.live_server", "0"],
             cwd=ROOT,
@@ -40,6 +47,7 @@ class ControlPaths(unittest.TestCase):
             stdout=subprocess.PIPE,
             text=True,
         )
+        self.server = server
         self.addCleanup(self.stop_server, server)
         self.base = "http://127.0.0.1:" + server.stdout.readline().strip()
         self.admin = build_opener(HTTPCookieProcessor(CookieJar()))
@@ -57,11 +65,10 @@ class ControlPaths(unittest.TestCase):
             {"username": "member", "password": "HomeMember123"},
             client=self.member,
         )
-        self.station = Station(folder_path / "station.json", self.base)
-        self.station.act({"action": "code"})
-        self.api("POST", "house/gateway/replace", {"pairingCode": self.station.code})
 
     def stop_server(self, server):
+        if server.poll() is not None:
+            return
         try:
             server.communicate(input="\n", timeout=10)
         except subprocess.TimeoutExpired:
@@ -102,10 +109,90 @@ class ControlPaths(unittest.TestCase):
         self.assertEqual(self.api("GET", route), dict(updated, id=scene))
         self.assertEqual(self.api("GET", "scenes"), [{"id": scene, "name": "晚间阅读"}])
 
-    def query(self, sql):
+    def test_new_configuration_requires_placed_and_mapped_devices(self):
+        child, mapped = self.add("lamp", snapshot=False)
+        unlinked = self.api("POST", "furniture", {
+            "name": "仅在图上", "typeId": "lamp", "roomId": "kids", "x": 1, "y": 1, "placed": True,
+        }, expected=201)
+        room_url = "house/rooms/kids/environment"
+
+        def config(device, expected):
+            device_id = device["deviceId"]
+            self.api("POST", "grants", {"username": "member", "kind": "device", "target": device_id}, expected=expected)
+            self.api("PUT", room_url, {"lights": [device_id]}, expected=expected)
+            return self.api("POST", "scenes", {"name": "设备资格", "actions": [
+                {"deviceId": device_id, "values": {"power": True}},
+            ]}, expected=expected)
+
+        config(unlinked, 409)
+        self.move(mapped, "kids", placed=False)
+        config(mapped, 409)
+        self.move(mapped, "kids")
+        scene = config(mapped, 200)["id"]
+        self.station.act({"action": "snapshot", "childId": child["childId"]})
+        run = self.run_scene(scene)["id"]
+        self.move(mapped, "kids", placed=False)
+        self.station.tick()
+        self.result(run, ["denied"])
+        self.assertEqual(child["deliveries"], 0)
+        self.assertEqual(self.api("GET", room_url)["rules"]["lights"], [mapped["deviceId"]])
+        self.api("PUT", room_url, {"lights": []})
+
+    def test_room_policy_does_not_follow_a_relocated_source_or_target(self):
+        source, sensor = self.add("lamp")
+        target, device = self.add("lamp", "living")
+        actions = [{"deviceId": device["deviceId"], "values": {"power": True}, "delay": 0.7}]
+        trigger = {"deviceId": sensor["deviceId"], "metric": "temperature", "above": 28, "roomId": "kids"}
+        data = {"name": "儿童房策略", "actions": actions, "trigger": trigger}
+        self.api("POST", "scenes", data, expected=409)
+        self.move(device, "kids")
+        scene = self.api("POST", "scenes", data)["id"]
+        self.assertEqual(self.api("GET", "scenes/" + scene)["trigger"], trigger)
+        self.station.act({"action": "sample", "childId": source["childId"], "values": {"temperature": 32}})
+        run = self.query("SELECT id FROM scene_runs WHERE sceneId=?", (scene,))[0][0]
+        self.move(device, "living")
+        self.result(run, ["denied"])
+        self.station.tick()
+        self.assertEqual(target["deliveries"], 0)
+        policies = self.api("GET", "house/rooms/kids/environment")["policies"]
+        self.assertEqual(policies[0]["id"], scene)
+        self.assertIn("执行目标", policies[0]["issue"])
+        self.move(sensor, "living")
+        self.assertIn("读数来源", self.api("GET", "house/rooms/kids/environment")["policies"][0]["issue"])
+        self.assertEqual(self.api("GET", "house/rooms/living/environment")["policies"], [])
+        self.api("DELETE", "scenes/" + scene + "/trigger", expected=204)
+
+    def test_same_room_replacement_invalidates_old_samples_not_unchanged_geometry(self):
+        sensor, device = self.add("lamp")
+        room_url = "house/rooms/kids/environment"
+        floor_url = "houses/home/layout"
+        floor = self.api("GET", floor_url)
+
+        def report(value):
+            self.station.act({"action": "sample", "childId": sensor["childId"], "values": {"temperature": value}})
+
+        def revision():
+            return self.query("SELECT roomRevision FROM furniture WHERE houseId='home' AND itemId=?", (device["itemId"],))[0][0]
+
+        report(30)
+        original = revision()
+        self.api("PUT", floor_url, floor)
+        self.assertEqual(revision(), original)
+        self.assertEqual(self.api("GET", room_url)["readings"]["temperature"], 30)
+        self.station.act({"action": "hold-sample", "childId": sensor["childId"]})
+        self.api("PUT", floor_url, dict(floor, placements=[]))
+        self.api("PUT", floor_url, floor)
+        self.assertEqual(revision(), original + 2)
+        self.assertNotIn("temperature", self.api("GET", room_url)["readings"])
+        with self.assertRaises(ValueError):
+            self.station.act({"action": "release-sample"})
+        report(32)
+        self.assertEqual(self.api("GET", room_url)["readings"]["temperature"], 32)
+
+    def query(self, sql, parameters=()):
         db = sqlite3.connect(self.database)
         try:
-            return db.execute(sql).fetchall()
+            return db.execute(sql, parameters).fetchall()
         finally:
             db.close()
 
@@ -122,7 +209,7 @@ class ControlPaths(unittest.TestCase):
             self.station.act({"action": "snapshot", "childId": child["childId"]})
         return child, device
 
-    def move(self, device, room):
+    def move(self, device, room, placed=True):
         self.api(
             "PUT",
             "furniture/" + device["itemId"],
@@ -133,7 +220,7 @@ class ControlPaths(unittest.TestCase):
                 "y": 0,
                 "angle": 0,
                 "enabled": True,
-                "placed": False,
+                "placed": placed,
             },
         )
 
@@ -280,6 +367,493 @@ class ControlPaths(unittest.TestCase):
         with self.assertRaises(ValueError):
             reading(40)
         self.assertEqual(self.query("SELECT count(*) FROM samples"), [(3,)])
+
+    def test_manual_scene_requires_reading_from_its_current_sensor(self):
+        sensor, source = self.add("lamp")
+        other, _ = self.add("lamp")
+        lamp, target = self.add("lamp")
+        actions = [{"deviceId": target["deviceId"], "values": {"power": True}}]
+        trigger = {"deviceId": source["deviceId"], "metric": "temperature", "above": 28}
+
+        def sample(child, value):
+            self.station.act(
+                {"action": "sample", "childId": child["childId"], "values": {"temperature": value}}
+            )
+
+        sample(sensor, 22)
+        scene = self.scene(actions, trigger)
+        rejected = self.run_scene(scene, expected=409)
+        self.assertEqual(rejected["code"], "condition_not_met")
+        self.station.tick()
+        self.assertEqual(lamp["deliveries"], 0)
+        self.assertEqual(self.query("SELECT count(*) FROM commands"), [(0,)])
+        self.assertEqual(self.api("GET", "scene-runs/" + rejected["runId"])["status"], "rejected")
+
+        sample(sensor, 28)
+        sample(other, 39)
+        self.assertEqual(self.run_scene(scene, expected=409)["code"], "condition_not_met")
+        self.station.tick()
+        self.assertEqual(lamp["deliveries"], 0)
+
+        self.api("DELETE", "scenes/" + scene + "/trigger", expected=204)
+        sample(sensor, 29)
+        self.api("PUT", "scenes/" + scene, {"name": "阈值", "actions": actions, "trigger": trigger})
+        self.result_after_poll(self.run_scene(scene)["id"], ["ok"])
+        self.assertEqual((lamp["deliveries"], lamp["executions"], other["executions"]), (1, 1, 0))
+
+        self.station.act({"action": "hold-sample", "childId": sensor["childId"]})
+        self.move(source, "living")
+        self.move(source, "kids")
+        with self.assertRaises(ValueError):
+            self.station.act({"action": "release-sample"})
+        self.assertEqual(self.run_scene(scene, expected=409)["code"], "sensor_reading_missing")
+
+        self.station.act({"action": "disconnect"})
+        self.station.act({"action": "reconnect"})
+        self.assertEqual(self.run_scene(scene, expected=409)["code"], "sensor_unavailable")
+        self.station.act({"action": "snapshot", "childId": sensor["childId"]})
+        self.assertEqual(self.run_scene(scene, expected=409)["code"], "sensor_reading_missing")
+
+    def result_after_poll(self, run, expected):
+        self.station.tick()
+        return self.result(run, expected)
+
+    def expire(self, command):
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE commands SET created=0 WHERE id=?", (command,))
+
+    def test_scene_outcome_retains_first_timeout_and_definition(self):
+        first, lamp = self.add("lamp")
+        second, target = self.add("lamp")
+        actions = [
+            {"deviceId": lamp["deviceId"], "values": {"power": True}},
+            {"deviceId": target["deviceId"], "values": {"brightness": 65}},
+        ]
+        scene = self.scene(actions)
+        self.station.act({"action": "silent-next", "childId": second["childId"]})
+        run = self.run_scene(scene)["id"]
+        route = "scene-runs/" + run
+        rows = self.result_after_poll(run, ["ok", "sent"])
+        self.assertEqual(self.api("GET", route)["status"], "running")
+        self.expire(rows[1]["commandId"])
+        self.result(run, ["ok", "timeout"])
+        original = self.api("GET", route)
+        self.assertEqual((original["status"], original["firstStatus"]), ("partial", "partial"))
+        self.station.act({"action": "snapshot", "childId": second["childId"]})
+        self.assertEqual(self.api("GET", route)["status"], "partial")
+        second["values"].update(actions[1]["values"])
+        second["seq"] += 1
+        second["executions"] += 1
+        for _ in range(2):
+            self.station.send("report", **self.station.routes[second["childId"]], source="receipt",
+                              commandId=rows[1]["commandId"], seq=second["seq"], values=second["values"])
+        final = self.api("GET", route)
+        self.assertEqual((final["status"], final["firstStatus"]), ("success", "partial"))
+        self.assertEqual(final["firstFinishedAt"], original["firstFinishedAt"])
+        self.assertEqual(final["actions"][1]["timeoutAt"], original["actions"][1]["timeoutAt"])
+        self.assertEqual((first["deliveries"], second["deliveries"], second["executions"]), (1, 1, 1))
+        backup = self.api("POST", "house/backups", {})["id"]
+        self.api("PUT", "scenes/" + scene, {"name": "已编辑", "actions": actions[:1], "trigger": None})
+        history = self.api("GET", "scenes/" + scene + "/runs")
+        self.assertEqual(history[0]["definition"]["actions"], actions)
+        self.api("POST", "house/backups/" + backup + "/restore", {})
+        self.assertEqual(self.api("GET", route), final)
+
+    def test_scene_total_outcomes_skip_disabled_and_ignore_replaced_gateway(self):
+        first, lamp = self.add("lamp")
+        second, target = self.add("lamp")
+        scene = self.scene([
+            {"deviceId": lamp["deviceId"], "values": {"power": True}},
+            {"deviceId": target["deviceId"], "values": {"power": True}},
+        ])
+        run = self.run_scene(scene)["id"]
+        self.result_after_poll(run, ["ok", "ok"])
+        self.assertEqual(self.api("GET", "scene-runs/" + run)["firstStatus"], "success")
+        self.api("PUT", "furniture/" + lamp["itemId"], {
+            "name": lamp["name"], "roomId": "kids", "x": 0, "y": 0, "angle": 0,
+            "enabled": False, "placed": True,
+        })
+        self.station.act({"action": "reject-next", "childId": second["childId"]})
+        run = self.run_scene(scene)["id"]
+        self.result_after_poll(run, ["skipped", "failed"])
+        self.assertEqual(self.api("GET", "scene-runs/" + run)["firstStatus"], "incomplete")
+        self.assertEqual((first["deliveries"], second["executions"]), (1, 1))
+
+        self.station.act({"action": "silent-next", "childId": second["childId"]})
+        run = self.run_scene(scene)["id"]
+        rows = self.result_after_poll(run, ["skipped", "sent"])
+        receipt = dict(self.station.routes[second["childId"]], source="receipt",
+                       commandId=rows[1]["commandId"], seq=second["seq"] + 1, values=second["values"])
+        self.expire(rows[1]["commandId"])
+        self.result(run, ["skipped", "timeout"])
+        replacement = Station(self.database.with_name("replacement.json"), self.base)
+        replacement.act({"action": "code"})
+        self.api("POST", "house/gateway/replace", {"pairingCode": replacement.code})
+        with self.assertRaises(ValueError):
+            self.station.send("report", **receipt)
+        self.assertEqual(self.api("GET", "scene-runs/" + run)["status"], "incomplete")
+
+    def test_schedule_uses_setter_and_only_runs_once(self):
+        first, front = self.add("lamp", "living")
+        second, child_room = self.add("lamp")
+        due = time.time() + 1.5
+        actions = [{"deviceId": d["deviceId"], "values": {"power": True}} for d in (front, child_room)]
+        scene = self.api("POST", "scenes", {"name": "到点回家", "actions": actions, "scheduledAt": due})["id"]
+        self.api("POST", "grants", {"username": "member", "kind": "scene", "target": scene})
+        self.run_scene(scene, expected=403, client=self.member)
+        self.station.tick()
+        self.assertEqual((first["deliveries"], second["deliveries"]), (0, 0))
+        self.assertEqual(self.query("SELECT count(*) FROM scene_timer_fires"), [(0,)])
+        path = "scenes/" + scene + "/runs"
+        for _ in range(45):
+            self.station.tick()
+            history = self.api("GET", path)
+            if any(row["source"] == "schedule" and row["status"] == "success" for row in history):
+                break
+            time.sleep(0.09)
+        automatic = [row for row in history if row["source"] == "schedule"]
+        self.assertEqual([(row["username"], row["status"]) for row in automatic], [("admin", "success")])
+        self.assertEqual((first["deliveries"], second["deliveries"]), (1, 1))
+        self.assertEqual(self.query("SELECT count(*) FROM scene_timer_fires"), [(1,)])
+        missed = self.api("POST", "scenes", {"name": "停机期间到点", "actions": actions,
+                                                "scheduledAt": time.time() + 1.2})["id"]
+        self.stop_server(self.server)
+        time.sleep(1.3)
+        self.start_server()
+        self.station.backend = self.base
+        self.station.act({"action": "reconnect"})
+        for child in (first, second):
+            self.station.act({"action": "snapshot", "childId": child["childId"]})
+        self.assertEqual(len([row for row in self.api("GET", path) if row["source"] == "schedule"]), 1)
+        self.assertEqual(self.api("GET", "scenes/" + missed + "/runs"), [])
+        self.assertEqual((first["deliveries"], second["deliveries"]), (1, 1))
+
+    def test_personal_leave_uses_room_occupation(self):
+        first, main = self.add("lamp")
+        second, living = self.add("lamp", "living")
+        lock, door = self.add("smartLock")
+        spare, _study_door = self.add("smartLock")
+        fridge, _food = self.add("fridge")
+        for child in (first, second):
+            self.station.act({"action": "press", "childId": child["childId"]})
+        scene = self.scene([
+            {"deviceId": d["deviceId"], "values": {"power": False}, "onlyIfVacant": True}
+            for d in (main, living)
+        ])
+        self.station.act({"action": "sample", "childId": first["childId"], "values": {"occupancy": "unknown"}})
+        self.station.act({"action": "sample", "childId": second["childId"], "values": {"occupancy": "present"}})
+        rows = self.result_after_poll(self.run_scene(scene)["id"], ["skipped", "skipped"])
+        self.assertIn("未知", rows[0]["reason"])
+        self.assertIn("有人", rows[1]["reason"])
+        self.station.act({"action": "sample", "childId": first["childId"], "values": {"occupancy": "vacant"}})
+        self.result_after_poll(self.run_scene(scene)["id"], ["ok", "skipped"])
+        self.assertFalse(first["values"]["power"])
+        self.assertTrue(second["values"]["power"])
+        away = self.scene([{"deviceId": door["deviceId"], "values": {"locked": True}}])
+        self.result_after_poll(self.run_scene(away)["id"], ["ok"])
+        self.assertTrue(lock["values"]["locked"])
+        self.assertFalse(spare["values"]["locked"])
+        self.assertEqual((second["deliveries"], spare["deliveries"], fridge["deliveries"]), (0, 0, 0))
+
+    def test_child_sleep_controls_only_authorized_targets(self):
+        curtain, window = self.add("curtain")
+        lamp, night = self.add("readingLamp")
+        study, _ = self.add("lamp", "living")
+        self.station.act({"action": "physical", "childId": curtain["childId"],
+                          "values": {"curtain": 100, "sheer": 100}})
+        self.station.act({"action": "press", "childId": study["childId"]})
+        scene = self.scene([
+            {"deviceId": window["deviceId"], "values": {"curtain": 0, "sheer": 0}},
+            {"deviceId": night["deviceId"], "values": {"power": True, "brightness": 20}},
+        ])
+        self.api("POST", "grants", {"username": "member", "kind": "scene", "target": scene})
+        room = self.api("POST", "grants", {"username": "member", "kind": "room", "target": "kids"})
+        first_id = self.run_scene(scene, client=self.member)["id"]
+        self.result_after_poll(first_id, ["ok", "ok"])
+        self.assertEqual((curtain["values"]["curtain"], curtain["values"]["sheer"], lamp["values"]["brightness"]),
+                         (0, 0, 20))
+        self.assertTrue(study["values"]["power"])
+        self.api("DELETE", "grants/" + room["id"], expected=204)
+        self.run_scene(scene, expected=403, client=self.member)
+        self.station.tick()
+        self.assertEqual((curtain["deliveries"], lamp["deliveries"], study["deliveries"]), (1, 1, 0))
+
+    def test_basic_devices_support_independent_site_operations_and_history(self):
+        cases = {
+            "lamp": {"power": True, "brightness": 66, "kelvin": 3900},
+            "floorLamp": {"power": True, "brightness": 55, "kelvin": 3600},
+            "readingLamp": {"power": True, "brightness": 70, "kelvin": 4600},
+            "night": {"power": True, "brightness": 25, "kelvin": 3000},
+            "airConditioner": {"power": True, "roomTemperature": 26, "fanSpeed": 3, "acMode": "除湿"},
+            "curtain": {"curtain": 85, "sheer": 33},
+            "smartLock": {"locked": True},
+            "smartDoor": {"open": True, "locked": True},
+            "fridge": {"temperature": 4, "freezer": -19, "eco": True},
+            "riceCooker": {"riceMode": "煮饭"},
+            "tv": {"power": True, "volume": 55},
+            "exhaustFan": {"power": True},
+            "feeder": {"portion": 35},
+            "speaker": {"power": True, "playing": True, "volume": 45},
+            "robotVacuum": {"cleaning": True, "suction": 2},
+            "purifier": {"power": True, "fanSpeed": 2},
+            "liftDesk": {"deskHeight": 105},
+            "recliner": {"recline": 25, "footrest": True},
+        }
+        for model, values in cases.items():
+            with self.subTest(model=model):
+                child, device = self.add(model)
+                # Once the first device is associated, the second can be added without a candidate.
+                other, comparison = self.add(model)
+                before = dict(other["values"])
+                for key, value in values.items():
+                    self.command(device, "matrix-" + model + "-" + key, {key: value})
+                    self.station.tick()
+                observed = next(d for d in self.api("GET", "devices") if d["deviceId"] == device["deviceId"])
+                self.assertEqual({key: observed["values"][key] for key in values}, values)
+                self.assertEqual(other["values"], before)
+
+                self.assertEqual((child["executions"], other["deliveries"]), (len(values), 0))
+                self.assertNotEqual(device["deviceId"], comparison["deviceId"])
+                local = {"fridgeReading": 3, "freezerReading": -18} if model == "fridge" else before
+                self.station.act({"action": "physical", "childId": child["childId"], "values": local})
+                if model == "fridge":
+                    self.command(device, "reject-readonly", {"fridgeReading": 5}, expected=403)
+                    self.station.act({"action": "physical", "childId": child["childId"],
+                                      "values": {"fridgeReading": 5, "freezerReading": -22}})
+                history = self.api("GET", "devices/" + device["deviceId"] + "/state-logs")
+                self.assertEqual(history[-1]["source"], "physical")
+                if model == "fridge":
+                    self.assertEqual([(r["values"]["fridgeReading"], r["values"]["freezerReading"]) for r in history[-2:]],
+                                     [(3, -18), (5, -22)])
+                self.assertEqual(other["values"], before)
+
+    def wait_station(self, check):
+        for _ in range(70):
+            self.station.tick()
+            if check():
+                return
+            time.sleep(0.08)
+        self.fail("网关确认结果未达到预期")
+
+    def test_room_adaptation_uses_device_takeover_and_contiguous_vacancy(self):
+        first, primary = self.add("lamp")
+        second, secondary = self.add("lamp")
+        fan, exhaust = self.add("exhaustFan")
+        room = "house/rooms/kids/environment"
+        setup = {"lights": [primary["deviceId"], secondary["deviceId"]], "fans": [exhaust["deviceId"]],
+                 "vacantSeconds": 2, "takeoverSeconds": 2}
+        self.api("PUT", room, setup, expected=403, client=self.member)
+        self.api("PUT", room, dict(setup, lights=[primary["deviceId"]]))
+
+        def sample(**values):
+            self.station.act({"action": "sample", "childId": first["childId"], "values": values})
+
+        sample(occupancy="present", lux=30, humidity=70)
+        self.wait_station(lambda: first["values"]["power"] and first["values"]["brightness"] == 80)
+        self.command(primary, "user-70", {"brightness": 70})
+        self.wait_station(lambda: first["values"]["brightness"] == 70)
+        self.api("PUT", room, setup)
+        sample(lux=25, humidity=80)
+        self.wait_station(lambda: fan["values"]["power"] and second["values"]["brightness"] == 80)
+        self.assertEqual(first["values"]["brightness"], 70)
+        self.assertEqual(second["values"]["brightness"], 80)
+        self.wait_station(lambda: first["values"]["brightness"] == 80)
+        sample(occupancy="vacant")
+        time.sleep(0.7)
+        sample(occupancy="present")
+        sample(occupancy="unknown")
+        time.sleep(2.2)
+        self.station.tick()
+        self.assertTrue(first["values"]["power"])
+        sample(occupancy="vacant")
+        self.wait_station(lambda: not any(c["values"]["power"] for c in (first, second)))
+        self.assertTrue(fan["values"]["power"])
+        sample(humidity=75)
+        self.wait_station(lambda: not fan["values"]["power"])
+        saved = self.api("GET", room)
+        self.assertEqual(saved["readings"]["occupancy"], "vacant")
+        self.assertTrue(any("高" in entry["reason"] or "优先" in entry["reason"] for entry in saved["decisions"]))
+
+    def test_low_light_sensor_condition_and_humidity_priority(self):
+        sensor, lamp = self.add("lamp")
+        ac, target = self.add("airConditioner")
+        scene = self.scene([{"deviceId": lamp["deviceId"], "values": {"power": True}},
+                            {"deviceId": target["deviceId"], "values": {"fanSpeed": 3}}],
+                           {"deviceId": lamp["deviceId"], "metric": "lux", "below": 50})
+
+        def sample(**values):
+            self.station.act({"action": "sample", "childId": sensor["childId"], "values": values})
+
+        sample(lux=70, occupancy="present", outdoor=30, humidity=70, temperature=27.1)
+        self.assertEqual(self.api("GET", "scenes/" + scene + "/runs"), [])
+        sample(lux=20)
+        self.wait_station(lambda: sensor["values"]["power"] and ac["values"]["fanSpeed"] == 3)
+        history = self.api("GET", "scenes/" + scene + "/runs")
+        self.assertEqual([(r["source"], r["username"], r["status"]) for r in history], [("sensor", "admin", "success")])
+        self.api("PUT", "house/rooms/kids/environment", {"climate": [target["deviceId"]]})
+        self.wait_station(lambda: ac["values"]["power"] and ac["values"]["roomTemperature"] == 26)
+        sample(temperature=26.5)
+        self.station.tick()
+        self.assertTrue(ac["values"]["power"])
+        sample(temperature=25.9)
+        self.wait_station(lambda: not ac["values"]["power"])
+        sample(temperature=28, humidity=80)
+        self.wait_station(lambda: ac["values"]["power"] and ac["values"]["acMode"] == "除湿")
+        sample(humidity=70)
+        self.wait_station(lambda: ac["values"]["power"] and ac["values"]["acMode"] == "制冷")
+        self.api("PUT", "house/rooms/kids/environment", {"climate": [target["deviceId"]],
+                                                        "fixedTarget": 28, "humidityAbove": 80})
+        sample(temperature=32, outdoor=35, humidity=75)
+        self.wait_station(lambda: ac["values"]["roomTemperature"] == 28)
+        home = self.scene([{"deviceId": target["deviceId"], "climate": {"season": "summer", "outdoor": 35}}])
+        rows = self.result_after_poll(self.run_scene(home)["id"], ["ok"])
+        self.assertIn("目标 26 ℃", rows[0]["reason"])
+        self.assertEqual(ac["values"]["roomTemperature"], 26)
+
+    def test_preferences_use_only_personal_successful_receipts_and_keep_previous_on_failure(self):
+        child, lamp = self.add("lamp")
+        device = lamp["deviceId"]
+        grant = self.api("POST", "grants", {"username": "member", "kind": "device", "target": device})["id"]
+        preference = "assistant/preferences/" + device
+        self.api("POST", preference, {"action": "edit", "brightness": 45}, client=self.member)
+
+        def adjust(user, rid, value):
+            self.command(lamp, rid, {"brightness": value}, client=user)
+            self.station.tick()
+
+        def entry(user):
+            return next(row for row in self.api("GET", "assistant/preferences", client=user) if row["deviceId"] == device)
+
+        for index in range(3):
+            adjust(self.member, f"member-{index}", 60)
+            adjust(self.admin, f"admin-{index}", 40)
+        self.station.act({"action": "physical", "childId": child["childId"], "values": {"brightness": 55}})
+        suggest = entry(self.member)["suggestion"]
+        self.assertEqual([row["brightness"] for row in suggest["samples"]], [60, 60, 60])
+        self.assertEqual(entry(self.admin)["suggestion"]["brightness"], 40)
+        self.assertEqual(self.api("GET", "assistant/devices/" + device, client=self.member)["values"]["brightness"], 55)
+        self.api("POST", preference, {"action": "reject", "evidence": suggest["id"]}, client=self.member)
+        self.assertEqual((entry(self.member)["brightness"], child["values"]["brightness"]), (45, 55))
+        adjust(self.member, "member-trial", 60)
+        suggest = entry(self.member)["suggestion"]
+        self.station.act({"action": "reject-next", "childId": child["childId"]})
+        self.api("POST", preference, {"action": "accept", "evidence": suggest["id"]}, client=self.member)
+        self.station.tick()
+        self.assertEqual((entry(self.member)["brightness"], entry(self.member)["reviewStatus"]), (45, "failed"))
+        adjust(self.member, "member-timeout", 60)
+        suggest = entry(self.member)["suggestion"]
+        self.station.act({"action": "silent-next", "childId": child["childId"]})
+        pending = self.api("POST", preference, {"action": "accept", "evidence": suggest["id"]}, client=self.member)["id"]
+        self.station.tick()
+        self.expire(pending)
+        self.wait_station(lambda: entry(self.member)["reviewStatus"] == "timeout")
+        child["seq"] += 1
+        self.station.send("report", **self.station.routes[child["childId"]], source="receipt",
+                          commandId=pending, seq=child["seq"], values=child["values"])
+        self.assertEqual((entry(self.member)["brightness"], entry(self.member)["reviewStatus"]), (45, "timeout"))
+        adjust(self.member, "member-accept", 60)
+        suggest = entry(self.member)["suggestion"]
+        before = child["deliveries"]
+        self.api("POST", preference, {"action": "accept", "evidence": suggest["id"]}, client=self.member)
+        self.assertEqual(entry(self.member)["brightness"], 45)
+        self.station.tick()
+        self.assertEqual((entry(self.member)["brightness"], child["deliveries"] - before), (60, 1))
+        self.assertIsNone(entry(self.admin)["brightness"])
+        self.api("DELETE", "grants/" + grant, expected=204)
+        self.api("GET", "assistant/devices/" + device, expected=403, client=self.member)
+        self.api("POST", preference, {"action": "apply"}, expected=403, client=self.member)
+        self.assertEqual(child["deliveries"], before + 1)
+
+    def test_guard_confirmation_and_original_receipt(self):
+        front, lock = self.add("smartLock")
+        cooker, rice = self.add("riceCooker")
+        offline, missing = self.add("airConditioner")
+        self.station.act({"action": "physical", "childId": cooker["childId"], "values": {"riceMode": "煮饭"}})
+        self.station.act({"action": "child-online", "childId": offline["childId"]})
+        invite = self.api("POST", "houses/home/invitations", {"username": "other"})["id"]
+        third = build_opener(HTTPCookieProcessor(CookieJar()))
+        self.api("POST", "login", {"username": "other", "password": "OtherAdmin123"}, client=third)
+        self.api("POST", "invitations/" + invite + "/accept", {}, client=third)
+        self.api("PUT", "guard/config", {"entryId": lock["deviceId"], "devices": [rice["deviceId"], missing["deviceId"]]})
+        self.api("POST", "guard/presence", {"status": "away"})
+        self.api("POST", "guard/presence", {"status": "away"}, client=self.member)
+        self.assertIsNone(self.api("GET", "guard")["inspection"])
+        self.api("POST", "guard/presence", {"status": "away"}, client=third)
+        token = self.api("GET", "guard", client=third)["confirmation"]
+        self.api("POST", "guard/confirmation", {"token": token, "approved": True}, expected=409)
+        self.api("POST", "guard/confirmation", {"token": token, "approved": False}, client=third)
+        self.assertIsNone(self.api("GET", "guard")["inspection"])
+        self.api("POST", "guard/presence", {"status": "away"}, client=third)
+        token = self.api("GET", "guard", client=third)["confirmation"]
+        self.api("POST", "guard/presence", {"status": "home"}, client=self.member)
+        self.api("POST", "guard/confirmation", {"token": token, "approved": True}, client=third, expected=409)
+        self.api("POST", "guard/presence", {"status": "away"}, client=self.member)
+        token = self.api("GET", "guard", client=self.member)["confirmation"]
+        for _ in range(2):
+            self.api("POST", "guard/confirmation", {"token": token, "approved": True}, client=self.member)
+        self.assertEqual(self.query("SELECT count(*) FROM guard_inspections"), [(1,)])
+        self.assertEqual(self.query("SELECT count(*) FROM commands"), [(0,)])
+        events = {event["kind"]: event for event in self.api("GET", "guard")["events"]}
+        self.assertEqual(set(events), {"unlocked", "running", "unknown"})
+        self.assertEqual(self.api("GET", "guard", client=self.member)["events"], [])
+        event = events["unlocked"]["id"]
+        self.api("POST", "guard/reminders", {"eventId": event, "action": "snooze"})
+        self.assertFalse(next(row for row in self.api("GET", "guard")["events"] if row["id"] == event)["reminded"])
+        self.api("POST", "guard/reminders", {"eventId": event, "action": "show"})
+        self.assertTrue(next(row for row in self.api("GET", "guard")["events"] if row["id"] == event)["reminded"])
+        self.api("POST", "guard/reminders", {"eventId": event, "action": "ignore"})
+        self.api("POST", "guard/reminders", {"category": "running", "mode": "priority"})
+        self.assertEqual(self.api("GET", "guard")["events"][0]["kind"], "running")
+        self.assertFalse(next(row for row in self.api("GET", "guard")["events"] if row["id"] == event)["reminded"])
+        route = "guard/events/" + event + "/handle"
+        self.api("POST", route, expected=403, client=self.member)
+        self.station.act({"action": "silent-next", "childId": front["childId"]})
+        command = self.api("POST", route, {})["id"]
+        self.station.tick()
+        self.expire(command)
+        self.wait_station(lambda: self.query("SELECT status FROM commands WHERE id='%s'" % command) == [("timeout",)])
+        front["values"]["locked"] = True
+        self.station.act({"action": "snapshot", "childId": front["childId"]})
+
+        def lock_event():
+            return next(row for row in self.api("GET", "guard")["events"] if row["id"] == event)
+
+        self.assertIsNone(lock_event()["solvedAt"])
+        front["seq"] += 1
+        self.station.send("report", **self.station.routes[front["childId"]], source="receipt",
+                          commandId=command, seq=front["seq"], values=front["values"])
+        self.wait_station(lambda: lock_event()["solvedAt"] is not None)
+        self.assertEqual(front["deliveries"], 1)
+
+    def test_scene_advice_keeps_each_target_and_latest_change_per_round(self):
+        first, lamp = self.add("lamp")
+        second, another = self.add("lamp")
+        curtain, window = self.add("curtain")
+        devices = [(first, lamp, "brightness", 80, 55), (second, another, "brightness", 70, 50),
+                   (curtain, window, "curtain", 80, 5)]
+        scene = self.scene([{"deviceId": device["deviceId"], "values": {key: start}}
+                            for _, device, key, start, _ in devices])
+        for round_id in range(3):
+            run = self.run_scene(scene)["id"]
+            self.result_after_poll(run, ["ok", "ok", "ok"])
+            self.command(lamp, f"adjust-first-{round_id}", {"brightness": 65})
+            self.station.tick()
+            for _, device, key, _, value in devices:
+                self.command(device, f"final-{device['deviceId']}-{round_id}", {key: value})
+                self.station.tick()
+        proposal = self.api("GET", "guard/scene-advice")[0]
+        self.assertEqual({(row["key"], row["value"], len(row["evidence"])) for row in proposal["changes"]},
+                         {("brightness", 55, 3), ("brightness", 50, 3), ("curtain", 5, 3)})
+        action = {"action": "approve", "evidence": proposal["id"]}
+        route = "guard/scene-advice/" + scene
+        self.api("POST", route, action, expected=403, client=self.member)
+        before = tuple(child["deliveries"] for child, _, _, _, _ in devices)
+        self.api("POST", route, action)
+        self.assertEqual(tuple(child["deliveries"] for child, _, _, _, _ in devices), before)
+        run = self.run_scene(scene)["id"]
+        self.result_after_poll(run, ["ok", "ok", "ok"])
+        self.assertEqual(self.api("GET", "scene-runs/" + run)["definition"]["version"], proposal["version"] + 1)
+        self.assertEqual(tuple(child["values"][key] for child, _, key, _, _ in devices), (55, 50, 5))
 
     def test_old_sample_after_same_connection_remap(self):
         _first, dev = self.add("lamp")

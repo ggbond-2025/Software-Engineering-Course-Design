@@ -93,14 +93,31 @@ async function login(accountLabel) {
   await page.goto(base);
   await button(accountLabel).click();
   await button("登录").click();
-  await page.getByRole("heading", { name: "家具库", exact: true }).waitFor();
+  await page.getByRole("navigation", { name: "住宅导航" }).waitFor();
+  assert.equal(await button("房屋户型").getAttribute("aria-current"), "page");
+  assert.equal(await button("家具库").count(), 0);
 }
-async function goLedger() {
+async function ensureEditing() {
+  await page.getByRole("navigation", { name: /住宅导航|房屋编辑步骤/ }).waitFor();
+  if (await button("编辑房屋").isVisible()) await button("编辑房屋").click();
+  await page.getByRole("navigation", { name: "房屋编辑步骤" }).waitFor();
+}
+async function leaveEditing() {
+  await closeLedger();
+  if (await button("完成编辑").isVisible()) await button("完成编辑").click();
+  await page.getByRole("navigation", { name: "住宅导航" }).waitFor();
+}
+async function goLedger({ editing = false } = {}) {
+  if (editing) {
+    await closeLedger();
+    await ensureEditing();
+  }
   if (!await ledger().isVisible()) await button("物品台账").click();
   await page.getByRole("heading", { name: "物品台账", exact: true }).waitFor();
 }
 async function preview(name) {
   await closeLedger();
+  await ensureEditing();
   await button("家具库").click();
   await page.getByLabel("搜索模板").fill(name);
   await page
@@ -181,7 +198,7 @@ async function switchHouse(id) {
   const switched=page.waitForResponse(r=>r.url().endsWith("/api/session/house")&&r.request().method()==="PUT");
   await page.getByLabel("当前房屋").selectOption(id);
   assert.equal((await switched).status(),200);
-  await page.getByRole("heading", { name: "家具库", exact: true }).waitFor();
+  await page.getByRole("navigation", { name: "住宅导航" }).waitFor();
   assert.equal((await api("GET", "session")).houseId, id);
 }
 async function upload(name, data, expected) {
@@ -227,19 +244,30 @@ async function checkDemoPath() {
   await preview("阅读灯");
   await inspector().getByText("宽 × 深 × 高", { exact: true }).waitFor();
   await page.screenshot({ path: path.join(out, "家具库与户型.png") });
-  await goLedger();
+  await goLedger({ editing: true });
   await button("登记物品", ledger()).click();
-  await dialog().getByLabel("类型模板").selectOption("desk");
+  const type = dialog().getByRole("combobox", { name: "类型模板" });
+  await type.fill("书桌");
+  await type.press("ArrowDown");
+  await dialog().getByRole("option", { name: /^书桌/ }).click();
+  assert.equal(await type.inputValue(), "书桌");
   await dialog().getByLabel("物品名称").fill("从台账登记的书桌");
   await dialog().getByLabel("所属房间").selectOption("kids");
   await button("保存物品", dialog()).click();
+  await dialog().waitFor({ state: "hidden" });
+  await leaveEditing();
+  await goLedger();
   const row = ledger().getByRole("row").filter({ hasText: "从台账登记的书桌" });
   await button("布放", row).click();
+  await page.getByRole("navigation", { name: "房屋编辑步骤" }).waitFor();
   await map.click({ position: { x: 160, y: 165 } });
   await map.getByText("从台账登记的书桌", { exact: true }).waitFor();
+  await leaveEditing();
   await goLedger();
   await button("定位", row).click();
-  assert.equal(await page.getByLabel("台账物品").locator("option:checked").textContent(), "从台账登记的书桌");
+  assert.equal(await page.getByLabel("户型中的物品").locator("option:checked").textContent(), "从台账登记的书桌");
+  assert.equal(await button("移动物品").count(), 0);
+  assert.equal(await button("旋转 45°").count(), 0);
   const registered = (await exported()).items.find((item) => item.name === "从台账登记的书桌");
   assert.equal(registered.placed, true);
   assert.equal(registered.roomId, "kids");
@@ -253,6 +281,8 @@ async function checkDemoPath() {
   const response = await riceResponse;
   assert.equal(response.status(), 201);
   const rice = await response.json();
+  assert.equal(rice.connected, false);
+  await leaveEditing();
   const selectedItem = page.getByRole("complementary", { name: "选中项" });
   const riceControl = selectedItem.locator(".control");
   await riceControl.getByRole("heading", { name: "电饭煲" }).waitFor();
@@ -267,9 +297,9 @@ async function checkDemoPath() {
 async function checkHouseEditor() {
   const route = "houses/home/layout";
   const lock = await api("POST", "furniture", { name: "验收门锁", typeId: "smartLock", x: 0, y: 0 }, 201);
-  await button("编辑房屋").click();
+  await ensureEditing();
   const steps = page.getByRole("navigation", { name: "房屋编辑步骤" });
-  for (const label of ["户型与门窗", "家具与台账", "场景与授权", "环境策略"]) {
+  for (const label of ["户型与门窗", "家具库", "场景与授权", "环境策略", "静默守护"]) {
     await button(label, steps).waitFor();
   }
   const map = page.locator("svg.plan-map");
@@ -294,7 +324,9 @@ async function checkHouseEditor() {
   function status(message) {
     return page.locator(".floor-foot").getByText(message, { exact: true }).waitFor();
   }
-  await page.getByLabel("新房间名称").fill("验收书房");
+  await button("编辑名称").click();
+  await dialog().getByLabel("房间名称").fill("验收书房");
+  await button("保存名称", dialog()).click();
   await button("正方形").click();
   await click(4, 3);
   await status("已绘制房间");
@@ -356,27 +388,47 @@ async function checkHouseEditor() {
 }
 async function checkReferencePlan() {
   await page.reload();
-  await button("编辑房屋").click();
+  await button("编辑房屋").waitFor();
+  await ensureEditing();
   const steps = page.getByRole("navigation", { name: "房屋编辑步骤" });
   const importButton = button("导入参考户型");
   const importBox = await importButton.boundingBox();
   const uploadBox = await button("导入户型").boundingBox();
   assert(importBox && uploadBox && importBox.y === uploadBox.y && importBox.width === uploadBox.width);
-  await importButton.click({ timeout: 3000 });
-  const imported = page.waitForResponse((response) => response.url().endsWith("/layout/reference"));
-  await button("确认导入", dialog()).click();
-  const importResponse = await imported;
-  assert.equal(importResponse.status(), 200, await importResponse.text());
-  await page.locator(".floor-foot").getByText("已导入参考户型").waitFor();
   const map = page.locator("svg.plan-map");
+  const layoutRoute = "houses/home/layout";
+  async function clearPlan() {
+    await button("清空户型").click();
+    await button("确认清空", dialog()).click();
+    await page.locator(".floor-foot").getByText("已清空户型").waitFor();
+    assert.equal(await map.locator("[data-opening]").count(), 0);
+    assert.equal((await api("GET", layoutRoute)).placements.length, 0);
+  }
+  async function loadReference() {
+    await importButton.click({ timeout: 3000 });
+    await dialog().locator(".reference-summary").getByText("28", { exact: true }).first().waitFor();
+    const imported = page.waitForResponse((response) =>
+      response.url().endsWith("/layout/reference") && response.request().method() === "POST");
+    await button("确认导入", dialog()).click();
+    const response = await imported;
+    assert.equal(response.status(), 200, await response.text());
+    await page.locator(".floor-foot").getByText("已导入参考户型").waitFor();
+    return api("GET", layoutRoute);
+  }
+  await clearPlan();
+  const sample = await loadReference();
   assert.equal(await map.locator("[data-outline]").count(), 6);
   assert.equal(await map.locator("[data-opening]").count(), 11);
-  const sample = await api("GET", "houses/home/layout");
-  assert.equal(sample.placements.length, 11);
-  assert.equal(sample.referenceItems?.length, 17);
+  assert.equal(sample.placements.length, 28);
+  assert.equal(Object.keys(sample.referenceSlots).length, 28);
+  assert(!sample.referenceItems?.length);
   assert.equal(sample.roomOutlines.find((row) => row.roomId === "living").wallIds.length, 6);
-  await compareWithDemo(sample);
-  assert.equal(await map.locator("[data-reference-item]").count(), 17);
+  await compareWithDemo(sample, map);
+  const entryLock = sample.referenceSlots["entry-lock"];
+  assert.equal(await map.locator('[data-opening="entry-door"]').locator('[data-item="' + entryLock + '"]').count(), 1);
+  assert.equal(await map.locator('[data-item="' + entryLock + '"]').count(), 1);
+  await clearPlan();
+  assert.deepEqual((await loadReference()).referenceSlots, sample.referenceSlots);
   await map.locator(".map-item image").evaluateAll(async (icons) => {
     await Promise.all(icons.map(async (icon) => {
       const asset = new Image();
@@ -385,9 +437,6 @@ async function checkReferencePlan() {
     }));
   });
   await map.screenshot({ path: path.join(out, "正式参考户型.png") });
-  await page.getByLabel("台账物品").selectOption("reference:living-ac");
-  await page.getByText("参考图标 · 客厅", { exact: true }).waitFor();
-  assert.equal(await page.locator(".inspector .control").count(), 0);
   const sofaIcon = map.locator(".map-item").filter({ has: page.getByText("客厅沙发", { exact: true }) }).locator("image");
   await sofaIcon.click();
   const furniture = map.locator(".map-item.is-selected image");
@@ -398,37 +447,46 @@ async function checkReferencePlan() {
   await button("应用大小").click();
   await page.locator(".floor-foot").getByText("已调整图标大小").waitFor();
   assert(Math.abs(Number(await furniture.getAttribute("width")) - original * 1.5) < 0.001);
-  const layoutFile = await api("GET", "houses/home/layout/export");
-  assert.equal(layoutFile.layout.placements.find((item) => item.itemId === "reference-living-sofa").iconScale, 150);
-  assert.deepEqual(layoutFile.layout.referenceItems, sample.referenceItems);
-  assert.equal(layoutFile.ledger.items.some((item) => item.name === "客厅空调"), false);
+  const layoutFile = await api("GET", layoutRoute + "/export");
+  assert.equal(layoutFile.layout.placements.find((item) => item.itemId === sample.referenceSlots["living-sofa"]).iconScale, 150);
+  assert.deepEqual(layoutFile.layout.referenceSlots, sample.referenceSlots);
+  const importedItems = layoutFile.ledger.items.filter((item) => Object.values(sample.referenceSlots).includes(item.itemId));
+  assert.equal(importedItems.length, 28);
+  assert.equal(importedItems.filter((item) => item.deviceId).length, 17);
   await button("撤销").click();
   await page.locator(".floor-foot").getByText("已撤销户型操作").waitFor();
   assert.equal(Number(await furniture.getAttribute("width")), original);
+  assert.equal((await api("GET", layoutRoute)).placements.find((row) => row.itemId === sample.referenceSlots["child-curtain"]).openingId, "child-window");
   await button("重做").click();
   await page.locator(".floor-foot").getByText("已重做户型操作").waitFor();
   await page.screenshot({ path: path.join(out, "图标缩放.png") });
   await page.reload();
   await sofaIcon.click();
   assert(Math.abs(Number(await furniture.getAttribute("width")) - original * 1.5) < 0.001);
-  await goLedger();
+  assert.equal(await button("移动物品").count(), 0);
+  assert.equal(await button("旋转 45°").count(), 0);
+  await goLedger({ editing: true });
   const sofa = ledger().getByRole("row").filter({ hasText: "客厅沙发" });
+  await ledger().getByRole("row").filter({ hasText: "客厅空调" }).getByText("未接入", { exact: true }).waitFor();
+  await sofa.waitFor();
   assert.equal(await sofa.getByText(/启用|停用/).count(), 0);
   await button("编辑", sofa).click();
   assert.equal(await dialog().getByLabel("启用物品").count(), 0);
   await button("取消", dialog()).click();
   await closeLedger();
+  await leaveEditing();
   await button("设备与网关").click();
   assert.equal(await button("新建场景").count(), 0);
   assert.equal(await page.locator(".equipment-device-list").getByText("客厅沙发").count(), 0);
-  assert.equal(await page.locator(".equipment-device-list").getByText("客厅空调").count(), 0);
   await page.getByRole("navigation", { name: "住宅导航" }).getByRole("button", { name: "房屋户型" }).click();
+  assert.equal(await steps.count(), 0);
+  await ensureEditing();
   await button("场景与授权", steps).click();
   await button("新建场景").waitFor();
-  passed("参考户型、图标持久化、普通家具与场景入口", { rooms: 6, openings: 11, iconScale: 150 });
+  passed("参考户型完整入账、重复导入及日常与编辑分离", { rooms: 6, openings: 11, items: 28, devices: 17, iconScale: 150 });
 }
 
-async function compareWithDemo(sample) {
+async function compareWithDemo(sample, map) {
   const demo = await browser.newPage({ viewport: page.viewportSize() });
   try {
     await demo.goto(new URL("../演示demo/demo.html?sample", import.meta.url).href);
@@ -459,13 +517,26 @@ async function compareWithDemo(sample) {
       assert(Math.abs(actualWall.y1 + (actualWall.y2 - actualWall.y1) * actual.offset - (wall.a.y + (wall.b.y - wall.a.y) * opening.t + 27)) < 1e-6);
     }
     for (const furnishing of source.furniture) {
-      const actual = sample.referenceItems.find((row) => row.id === furnishing.id)
-        ?? sample.placements.find((row) => row.itemId === "reference-" + furnishing.id);
-      assert.equal(actual.x, furnishing.x + 32);
-      assert.equal(actual.y, furnishing.y + 27);
+      const itemId = sample.referenceSlots[furnishing.id];
+      const actual = sample.placements.find((row) => row.itemId === itemId);
+      assert(actual, "参考物品已落库：" + furnishing.id);
+      const x = furnishing.x + 32;
+      const y = furnishing.y + 27;
+      assert.equal(actual.x, Math.round(x));
+      assert.equal(actual.y, Math.round(y));
       assert.equal(actual.angle, furnishing.angle * 180 / Math.PI);
-      assert.equal(actual.openingId, furnishing.openingId);
-      if (actual.appearance) assert.deepEqual(actual.appearance, furnishing.state);
+      if (furnishing.openingId) {
+        const opening = sample.openings.find((row) => row.id === furnishing.openingId);
+        if (opening.type === "door") {
+          assert.equal(opening.lockItemId, itemId);
+        } else {
+          assert.equal(actual.openingId, furnishing.openingId);
+          const position = await map.locator('[data-item="' + itemId + '"]').getAttribute("transform");
+          const [renderedX, renderedY] = position.match(/-?\d+(?:\.\d+)?/g).map(Number);
+          assert(Math.abs(renderedX - x) < 1e-6);
+          assert(Math.abs(renderedY - y) < 1e-6);
+        }
+      }
     }
     await demo.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await demo.locator("#plan").screenshot({ path: path.join(out, "Demo家庭示例.png") });
@@ -506,6 +577,7 @@ async function test() {
   await countRows(2);
   assert.deepEqual(await exported(), integration);
   await closeLedger();
+  await ensureEditing();
   await button("家具库").click();
   await button("新建模板").click();
   await page.getByLabel("模板名称").fill("多能力测试电器");
@@ -639,7 +711,7 @@ async function test() {
     export: 4,
   });
   await switchHouse("copy");
-  await goLedger();
+  await goLedger({ editing: true });
   await countRows(0);
   const { typeId, ...definition } = custom;
   const equivalent = await api("POST", "furniture-types", definition, 201);
@@ -684,7 +756,7 @@ async function test() {
     changedAfterFailure: 0,
   });
   await switchHouse("home");
-  await goLedger();
+  await goLedger({ editing: true });
   await countRows(4);
   await detail("测试设备甲");
   await button("编辑物品", dialog()).click();
@@ -760,7 +832,6 @@ async function test() {
       assert.equal((await api("GET","session")).houseId,lastHouse);
       if(lastHouse!=="home")await switchHouse("home");
       lastHouse="home";
-      await page.locator(".card").first().waitFor();
       await fits();
       await checkPicker("当前房屋", "0.42s");
       await preview("智能冰箱");
@@ -788,6 +859,8 @@ async function test() {
   await login("管理员");
   await fits();
   await checkPicker("当前房屋", "0s");
+  await ensureEditing();
+  await button("家具库").click();
   await button("智能电器").click();
   assert.equal(await button("智能电器").getAttribute("aria-pressed"), "true");
   await preview("智能冰箱");
@@ -838,13 +911,13 @@ async function fits() {
     return;
   }
   await page.locator("svg.plan-map").waitFor();
-  for (const label of ["家具库", "物品台账"]) {
+  for (const label of ["房屋户型", "物品台账"]) {
     const box = await button(label).boundingBox();
     assert(box && box.y >= 0 && box.y + box.height <= (await page.evaluate(() => innerHeight)));
   }
 }
 function stripCategory(item) {
-  const { category, ...rest } = item;
+  const { category, connected, ...rest } = item;
   return rest;
 }
 try {

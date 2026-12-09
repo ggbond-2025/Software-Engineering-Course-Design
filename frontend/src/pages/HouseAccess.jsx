@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, requestId } from "../api/client";
 import { ErrorNotice, Field } from "../components/ui";
 
 export function HouseAccess({ info, onSession, close }) {
@@ -97,7 +97,7 @@ export function HouseAccess({ info, onSession, close }) {
               form(e, async (values) => {
                 const signature = JSON.stringify(values);
                 if (claimRequest.current?.signature !== signature)
-                  claimRequest.current = { signature, id: crypto.randomUUID() };
+                  claimRequest.current = { signature, id: requestId() };
                 onSession(
                   await send("houses/claim", "POST", {
                     ...values,

@@ -1,6 +1,7 @@
 import React, { useRef } from "react";
 import { Archive, Box, Download, Plus, Search, Upload } from "lucide-react";
 import { Art } from "./ui";
+import { connectionLabel } from "./DeviceIdentification";
 
 export function Ledger({
   rooms,
@@ -11,6 +12,8 @@ export function Ledger({
   rows,
   loading,
   manage,
+  editing,
+  devices,
   busy,
   importFile,
   exportFile,
@@ -66,7 +69,7 @@ export function Ledger({
           <Box size={16} />
           物品清单 <b>{loading ? "…" : rows.length}</b>
         </div>
-        {manage && (
+        {manage && editing && (
           <div className="inline ledger-actions">
             <input
               ref={file}
@@ -107,6 +110,8 @@ export function Ledger({
             <tbody>
               {rows.map((item) => {
                 const spec = typeById[item.typeId];
+                const device = devices.find((entry) => entry.itemId === item.itemId);
+                const active = item.connected && item.enabled;
                 return (
                   <tr key={item.itemId}>
                     <td>
@@ -126,9 +131,11 @@ export function Ledger({
                     </td>
                     <td>
                       {item.deviceId ? (
-                        <span className={item.enabled ? "state" : "state off"}>
-                          {item.enabled ? "启用" : "停用"}
-                        </span>
+                        <>
+                          <span className={active ? "state" : "state off"}>{connectionLabel(item)}</span>
+                          {item.connected && device?.mapping && !device.ready &&
+                            <small>{device.online ? "待核实" : "离线"}</small>}
+                        </>
                       ) : "—"}
                     </td>
                     <td>
@@ -137,7 +144,7 @@ export function Ledger({
                         {(item.placed || manage) && (
                           <button onClick={() => onLocate(item)}>{item.placed ? "定位" : "布放"}</button>
                         )}
-                        {manage && <>
+                        {manage && editing && <>
                           <button disabled={!spec} onClick={() => onEdit(item, spec)}>编辑</button>
                           <button className="text-danger" onClick={() => onDelete(item)}>删除</button>
                         </>}
