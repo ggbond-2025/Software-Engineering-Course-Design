@@ -663,7 +663,7 @@ export function HouseLayout({
   else if (drawing && (tool === "door" || tool === "window")) mapHint = "点击墙体放置门窗";
   return (
     <>
-      <aside className="library-rail rail" aria-label="房屋工具与家具库">
+      <aside className={editing ? "library-rail rail editor-rail" : "library-rail rail"} aria-label="房屋工具与家具库">
         {navigation}
         {drawing && (
           <section className="drawing-tools">

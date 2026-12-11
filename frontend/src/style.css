@@ -73,6 +73,22 @@ body {
   border-bottom: 1px solid var(--line);
 }
 
+.editor-rail {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.editor-rail > nav {
+  flex: none;
+  background: var(--paper);
+}
+.editor-rail > :is(.drawing-tools, .library-panel) {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 .library-panel, .inspector {
   padding: 0.9rem 0.95rem;
 }
@@ -429,7 +445,29 @@ body {
 .scene-action { display: grid; gap: 0.65rem; min-width: 0; margin: 0; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.65rem; }
 .scene-action legend { padding-inline: 0.35rem; font-weight: 650; }
 .room-rules fieldset { display: grid; gap: 0.45rem; min-width: 0; border: 1px solid var(--line); border-radius: 0.55rem; }
-.guard-targets { display: grid; gap: 0.4rem; min-width: 0; }
+.guard-setup .guard-targets { display: grid; gap: 0.4rem; }
+.guard-targets legend { padding: 0; font-size: 0.82rem; font-weight: 650; }
+.guard-target-list, .guard-unavailable {
+  max-block-size: min(27dvh, 12rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  padding: 0.25rem 0.65rem;
+}
+.guard-target-list .scene-check, .guard-unavailable-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.4rem;
+}
+.guard-target-list .scene-check + .scene-check, .guard-unavailable-row + .guard-unavailable-row {
+  border-top: 1px solid var(--line);
+}
+.guard-target-list input { flex: none; }
+.guard-unavailable-row { justify-content: space-between; font-size: 0.82rem; }
+.guard-unavailable-row button { flex: none; }
 .scene-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .scene-check { display: inline-flex; align-items: center; gap: 0.3rem; }
 .scene-check input { min-height: auto; }
@@ -1049,7 +1087,22 @@ dialog::backdrop {
 }
 .reference-summary dt, .reference-option small { color: var(--muted); font-size: 0.8rem; }
 .reference-summary dd { margin: 0; font-weight: 650; }
-.reference-options { display: grid; gap: 0.45rem; margin-top: 0.65rem; }
+.reference-devices {
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  padding: 0.65rem 0.75rem;
+}
+.reference-devices summary { font-weight: 650; cursor: pointer; }
+.reference-options {
+  display: grid;
+  gap: 0.45rem;
+  max-block-size: min(29dvh, 14rem);
+  margin-top: 0.65rem;
+  padding-inline-end: 0.25rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
 .reference-option small { display: block; }
 .checks {
   flex-wrap: wrap;

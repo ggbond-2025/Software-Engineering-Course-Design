@@ -20,6 +20,7 @@ def configuration(db, house):
 
 def configure(db, house, user, payload):
     fields(payload, DEFAULTS, "guard")
+    saved = configuration(db, house)
     config = dict(DEFAULTS, **payload)
     check(1 <= number(config["freshnessSeconds"], "freshnessSeconds") <= 86400,
           "freshnessSeconds", "确认值有效期须为 1 至 86400 秒")
@@ -28,12 +29,14 @@ def configure(db, house, user, payload):
           "devices", "请选择本屋需关注的设备")
     config["devices"] = list(dict.fromkeys(devices))
     for device in config["devices"]:
-        row = control.device_row(db, house, device)
-        check(not row["removedAt"], "deviceId", "目标设备已移除")
-    if config["entryId"]:
-        row = control.device_row(db, house, config["entryId"])
-        check(not row["removedAt"] and "locked" in control.allowed(db, row, user),
-              "entryId", "请选择本屋的入户门锁")
+        if device not in saved["devices"]:
+            control.check_configuration_device(db, house, device, require_enabled=False)
+    entry = config["entryId"]
+    check(entry is None or isinstance(entry, str), "entryId", "请选择本屋的入户门锁")
+    if entry and entry != saved["entryId"]:
+        control.check_configuration_device(db, house, entry, "entryId", require_enabled=False)
+        row = control.device_row(db, house, entry)
+        check("locked" in control.allowed(db, row, user), "entryId", "请选择本屋的入户门锁")
     db.execute("INSERT OR REPLACE INTO guard_config VALUES (?,?)", (house, json.dumps(config)))
     return config
 
