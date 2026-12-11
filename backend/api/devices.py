@@ -33,6 +33,7 @@ def view(db, house, user):
             continue
         r = route(db, house, row["deviceId"])
         last = store.last_state(db, house, row["deviceId"])
+        verified = ready(r)
         result.append(
             dict(
                 deviceId=row["deviceId"],
@@ -44,7 +45,8 @@ def view(db, house, user):
                 enabled=bool(row["enabled"]),
                 mapping=r["id"] if r else None,
                 childId=r["childId"] if r else None,
-                ready=ready(r),
+                ready=verified,
+                processing=bool(verified and store.pending_command(db, house, row["deviceId"], r)),
                 online=bool(listed(r)),
                 capabilities=caps,
                 confirmedAt=last["at"] if last else None,
@@ -101,7 +103,7 @@ def receipt(device: str, rid: str, request: Request):
         check(
             set(json.loads(cmd["data"])) <= caps.keys(), "role", "操作权限已撤回", 403
         )
-        return {"status": cmd["status"], "id": cmd["id"]}
+        return control.command_result(cmd)
 
 
 @router.post("/gateway/{gid}/report")
