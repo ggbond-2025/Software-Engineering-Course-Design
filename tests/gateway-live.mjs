@@ -100,6 +100,7 @@ async function account(name, register = true, password = "验收口令") {
   await p
     .getByRole("button", { name: register ? "注册账号" : "登录", exact: true })
     .click();
+  await until(async () => (await p.request.get(base + "/api/session")).ok());
   return p;
 }
 async function pairing(site) {
@@ -112,7 +113,11 @@ try {
   const site = await station("first");
   const a = await account("甲"),
     b = await account("乙"),
-    c = await account("丙");
+    c = await account("丙"),
+    visitor = await account("访客");
+  for (const p of [a, b, c, visitor]) {
+    assert.deepEqual((await api(p, "GET", "session")).houses, []);
+  }
   await a.getByText("尚未加入房屋").waitFor();
   await a.getByText("退出登录").click();
   await a.getByLabel("账号", { exact: true }).fill("甲");
@@ -120,7 +125,8 @@ try {
   await a.getByRole("button", { name: "登录", exact: true }).click();
   await a.getByText("尚未加入房屋").waitFor();
   await a.getByLabel("房屋名称").fill("验收新屋");
-  await a.getByLabel("现场配对码").fill(await pairing(site));
+  const originalCode = await pairing(site);
+  await a.getByLabel("现场配对码").fill(originalCode);
   await a.getByText("首绑并建屋").click();
   if (await a.getByText("家庭账户与成员").isVisible())
     await a.getByText("家庭账户与成员").click();
@@ -131,15 +137,45 @@ try {
   });
   await a.getByText("0 台电器", { exact: true }).waitFor();
   const house = (await api(a, "GET", "session")).houseId;
+  const unauthorizedClaim = await visitor.request.post(base + "/api/houses/claim", {
+    data: { requestId: "claim-original", pairingCode: originalCode, name: "试图接入原屋" },
+  });
+  assert.equal(unauthorizedClaim.status(), 409);
+  assert.deepEqual((await api(visitor, "GET", "session")).houses, []);
+  assert.equal((await visitor.request.get(base + "/api/furniture", {
+    headers: { "X-Current-House": house },
+  })).status(), 403);
+  const beforeRename = await api(a, "GET", "house/gateway", undefined, house);
+  await a.getByRole("button", { name: "修改房屋名称" }).click();
+  const rename = a.getByRole("dialog", { name: "修改房屋名称" });
+  await rename.getByLabel("房屋名称").fill("F3 验收住宅");
+  await rename.getByRole("button", { name: "保存名称" }).click();
+  await rename.waitFor({ state: "hidden" });
+  await a.getByRole("button", { name: "F3 验收住宅", exact: true }).waitFor();
+  await a.reload();
+  await a.getByRole("button", { name: "家庭账户与成员" }).click();
+  await a.getByRole("button", { name: "F3 验收住宅", exact: true }).waitFor();
+  const renamed = await api(a, "GET", "session");
+  assert.equal(renamed.houseId, house);
+  assert.equal(renamed.houses.find((h) => h.houseId === house).name, "F3 验收住宅");
+  assert.deepEqual(await api(a, "GET", "house/gateway", undefined, house), beforeRename);
+  const invalidName = await a.request.patch(base + "/api/houses/" + house, { data: { name: "  " } });
+  assert.equal(invalidName.status(), 422);
+  const otherHouse = await a.request.patch(base + "/api/houses/home", { data: { name: "无权改名" } });
+  assert.equal(otherHouse.status(), 403);
   for (const [p, name] of [
     [b, "乙"],
     [c, "丙"],
+    [visitor, "访客"],
   ]) {
     await a.getByLabel("受邀账号").fill(name);
     await a.getByText("发送邀请").click();
     await p.getByRole("button", { name: "接受邀请" }).click();
     await until(async () => (await api(p, "GET", "session")).role === "member");
   }
+  const memberRename = await c.request.patch(base + "/api/houses/" + house, { data: { name: "无权改名" } });
+  assert.equal(memberRename.status(), 403);
+  console.log("F3-01 房屋改名通过：刷新保留名称与原网关绑定，空名称、跨屋和普通成员写入被拒。");
   await a
     .locator(".member")
     .filter({ hasText: "乙" })
@@ -148,13 +184,19 @@ try {
   await b.getByText("家庭账户与成员").click();
   await b
     .locator(".member")
-    .filter({ hasText: "丙" })
+    .filter({ hasText: "访客" })
     .getByText("升为管理员")
     .click();
-  await until(async () => (await api(c, "GET", "session")).role === "admin");
+  await until(async () => (await api(visitor, "GET", "session")).role === "admin");
+  await b.locator(".member").filter({ hasText: "访客" }).getByText("降为成员").click();
+  await until(async () => (await api(visitor, "GET", "session")).role === "member");
+  assert.equal((await visitor.request.get(base + "/api/houses/" + house + "/members")).status(), 403);
+  assert.equal((await c.request.put(base + "/api/houses/" + house + "/layout", { data: {} })).status(), 403);
+  console.log("A01 首绑与邀请通过：四个独立账号，三人以成员入屋，第二位管理员能升降访客，孩子不能写户型。");
   const seed = await account("admin", false, "HomeAdmin123");
   await seed.getByRole("heading", { name: "房屋平面图" }).waitFor();
   const ledger = await api(seed, "GET", "furniture/export");
+  assert.doesNotMatch(JSON.stringify(ledger), /"(?:pairingCode|codeHash|gatewayId|bindingId|mappings|invitations|token|passwordHash)"\s*:/u);
   await api(
     a,
     "PUT",
@@ -178,27 +220,10 @@ try {
     target.map((i) => [i.itemId, i.deviceId]),
     ledger.items.map((i) => [i.itemId, i.deviceId]),
   );
-  const removed = await c.context().newPage();
-  await removed.goto(base);
-  await removed.getByRole("heading", { name: "房屋平面图" }).waitFor();
-  await a
-    .locator(".member")
-    .filter({ hasText: "丙" })
-    .getByText("移除成员")
-    .click();
-  await removed.getByText("尚未加入房屋").waitFor();
-  assert.equal(
-    (
-      await c.request.get(base + "/api/furniture", {
-        headers: { "X-Current-House": house },
-      })
-    ).status(),
-    403,
-  );
   const another = await station("second"),
     raceCode = await pairing(another);
   const claims = await Promise.all(
-    [a, c].map((p, i) =>
+    [c, visitor].map((p, i) =>
       p.request.post(base + "/api/houses/claim", {
         data: { requestId: "race-" + i, pairingCode: raceCode, name: "并发屋" },
       }),
@@ -207,7 +232,7 @@ try {
   assert.deepEqual(claims.map((r) => r.status()).sort(), [200, 409]);
   const winner = claims.findIndex((r) => r.ok()),
     race = await claims[winner].json(),
-    w = [a, c][winner];
+    w = [c, visitor][winner];
   const replay = await api(w, "POST", "houses/claim", {
     requestId: "race-" + winner,
     name: "并发屋",
@@ -218,7 +243,52 @@ try {
     (await api(w, "GET", "houses/" + race.houseId + "/members")).members.length,
     1,
   );
-  await api(a, "PUT", "session/house", { houseId: house });
+  const binding = await api(w, "GET", "house/gateway", undefined, race.houseId);
+  assert.ok(binding.binding);
+  assert.equal((await a.request.post(base + "/api/houses/claim", {
+    data: { requestId: "used-code", pairingCode: raceCode, name: "重复建屋" },
+  })).status(), 409);
+  assert.equal((await api(a, "GET", "session")).houses.length, 1);
+  console.log("A01 并发首绑通过：原屋普通成员与访客争用同码，200/409，原请求重放沿用房屋，已用码不能新建。");
+
+  await api(c, "PUT", "session/house", { houseId: house });
+  assert.equal((await api(c, "GET", "session")).role, "member");
+  const originalLayout = await api(a, "GET", "houses/" + house + "/layout", undefined, house);
+  const childStation = await station("child-home");
+  const childHome = await api(c, "POST", "houses/claim", {
+    requestId: "child-home", pairingCode: await pairing(childStation), name: "孩子的独立屋",
+  });
+  assert.equal(childHome.role, "admin");
+  const self = base + "/api/houses/" + childHome.houseId + "/members/" + encodeURIComponent("丙");
+  assert.equal((await c.request.patch(self, { data: { role: "member" } })).status(), 409);
+  assert.equal((await c.request.delete(self)).status(), 409);
+  assert.equal((await api(c, "GET", "session")).role, "admin");
+  await api(c, "PUT", "session/house", { houseId: house });
+  assert.deepEqual(await api(c, "GET", "houses/" + house + "/layout", undefined, house), originalLayout);
+  const removed = await c.context().newPage();
+  await removed.goto(base);
+  await removed.getByRole("heading", { name: "房屋平面图" }).waitFor();
+  await a.locator(".member").filter({ hasText: "丙" }).getByText("移除成员").click();
+  await removed.getByRole("heading", { name: "家庭账户", exact: true }).waitFor();
+  assert.equal((await c.request.get(base + "/api/furniture", {
+    headers: { "X-Current-House": house },
+  })).status(), 403);
+  await api(c, "POST", "logout");
+  const relogin = await api(c, "POST", "login", { username: "丙", password: "验收口令" });
+  assert.notEqual(relogin.houseId, house);
+  assert.equal(relogin.role, "admin");
+  assert(relogin.houses.some((entry) => entry.houseId === childHome.houseId));
+  const freshInvite = await api(a, "POST", "houses/" + house + "/invitations", { username: "丙" }, house);
+  assert.equal((await api(c, "POST", "invitations/" + freshInvite.id + "/accept")).role, "member");
+  assert.equal((await api(c, "POST", "invitations/" + freshInvite.id + "/accept")).role, "member");
+  assert.equal((await api(a, "GET", "houses/" + house + "/members", undefined, house))
+    .members.filter((entry) => entry.username === "丙").length, 1);
+  console.log("A01 多屋、管理员保护与重复邀请通过：原屋成员和新屋管理员角色独立，移除旧屋后重登有权屋，复邀仍只一条成员关系。");
+  if (process.env.GATEWAY_F4 !== "0") {
+    for (const name of ["丙", "访客"]) {
+      await api(a, "DELETE", "houses/" + house + "/members/" + encodeURIComponent(name), undefined, house);
+    }
+  }
   const demotions = await Promise.all(
     [
       [a, "乙"],
@@ -233,7 +303,7 @@ try {
   assert.equal(demotions.filter((r) => r.ok()).length, 1);
   const manager = (await api(a, "GET", "session")).role === "admin" ? a : b;
   console.log(
-    "F3 正式应用通过：三个独立 Cookie、空屋重登、现场首绑、两级升任、旧页自动退出、并发首绑及重试、并发降级。首轮台账保留 " +
+    "F3 正式应用通过：四个独立 Cookie、空屋重登、现场首绑、两级升任、旧页自动退出、并发首绑及重试、并发降级。首轮台账保留 " +
       target.length +
       " 条原编号。",
   );
@@ -727,6 +797,7 @@ async function verifyF4({
   const layoutFile = await (await gotFile).path();
   assert.deepEqual(JSON.parse(await readFile(layoutFile, "utf8")), exchange);
   assert.equal(exchange.ledger.coordinateSystem, "top-left-grid");
+  assert.doesNotMatch(JSON.stringify(exchange), /"(?:pairingCode|codeHash|gatewayId|bindingId|mappings|invitations|token|passwordHash)"\s*:/u);
   const emptyLayout = await api(b, "GET", copyPath, undefined, memberHome.houseId);
   const drawnWall = { id: "existing-wall", x1: 0, y1: 0, x2: 5, y2: 0 };
   await api(b, "PUT", copyPath, { ...emptyLayout, walls: [drawnWall] }, memberHome.houseId);

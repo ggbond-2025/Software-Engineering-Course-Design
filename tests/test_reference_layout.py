@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
@@ -80,6 +81,32 @@ class ReferenceLayoutTests(unittest.TestCase):
         with transaction() as db:
             self.assertEqual(len(items(db, "copy")), 28)
             self.assertEqual(db.execute("SELECT count(*) FROM mappings").fetchone()[0], 0)
+
+    def test_layout_exchange_identifies_bad_references_and_rolls_back(self):
+        self.submit()
+        source = export_layout("home", self.request())
+        with transaction(True) as db:
+            db.execute("UPDATE sessions SET houseId='copy'")
+        before = export_layout("copy", self.request())
+        doors = [index for index, entry in enumerate(source["layout"]["openings"])
+                 if entry.get("lockItemId")]
+        checks = (
+            ("openings", doors[1], "wallId", "missing-wall"),
+            ("openings", doors[1], "lockItemId", "missing-lock"),
+            ("openings", doors[1], "lockItemId",
+             source["layout"]["openings"][doors[0]]["lockItemId"]),
+            ("placements", 1, "itemId", "missing-item"),
+        )
+        for section, index, field, value in checks:
+            with self.subTest(section=section, index=index, field=field, value=value):
+                data = deepcopy(source)
+                data["layout"][section][index][field] = value
+                with self.assertRaises(Problem) as caught:
+                    import_layout("copy", data, self.request())
+                self.assertEqual(caught.exception.status, 422)
+                self.assertEqual(caught.exception.detail["field"], field)
+                self.assertIn(f"第 {index + 1} 条", caught.exception.detail["message"])
+                self.assertEqual(export_layout("copy", self.request()), before)
 
     def test_clear_undo_and_deleted_sample_do_not_duplicate_objects(self):
         first = self.submit()
