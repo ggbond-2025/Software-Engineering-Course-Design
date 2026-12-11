@@ -29,6 +29,16 @@ def audit(db, house, kind, target, value):
     )
 
 
+@router.patch("/houses/{house}")
+def rename_house(house: str, payload: dict, request: Request):
+    with transaction(True) as db:
+        managed(db, request, house)
+        fields(payload, ("name",), "house")
+        name = string(payload.get("name"), "name")
+        db.execute("UPDATE houses SET name=? WHERE houseId=?", (name, house))
+        return {"houseId": house, "name": name}
+
+
 @router.get("/invitations")
 def received(request: Request):
     with transaction() as db:

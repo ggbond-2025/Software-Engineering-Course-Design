@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, requestId } from "../api/client";
-import { ErrorNotice, Field } from "../components/ui";
+import { Dialog, ErrorNotice, Field } from "../components/ui";
 
 export function HouseAccess({ info, onSession, close }) {
   const [inbox, setInbox] = useState([]);
@@ -8,6 +8,7 @@ export function HouseAccess({ info, onSession, close }) {
   const [gateway, setGateway] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [revision, refresh] = useState(0);
   const claimRequest = useRef(null);
   const house = info.houseId,
@@ -62,6 +63,11 @@ export function HouseAccess({ info, onSession, close }) {
   }
   const send = (path, method, body) => api(path, { house, method, body });
   const label = info.houses.find((h) => h.houseId === house)?.name;
+  function closeRename() {
+    if (busy) return;
+    setRenaming(false);
+    setError("");
+  }
   return (
     <main className="access-page service-shell">
       <nav className="service-nav" aria-label="家庭管理">
@@ -88,7 +94,7 @@ export function HouseAccess({ info, onSession, close }) {
           退出登录
         </button>
       </header>
-      <ErrorNotice error={error} />
+      {!renaming && <ErrorNotice error={error} />}
       <fieldset disabled={busy}>
         <section>
           <h2>接入新房屋</h2>
@@ -144,6 +150,10 @@ export function HouseAccess({ info, onSession, close }) {
                 : "本屋尚未绑定网关"}
             </p>
           )}
+          {manage && <button type="button" onClick={() => {
+            setError("");
+            setRenaming(true);
+          }}>修改房屋名称</button>}
         </section>
         <section>
           <h2>收到的邀请</h2>
@@ -254,6 +264,24 @@ export function HouseAccess({ info, onSession, close }) {
           </section>
         )}
       </fieldset>
+      {renaming && manage && (
+        <Dialog title="修改房屋名称" close={closeRename}>
+          <form className="editor" onSubmit={(event) => form(event, async (values) => {
+            await send(base, "PATCH", values);
+            onSession(await api("session"));
+            setRenaming(false);
+          })}>
+            <Field label="房屋名称">
+              <input name="name" defaultValue={label} data-dialog-focus required />
+            </Field>
+            <ErrorNotice error={error} />
+            <footer>
+              <button type="button" onClick={closeRename} disabled={busy}>取消</button>
+              <button className="primary" disabled={busy}>保存名称</button>
+            </footer>
+          </form>
+        </Dialog>
+      )}
     </main>
   );
 }

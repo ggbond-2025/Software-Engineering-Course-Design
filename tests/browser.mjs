@@ -24,7 +24,7 @@ let port = 0,
   exited,
   browser,
   page;
-const report = { version: "V1.0-alpha.1", checks: [], browsers: [] };
+const report = { version: "V1.0-alpha.2", checks: [], browsers: [] };
 const errors = [];
 
 async function start() {
@@ -386,6 +386,33 @@ async function checkHouseEditor() {
   assert.equal((await api("GET", route)).openings.length, 1);
   passed("四步房屋编辑、画布操作与并发保存", { outlines: 2, lock: lock.itemId, staleWrite: 409 });
 }
+async function checkCanvasItem() {
+  const item = await api("POST", "furniture", {
+    typeId: "desk", name: "画布临时物品", x: 42, y: 18, placed: true,
+  }, 201);
+  await page.reload();
+  await ensureEditing();
+  const pane = page.getByRole("complementary", { name: "选中项" });
+  const picker = pane.getByLabel("台账物品");
+  await picker.selectOption(item.itemId);
+  await button("编辑物品", pane).click();
+  await dialog().getByLabel("物品名称").fill("画布改名物品");
+  await button("保存物品", dialog()).click();
+  await dialog().waitFor({ state: "hidden" });
+  await pane.getByRole("option", { name: "画布改名物品", exact: true }).waitFor({ state: "attached" });
+  assert.equal(await ledger().count(), 0);
+  assert((await api("GET", "furniture")).items.some((row) => row.itemId === item.itemId && row.name === "画布改名物品"));
+  await button("删除物品", pane).click();
+  await button("取消", dialog()).click();
+  assert.equal(await picker.inputValue(), item.itemId);
+  await button("删除物品", pane).click();
+  await button("确认删除", dialog()).click();
+  await pane.getByRole("option", { name: "画布改名物品", exact: true }).waitFor({ state: "detached" });
+  await page.reload();
+  assert(!(await api("GET", "furniture")).items.some((row) => row.itemId === item.itemId));
+  assert(!(await api("GET", "houses/home/layout")).placements.some((row) => row.itemId === item.itemId));
+  passed("F3-04 画布编辑、取消和确认删除与台账同步", { itemId: item.itemId });
+}
 async function checkReferencePlan() {
   await page.reload();
   await button("编辑房屋").waitFor();
@@ -507,6 +534,95 @@ async function checkReferencePlan() {
   assert.equal(await page.getByLabel("入户门锁").locator("option").count(), 1);
   assert.equal(await page.getByRole("group", { name: "关注的设备" }).getByRole("checkbox").count(), 0);
   passed("参考户型完整入账、重复导入及日常与编辑分离", { rooms: 6, openings: 11, items: 28, devices: 17, iconScale: 150 });
+}
+
+async function checkSharedRoom() {
+  const route = "houses/home/layout";
+  const initial = await api("GET", route);
+  await api("PUT", route, { ...initial, walls: [], openings: [], roomOutlines: [], placements: [] });
+  const lock = await api("POST", "furniture", { name: "共墙验收门锁", typeId: "smartLock", x: 0, y: 0 }, 201);
+  await page.reload();
+  await ensureEditing();
+  const map = page.locator("svg.plan-map");
+  await map.waitFor();
+  async function click(x, y) {
+    const point = await map.evaluate((el, [a, b]) => {
+      const location = new DOMPoint(a, b).matrixTransform(el.getScreenCTM());
+      return { x: location.x, y: location.y };
+    }, [x, y]);
+    await page.mouse.click(point.x, point.y);
+  }
+  const status = (name) => page.locator(".floor-foot").getByText(name, { exact: true }).waitFor();
+  assert(initial.rooms.some((room) => room.name === "儿童房"));
+  assert.equal(await button("补画已有房间").count(), 0);
+  await button("正方形").click();
+  await click(4, 4);
+  await status("已绘制房间");
+  const points = [[24, 4], [44, 4], [44, 14], [35, 14], [35, 24], [24, 24]];
+  await button("墙体").click();
+  for (let i = 0; i < points.length - 1; i++) {
+    await click(...points[i]);
+    const response = page.waitForResponse((result) => result.url().endsWith("/api/" + route)
+      && result.request().method() === "PUT");
+    await click(...points[i + 1]);
+    assert.equal((await response).status(), 200);
+    await status("已保存墙段");
+    await button("墙体").waitFor();
+  }
+  await button("沿墙围房").click();
+  for (const point of [[34, 4], [44, 9], [39, 14], [35, 19], [29, 24], [24, 14]]) await click(...point);
+  await button("保存墙段轮廓").click();
+  await status("已绘制房间");
+  const drawn = await api("GET", route);
+  const [square, corner] = drawn.roomOutlines;
+  assert.equal(drawn.rooms.length, initial.rooms.length + 2);
+  assert.deepEqual(drawn.rooms.slice(0, initial.rooms.length), initial.rooms);
+  assert(!initial.rooms.some((room) => room.roomId === square.roomId || room.roomId === corner.roomId));
+  assert.deepEqual([square.wallIds.length, corner.wallIds.length], [4, 6]);
+  const shared = square.wallIds.filter((id) => corner.wallIds.includes(id));
+  assert.equal(shared.length, 1);
+
+  const placed = await api("POST", "furniture", {
+    typeId: "smartLock", name: "轮廓删除对照电器", x: 9, y: 9, roomId: square.roomId, placed: true,
+  }, 201);
+  await page.reload();
+  await ensureEditing();
+  await map.locator('[data-item="' + placed.itemId + '"]').waitFor();
+  for (const [x, itemId] of [[12, lock.itemId], [34, placed.itemId]]) {
+    await button("门").click();
+    await click(x, 4);
+    await status("已添加门");
+    await page.getByLabel("绑定门锁").selectOption(itemId);
+    await status("已保存门锁关联");
+  }
+  const before = await api("GET", route);
+  assert.deepEqual(before.openings.map((entry) => entry.lockItemId), [lock.itemId, placed.itemId]);
+  await page.screenshot({ path: path.join(out, "A01-共墙与两门两锁.png") });
+  await click(15, 15);
+  await button("移除绘制轮廓").click();
+  await status("已移除图纸中的选中项");
+  const removed = await api("GET", route);
+  assert.deepEqual(removed.roomOutlines, [corner]);
+  assert.deepEqual(removed.walls.find((wall) => wall.id === shared[0]), before.walls.find((wall) => wall.id === shared[0]));
+  assert.deepEqual(removed.placements, before.placements);
+  await button("撤销").click();
+  await status("已撤销户型操作");
+  assert.deepEqual(await api("GET", route), before);
+
+  const values = { name: placed.name, roomId: placed.roomId, x: placed.x, y: placed.y,
+    angle: placed.angle, placed: true };
+  for (const enabled of [false, true]) {
+    await api("PUT", "furniture/" + placed.itemId, { ...values, enabled });
+    await page.reload();
+    await map.locator('[data-item="' + placed.itemId + '"]').waitFor();
+    const record = (await exported()).items.find((entry) => entry.itemId === placed.itemId);
+    assert.deepEqual([record.deviceId, record.enabled, record.placed], [placed.deviceId, enabled, true]);
+    assert.deepEqual((await api("GET", route)).placements, before.placements);
+  }
+  passed("A01 新建房间、共墙删除与撤销、逐门配锁及停启布放", {
+    roomId: square.roomId, sharedWall: shared[0], doors: before.openings.map((entry) => entry.id),
+    itemId: placed.itemId, deviceId: placed.deviceId,
+  });
 }
 
 async function compareWithDemo(sample, map) {
@@ -919,7 +1035,9 @@ async function test() {
   await login("管理员");
   await checkDemoPath();
   await checkHouseEditor();
+  await checkCanvasItem();
   await checkReferencePlan();
+  await checkSharedRoom();
   await browser.close();
   browser = null;
   assert.deepEqual(errors, []);
