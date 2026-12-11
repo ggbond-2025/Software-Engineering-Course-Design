@@ -320,12 +320,23 @@ try {
   await web.getByRole("button", { name: "静默守护", exact: true }).click();
   await web.getByText("巡检目标", { exact: true }).click();
   await web.getByLabel("入户门锁").selectOption(lock.deviceId);
-  await web.getByRole("checkbox", { name: cooker.name, exact: true }).check();
+  await web.getByRole("group", { name: "关注的设备" }).getByRole("checkbox", { name: cooker.name }).check();
   const guardSaved = web.waitForResponse((response) => response.url().endsWith("/api/guard/config")
     && response.request().method() === "PUT");
   await web.getByRole("button", { name: "保存巡检目标" }).click();
   const guardSetup = await guardSaved;
   assert.ok(guardSetup.ok(), await guardSetup.text());
+  const guardLock = web.getByLabel("入户门锁");
+  for (const placed of [false, true]) {
+    const moved = await web.request.put(base + "/api/furniture/" + lock.itemId, { data: {
+      name: lock.name, roomId: "kids", x: 4, y: 4, angle: 0, placed, enabled: true,
+    }});
+    assert.ok(moved.ok(), await moved.text());
+    const unavailable = web.getByRole("button", { name: "移除门锁", exact: true });
+    await unavailable.waitFor({ state: placed ? "hidden" : "visible" });
+    assert.equal(await guardLock.inputValue(), placed ? lock.deviceId : "");
+  }
+  if (evidence) await web.screenshot({ path: path.join(evidence, "guardian-settings.png") });
   await web.getByRole("button", { name: "完成编辑", exact: true }).click();
   const cookerCard = panel.locator(".device-row").filter({ hasText: cooker.childId });
   await cookerCard.getByRole("button", { name: "现场操作", exact: true }).click();

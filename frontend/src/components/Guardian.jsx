@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { observeVisible } from "../stores/useDevices";
 import { Dialog, ErrorNotice, Field } from "./ui";
+import { candidateLabel, eligibleDevice, unavailableDeviceReason } from "./deviceEligibility";
 
 const category = { unlocked: "需要处理", running: "建议确认", unknown: "状态未知", command: "设备命令异常", scene: "场景动作异常" };
 const presenceLabels = { home: "在家", away: "离家", unknown: "未知" };
@@ -10,30 +11,63 @@ function date(time) {
   return time ? new Date(time * 1000).toLocaleString() : "暂无";
 }
 
-function GuardSetup({ initial, devices, change, busy }) {
+function GuardSetup({ initial, devices, rooms, change, busy }) {
+  const [entryId, setEntryId] = useState(initial.entryId ?? "");
+  const [watched, setWatched] = useState(initial.devices);
+  const available = devices.filter(eligibleDevice);
+  const locks = available.filter((device) => device.capabilities.locked);
+  const unavailableEntry = entryId && !locks.some((device) => device.deviceId === entryId);
+  const unavailableWatched = watched.filter((id) => !available.some((device) => device.deviceId === id));
+
+  function removeWatched(id) {
+    setWatched((current) => current.filter((deviceId) => deviceId !== id));
+  }
+
+  function unavailableLabel(id) {
+    const device = devices.find((item) => item.deviceId === id);
+    return [device?.name ?? "原巡检设备", unavailableDeviceReason(device)].join(" · ");
+  }
+
   function submit(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    change({ entryId: form.get("entryId") || null, devices: form.getAll("deviceId"),
+    change({ entryId: entryId || null, devices: watched,
       freshnessSeconds: Number(form.get("freshnessSeconds")) });
   }
-  return <form onSubmit={submit}>
-    <Field label="入户门锁"><select name="entryId" defaultValue={initial.entryId ?? ""}>
-      <option value="">未选择</option>
-      {devices.filter((device) => device.capabilities.locked).map((device) =>
-        <option value={device.deviceId} key={device.deviceId}>{device.name}</option>)}
+  return <form className="guard-setup" onSubmit={submit}>
+    <Field label="入户门锁"><select value={unavailableEntry ? "" : entryId} onChange={(event) => setEntryId(event.target.value)}>
+      <option value="">{unavailableEntry ? "选择替换门锁" : "未选择"}</option>
+      {locks.map((device) => <option value={device.deviceId} key={device.deviceId}>
+        {candidateLabel(device, rooms)}
+      </option>)}
     </select></Field>
     <fieldset className="guard-targets">
       <legend>关注的设备</legend>
-      {devices.map((device) => <label className="scene-check" key={device.deviceId}>
-        <input type="checkbox" name="deviceId" value={device.deviceId} defaultChecked={initial.devices.includes(device.deviceId)} />
-        {device.name}
-      </label>)}
+      {available.length ? <div className="guard-target-list">
+        {available.map((device) => <label className="scene-check" key={device.deviceId}>
+          <input type="checkbox" checked={watched.includes(device.deviceId)} onChange={(event) => {
+            if (event.target.checked) setWatched((current) => [...current, device.deviceId]);
+            else removeWatched(device.deviceId);
+          }} />
+          <span>{candidateLabel(device, rooms)}</span>
+        </label>)}
+      </div> : <p className="service-meta">暂无已布放且已接入网关的设备</p>}
     </fieldset>
+    {(unavailableEntry || unavailableWatched.length > 0) && <div className="guard-unavailable">
+      <p className="service-meta">已不可选的巡检目标</p>
+      {unavailableEntry && <div className="guard-unavailable-row">
+        <span>入户门锁 · {unavailableLabel(entryId)}</span>
+        <button type="button" onClick={() => setEntryId("")}>移除门锁</button>
+      </div>}
+      {unavailableWatched.map((id) => <div className="guard-unavailable-row" key={id}>
+        <span>{unavailableLabel(id)}</span>
+        <button type="button" onClick={() => removeWatched(id)}>移除</button>
+      </div>)}
+    </div>}
     <Field label="设备确认值有效期（秒）">
       <input name="freshnessSeconds" type="number" min="1" max="86400" defaultValue={initial.freshnessSeconds} required />
     </Field>
-    <button disabled={busy}>保存巡检目标</button>
+    <button className="primary" disabled={busy}>保存巡检目标</button>
   </form>;
 }
 
@@ -106,7 +140,7 @@ export function Guardian({ info, devices, registry, select, mode = "daily" }) {
       setBusy(false);
     }
   }
-  return <div className="equipment equipment-embedded">
+  return <div className={settings ? "access-page equipment equipment-embedded" : "equipment equipment-embedded"}>
     <header className="service-title"><h2>静默守护</h2></header>
     <ErrorNotice error={error} />
     {notice && <p role="status" className="notice">{notice}</p>}
@@ -126,7 +160,8 @@ export function Guardian({ info, devices, registry, select, mode = "daily" }) {
       </section>}
       {settings && data.config && <section className="service-card">
         <h3>巡检目标</h3>
-        <GuardSetup initial={data.config} devices={devices} busy={busy} change={(body) => action("config", body, "PUT")} />
+        <GuardSetup initial={data.config} devices={devices}
+          rooms={info.rooms} busy={busy} change={(body) => action("config", body, "PUT")} />
       </section>}
       {!settings && <section className="service-card">
         <h3>巡检与设备事件</h3>

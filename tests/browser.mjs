@@ -395,6 +395,16 @@ async function checkReferencePlan() {
   const importBox = await importButton.boundingBox();
   const uploadBox = await button("导入户型").boundingBox();
   assert(importBox && uploadBox && importBox.y === uploadBox.y && importBox.width === uploadBox.width);
+  const editorRail = page.getByRole("complementary", { name: "房屋工具与家具库" });
+  const navigationStaysVisible = await editorRail.evaluate((rail) => {
+    const tools = rail.querySelector(".drawing-tools");
+    const scroller = tools.scrollHeight > tools.clientHeight ? tools : rail;
+    scroller.scrollTop = scroller.scrollHeight;
+    const navigation = rail.querySelector("nav").getBoundingClientRect();
+    const sidebar = rail.getBoundingClientRect();
+    return scroller.scrollTop > 0 && navigation.top >= sidebar.top && navigation.bottom <= sidebar.bottom;
+  });
+  assert(navigationStaysVisible, "滚动户型工具后，编辑步骤应完整留在左栏顶部");
   const map = page.locator("svg.plan-map");
   const layoutRoute = "houses/home/layout";
   async function clearPlan() {
@@ -407,6 +417,15 @@ async function checkReferencePlan() {
   async function loadReference() {
     await importButton.click({ timeout: 3000 });
     await dialog().locator(".reference-summary").getByText("28", { exact: true }).first().waitFor();
+    const devices = dialog().locator("details.reference-devices");
+    if (!(await devices.evaluate((entry) => entry.open))) await devices.locator("summary").click();
+    const confirmationVisible = await button("确认导入", dialog()).evaluate((element) => {
+      const buttonBox = element.getBoundingClientRect();
+      const dialogBox = element.closest("dialog").getBoundingClientRect();
+      return buttonBox.top >= dialogBox.top && buttonBox.bottom <= dialogBox.bottom;
+    });
+    assert(confirmationVisible, "展开参考户型的电器清单后，确认导入仍应可见");
+    await page.screenshot({ path: path.join(out, "参考户型弹窗.png") });
     const imported = page.waitForResponse((response) =>
       response.url().endsWith("/layout/reference") && response.request().method() === "POST");
     await button("确认导入", dialog()).click();
@@ -483,6 +502,10 @@ async function checkReferencePlan() {
   await ensureEditing();
   await button("场景与授权", steps).click();
   await button("新建场景").waitFor();
+  await button("静默守护", steps).click();
+  await page.getByRole("heading", { name: "巡检目标", exact: true }).waitFor();
+  assert.equal(await page.getByLabel("入户门锁").locator("option").count(), 1);
+  assert.equal(await page.getByRole("group", { name: "关注的设备" }).getByRole("checkbox").count(), 0);
   passed("参考户型完整入账、重复导入及日常与编辑分离", { rooms: 6, openings: 11, items: 28, devices: 17, iconScale: 150 });
 }
 

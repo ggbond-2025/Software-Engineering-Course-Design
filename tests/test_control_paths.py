@@ -825,6 +825,29 @@ class ControlPaths(unittest.TestCase):
         self.wait_station(lambda: lock_event()["solvedAt"] is not None)
         self.assertEqual(front["deliveries"], 1)
 
+    def test_guard_configuration_checks_new_targets_and_keeps_unavailable_saved_targets(self):
+        _, lock = self.add("smartLock", snapshot=False)
+        _, watched = self.add("riceCooker")
+        unlinked = self.api("POST", "furniture", {
+            "name": "未接入的门锁", "typeId": "smartLock", "roomId": "kids", "x": 1, "y": 1, "placed": True,
+        }, expected=201)
+        path = "guard/config"
+        self.api("PUT", path, {"entryId": unlinked["deviceId"]}, expected=409)
+        self.api("PUT", path, {"devices": [unlinked["deviceId"]]}, expected=409)
+        self.move(lock, "kids", placed=False)
+        self.move(watched, "kids", placed=False)
+        self.api("PUT", path, {"entryId": lock["deviceId"]}, expected=409)
+        self.api("PUT", path, {"devices": [watched["deviceId"]]}, expected=409)
+
+        self.move(lock, "kids")
+        self.move(watched, "kids")
+        saved = self.api("PUT", path, {"entryId": lock["deviceId"], "devices": [watched["deviceId"]]})
+        self.move(lock, "kids", placed=False)
+        self.move(watched, "kids", placed=False)
+        self.assertEqual(self.api("PUT", path, dict(saved, freshnessSeconds=180)), dict(saved, freshnessSeconds=180))
+        self.assertEqual(self.api("PUT", path, {"entryId": None, "devices": []})["devices"], [])
+        self.api("PUT", path, {"entryId": lock["deviceId"], "devices": [watched["deviceId"]]}, expected=409)
+
     def test_scene_advice_keeps_each_target_and_latest_change_per_round(self):
         first, lamp = self.add("lamp")
         second, another = self.add("lamp")
