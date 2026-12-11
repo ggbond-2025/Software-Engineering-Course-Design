@@ -14,6 +14,7 @@ SAMPLE_METRICS = {
     "humidity": ("相对湿度", "%", 0, 100),
     "lux": ("照度", "lx", 0, 200000),
 }
+DEVICE_REJECTION_REASON = "设备拒绝命令"
 
 
 def listed(route):
@@ -114,6 +115,13 @@ def check_settings(caps, settings):
         values_ok(caps, settings, True)
 
 
+def command_result(command):
+    result = {"id": command["id"], "status": command["status"]}
+    if command["status"] == "failed":
+        result["reason"] = DEVICE_REJECTION_REASON
+    return result
+
+
 def dispatch(db, house, user, device, rid, values, retry=False, source="manual"):
     row = device_row(db, house, device)
     values_ok(allowed(db, row, user), values, True)
@@ -138,7 +146,7 @@ def dispatch(db, house, user, device, rid, values, retry=False, source="manual")
             )
             store.retry_command(db, prior["id"], time.time())
             return {"id": prior["id"], "status": "pending"}
-        return {"id": prior["id"], "status": prior["status"]}
+        return command_result(prior)
     route = store.route(db, house, device)
     check(ready(route), "connection", "等待本次连接的设备快照，零下发", 409)
     key = store.save_command(db, house, user, device, rid, route, values, time.time(), source)
@@ -304,10 +312,8 @@ def deliver(db, gid, epoch):
             )
             values_ok(allowed(db, row, user), values, True)
         except Problem as error:
-            # 已送达的命令继续等待回执或超时。禁止重发不会抹去首次下发。
-            if cmd["status"] == "pending":
-                store.command_status(db, cmd["id"], "denied")
-                store.command_failure(db, cmd["id"], str(error))
+            store.command_status(db, cmd["id"], "denied")
+            store.command_failure(db, cmd["id"], str(error))
             continue
         store.command_status(db, cmd["id"], "sent")
         result.append(
@@ -347,7 +353,7 @@ def accept_report(db, gid, payload):
             "原命令已经失效",
             409,
         )
-        store.command_failure(db, payload.get("commandId"), "设备拒绝命令")
+        store.command_failure(db, payload.get("commandId"), DEVICE_REJECTION_REASON)
         store.refresh_actions(db, now)
         return {"accepted": True}
     check(source in ("snapshot", "physical", "receipt"), "source", "未知回报来源")

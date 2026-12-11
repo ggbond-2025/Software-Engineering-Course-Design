@@ -896,62 +896,51 @@ async function verifyF4({
     false,
   );
   await link(next, television.childId);
+  await api(a, "PUT", "furniture/" + tv.itemId, {
+    name: tv.name, roomId: null, x: 6, y: 5, angle: 0, enabled: true, placed: true,
+  }, house);
+  const tvPanel = await a.context().newPage();
+  const tvFloor = await a.context().newPage();
+  await Promise.all([tvPanel.goto(base), tvFloor.goto(base)]);
+  await tvPanel.getByRole("button", { name: "设备与网关", exact: true }).click();
+  const tvEquipmentRow = tvPanel.getByRole("group", { name: "选择设备" }).getByRole("button")
+    .filter({ has: tvPanel.getByText(tv.name, { exact: true }) });
+  await tvEquipmentRow.click();
+  await tvFloor.getByLabel("户型中的物品").selectOption(tv.itemId);
+  const tvControl = tvPanel.locator(".control");
+  const floorControl = tvFloor.getByRole("complementary", { name: "选中项" }).locator(".control");
   await physical(next, "reject-next", { childId: television.childId });
-  await send(tv.deviceId, "rejected", { power: true });
-  await until(
-    async () =>
-      (
-        await api(
-          a,
-          "GET",
-          "devices/" + tv.deviceId + "/commands/rejected",
-          undefined,
-          house,
-        )
-      ).status === "failed",
-  );
+  await tvControl.getByRole("button", { name: "开启开关", exact: true }).click();
+  await tvControl.getByText("执行失败", { exact: true }).waitFor();
+  await tvControl.getByText("设备拒绝命令", { exact: true }).waitFor();
   assert.equal(
     (await state(next)).children.find((c) => c.childId === television.childId)
       .executions,
     0,
   );
-  await api(
-    a,
-    "POST",
-    "devices/" + tv.deviceId + "/commands",
-    { requestId: "rejected", retry: true, values: { power: true } },
-    house,
-  );
-  await until(
-    async () =>
-      (
-        await api(
-          a,
-          "GET",
-          "devices/" + tv.deviceId + "/commands/rejected",
-          undefined,
-          house,
-        )
-      ).status === "ok",
-  );
+  await tvControl.getByRole("button", { name: "重试原请求", exact: true }).click();
+  await tvControl.getByText("设备已确认", { exact: true }).waitFor();
+  await tvControl.getByRole("button", { name: "关闭开关", exact: true }).waitFor();
+  const deliveredBeforeTimeout = (await state(next)).children.find((c) => c.childId === television.childId).deliveries;
   await physical(next, "silent-next", { childId: television.childId });
-  await send(tv.deviceId, "no-reply", { power: false });
-  await until(
-    async () =>
-      (
-        await api(
-          a,
-          "GET",
-          "devices/" + tv.deviceId + "/commands/no-reply",
-          undefined,
-          house,
-        )
-      ).status === "timeout",
-  );
+  await tvControl.getByRole("button", { name: "关闭开关", exact: true }).click();
+  await Promise.all([
+    tvControl.getByText(/^(处理中|已下发，等待回报)$/).waitFor(),
+    tvEquipmentRow.getByText("处理中", { exact: true }).waitFor(),
+    floorControl.getByText("处理中", { exact: true }).waitFor(),
+  ]);
+  await tvControl.getByText("超时，结果未确认", { exact: true }).waitFor({ timeout: 12000 });
+  await tvEquipmentRow.getByText("处理中", { exact: true }).waitFor({ state: "hidden" });
+  await floorControl.getByText("处理中", { exact: true }).waitFor({ state: "hidden" });
+  const afterTimeout = (await state(next)).children.find((c) => c.childId === television.childId);
+  assert.equal(afterTimeout.deliveries - deliveredBeforeTimeout, 1);
+  assert.equal(afterTimeout.executions, 1);
   assert.equal(
     (await list()).find((d) => d.deviceId === tv.deviceId).values.power,
     true,
   );
+  await Promise.all([tvPanel.close(), tvFloor.close()]);
+  console.log("A02 直控异常通过：设备拒绝有原因，三处同步等待，超时只下发 1 次并保留上次确认状态。");
   await api(a, "DELETE", "furniture/" + tv.itemId, undefined, house);
   let inventory = await api(a, "POST", "house/gateway/sync", {}, house);
   assert.equal(

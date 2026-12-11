@@ -207,6 +207,7 @@ export function Control({ device, house, registry, hideId = false }) {
         );
         if (active) {
           setStatus(labels[r.status]);
+          setError(r.reason ?? "");
           if (!["pending", "sent"].includes(r.status)) setPending(null);
         }
       } catch (e) {
@@ -238,6 +239,8 @@ export function Control({ device, house, registry, hideId = false }) {
     };
   }, [house, historyOpen, device?.deviceId, device?.confirmedAt, readable]);
   if (!device) return <p>当前账号没有这台设备的可用状态。</p>;
+  const sharedProgress = device.processing && !pending;
+  const visibleStatus = sharedProgress ? labels.pending : status;
   async function send(values, retry = false) {
     try {
       if (!retry) request.current = { requestId: requestId(), values };
@@ -248,7 +251,7 @@ export function Control({ device, house, registry, hideId = false }) {
       setStatus(labels[r.status]);
       if (["pending", "sent"].includes(r.status))
         setPending(request.current.requestId);
-      setError("");
+      setError(r.reason ?? "");
     } catch (e) {
       setError(e.message);
       setStatus("");
@@ -319,8 +322,8 @@ export function Control({ device, house, registry, hideId = false }) {
           {status === "执行失败" ? "重试原请求" : "查询原请求"}
         </button>
       )}{" "}
-      {status && <span role="status">{status}</span>}
-      <ErrorNotice error={error} />
+      {visibleStatus && <span role="status">{visibleStatus}</span>}
+      <ErrorNotice error={sharedProgress ? "" : error} />
       <button onClick={() => showHistory(!historyOpen)}>
         {historyOpen ? "收起历史" : "查看状态历史"}
       </button>
@@ -548,6 +551,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
                   <b>{d.name}</b>{" "}
                   <span>{connectionStatus(d)}
                     {d.values && " · 最后确认" + lastDeviceValue(d, registry)}
+                    {d.processing && <small>处理中</small>}
                     {d.confirmedAt && <small>{reportTime(d.confirmedAt)}</small>}
                   </span>
                 </button>

@@ -151,7 +151,7 @@ def outgoing_commands(db, gateway):
          (SELECT e.roomId FROM environment_decisions e WHERE e.commandId=c.id LIMIT 1) AS environmentRoom
          FROM commands c JOIN bindings b ON b.id=c.binding
         LEFT JOIN scene_actions a ON a.commandId=c.id LEFT JOIN scene_runs r ON r.id=a.runId
-        WHERE b.gatewayId=? AND c.status IN ('pending','sent')""",
+        WHERE b.gatewayId=? AND c.status='pending'""",
         (gateway,),
     ).fetchall()
 
@@ -446,11 +446,13 @@ def scene_history(db, house, scene, user):
     )
 
 
-def pending_command(db, house, device):
-    return db.execute(
-        "SELECT 1 FROM commands WHERE houseId=? AND deviceId=? AND status IN ('pending','sent')",
-        (house, device),
-    ).fetchone()
+def pending_command(db, house, device, route=None):
+    query = "SELECT 1 FROM commands WHERE houseId=? AND deviceId=? AND status IN ('pending','sent')"
+    parameters = (house, device)
+    if route is not None:
+        query += " AND mapping=? AND connection=?"
+        parameters += (route["id"], route["connection"])
+    return db.execute(query + " LIMIT 1", parameters).fetchone()
 
 
 def last_manual_control(db, route, after):

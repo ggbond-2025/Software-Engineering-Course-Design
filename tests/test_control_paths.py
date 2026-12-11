@@ -272,6 +272,9 @@ class ControlPaths(unittest.TestCase):
         self.station.tick()
         receipt_path = "devices/" + dev["deviceId"] + "/commands/missing-receipt"
         self.assertEqual(self.api("GET", receipt_path)["status"], "sent")
+        self.station.tick()
+        self.assertEqual((fridge["deliveries"], fridge["executions"]), (2, 0))
+        self.assertTrue(self.api("GET", "devices")[0]["processing"])
         self.command(dev, "never-delivered", {"eco": True})
         for _ in range(100):
             if self.api("GET", receipt_path)["status"] == "timeout":
@@ -289,6 +292,7 @@ class ControlPaths(unittest.TestCase):
         self.assertEqual(waiting["status"], "denied")
         self.assertEqual((fridge["deliveries"], fridge["executions"]), (2, 0))
         self.assertFalse(self.api("GET", "devices")[0]["values"]["eco"])
+        self.assertFalse(self.api("GET", "devices")[0]["processing"])
         self.assertEqual(
             self.command(dev, "confirmed", {"eco": True})["status"], "pending"
         )
