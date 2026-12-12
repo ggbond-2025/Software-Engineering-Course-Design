@@ -1,0 +1,73 @@
+@startuml f5-home
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam sequenceArrowColor #456378
+skinparam participantBackgroundColor #E5EEF2
+skinparam participantBorderColor #456378
+skinparam sequenceGroupBorderColor #456378
+hide footbox
+participant 网页 as UI
+participant 场景服务 as API
+participant 模拟网关 as GW
+participant "1 号灯" as Lamp
+UI -> API : 保存并刷新回读动作
+API --> UI : 原配置，仅含 1 号灯
+UI -> API : 启动场景
+API --> UI : 运行 id
+GW -> API : 轮询命令
+API --> GW : 仅 1 号灯命令
+GW -> Lamp : 开灯并暂存原回执
+UI -> API : 查询运行
+API --> UI : running，尚未确认
+GW -> API : 放行原成功回执
+API --> UI : success
+@enduml
+
+@startuml f5-data
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam ArrowColor #456378
+skinparam rectangleBackgroundColor #E5EEF2
+skinparam rectangleBorderColor #456378
+skinparam nodesep 20
+skinparam ranksep 22
+rectangle "配置与权限\nscenes / grants" as S
+rectangle "条件、定时与去重\ntriggers / scene_timers\nscene_timer_fires" as T
+rectangle "运行与原定义\nscene_runs" as R
+rectangle "动作及原路由\nscene_actions" as A
+rectangle "房间读数\nsamples" as V
+rectangle "命令和回执\ncommands / state_logs" as C
+S -right-> T : sceneId
+S -down-> R : sceneId
+R -down-> A : runId
+V -up-> R : 预检读数
+A -right-> C : commandId
+@enduml
+
+@startuml f5-revoke
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam sequenceArrowColor #456378
+skinparam participantBackgroundColor #E5EEF2
+skinparam participantBorderColor #456378
+skinparam sequenceGroupBorderColor #456378
+hide footbox
+participant 管理员 as UI
+participant 场景及控制服务 as API
+participant 模拟网关 as GW
+GW -> API : 首项成功回执
+UI -> API : 撤权、解绑、换机或改指
+API -> API : 延时到期复核当前权限与原路由
+API -> API : 拦截第二项，保存动作原因
+GW -> API : 原路由或新路由轮询
+API --> GW : 第二项零下发
+UI -> API : 查询运行结果
+API --> UI : 部分完成，返回第二项拦截原因
+@enduml
+

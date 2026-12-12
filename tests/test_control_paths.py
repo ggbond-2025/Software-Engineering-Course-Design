@@ -322,6 +322,17 @@ class ControlPaths(unittest.TestCase):
         self.station.tick()
         self.assertEqual((lamp["deliveries"], lamp["executions"]), (0, 0))
 
+    def test_delayed_scene_reports_binding_loss(self):
+        lamp, device = self.add("lamp")
+        scene = self.scene([
+            {"deviceId": device["deviceId"], "values": {"power": True}, "delay": 0.7}
+        ])
+        run = self.run_scene(scene)["id"]
+        self.api("DELETE", "house/gateway", expected=204)
+        action = self.result(run, ["denied"])[0]
+        self.assertEqual(action["reason"], "绑定、设备映射或快照已失效")
+        self.assertEqual(lamp["deliveries"], 0)
+
     def test_sample_source_room_and_automatic_trigger(self):
         lamp, dev = self.add("lamp")
         self.scene(
@@ -935,6 +946,7 @@ class ControlPaths(unittest.TestCase):
         self.station.tick()
         rows = self.result(run, ["ok", "ok"])
         self.assertIn("目标 26 ℃", rows[1]["reason"])
+        self.assertIn("24～28 ℃", rows[1]["reason"])
         self.assertEqual(actuator["values"]["roomTemperature"], 26)
         self.assertEqual(actuator["values"]["acMode"], "制冷")
         self.assertTrue(actuator["values"]["power"])
@@ -991,12 +1003,13 @@ class PolicyAndMigration(unittest.TestCase):
             ("winter", 14, 0, 40, 21),
             ("winter", 17, 7, 55, 20),
         ]:
-            decision, _ = climate_decision(
+            decision, reason = climate_decision(
                 {"season": season, "outdoor": outdoor},
                 {"temperature": indoor, "humidity": humidity},
                 False,
             )
             self.assertEqual(decision["roomTemperature"], target)
+            self.assertIn("18～22 ℃" if season == "winter" else "24～28 ℃", reason)
         for indoor, previous, expected in [
             (27, False, True),
             (26.5, True, True),
