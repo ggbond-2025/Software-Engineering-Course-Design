@@ -11,8 +11,7 @@ from urllib.request import Request as HttpRequest
 from urllib.request import urlopen
 from uuid import uuid4
 
-from backend.models.validation import CATALOG, REGISTRY, Problem
-from backend.services.control import values_ok
+from backend.models.validation import CATALOG, REGISTRY, Problem, values_ok
 
 from .identity import gateway_key
 

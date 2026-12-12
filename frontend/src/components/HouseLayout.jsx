@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Grid2X2, MousePointer2, Move, Redo2, Undo2 } from "lucide-react";
 import { api, requestId } from "../api/client";
-import { Art, Dialog, ErrorNotice, Field } from "./ui";
+import { Art, Dialog, DuplicateRoomNotice, ErrorNotice, Field } from "./ui";
 import { Control } from "./Devices";
 import { connectionLabel } from "./DeviceIdentification";
 import { closedPoints, containsPoint, nearestWall, outlineShape, outlineWalls, overlaps, roomShapes } from "./floorGeometry";
@@ -677,6 +677,7 @@ export function HouseLayout({
                 setNaming({ roomId, name: roomId ? labelForRoom(roomId) : roomName || defaultRoomName });
               }}>编辑名称</button>
             </div>
+            {!naming && <DuplicateRoomNotice name={roomName || defaultRoomName} rooms={layout.rooms} />}
             <div className="map-tool-group" role="group" aria-label="房间形状">
               {Object.entries(roomShapes).map(([id, shape]) => (
                 <button key={id} type="button" draggable aria-pressed={tool === id}
@@ -915,8 +916,11 @@ export function HouseLayout({
             <div className="room-details">
               <h3>{labelForRoom(activeRoom.roomId)}</h3>
               <p>{(activeRoom.area * 0.04).toFixed(2)} 平方米</p>
+              <p className="service-meta" id="outline-removal">
+                移除轮廓会移除独有墙体及其门窗，保留房间、已布放物品和授权。
+              </p>
               <div className="service-actions">
-                <button type="button" onClick={removeGeometry}>移除绘制轮廓</button>
+                <button type="button" aria-describedby="outline-removal" onClick={removeGeometry}>移除绘制轮廓</button>
               </div>
             </div>
           </section>}
@@ -1005,7 +1009,9 @@ export function HouseLayout({
       </aside>
       {naming && <Dialog title="编辑房间名称" close={() => setNaming(null)}>
         <form className="editor" onSubmit={saveRoomName}>
-          <Field label="房间名称"><input name="name" data-dialog-focus maxLength={24} required defaultValue={naming.name} /></Field>
+          <Field label="房间名称"><input name="name" data-dialog-focus maxLength={24} required value={naming.name}
+            onChange={(event) => setNaming({ ...naming, name: event.target.value })} /></Field>
+          {!naming.roomId && <DuplicateRoomNotice name={naming.name} rooms={layout.rooms} />}
           <ErrorNotice error={error} />
           <footer>
             <button type="button" onClick={() => setNaming(null)}>取消</button>

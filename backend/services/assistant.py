@@ -4,6 +4,7 @@ import json
 import time
 
 from backend.core.database import new_id
+from backend.models import assistant_store
 from backend.models import control_store as store
 from backend.models.validation import check
 from backend.services import control
@@ -30,12 +31,7 @@ def light(db, house, user, device):
 
 
 def suggestion(db, house, user, device):
-    history = db.execute(
-        """SELECT * FROM commands WHERE houseId=? AND username=? AND deviceId=?
-        AND source IN ('manual','assistant') AND status='ok' AND timedOutAt IS NULL AND confirmedAt IS NOT NULL
-        AND json_type(data,'$.brightness') IN ('real','integer')
-        ORDER BY confirmedAt DESC LIMIT 12""", (house, user, device),
-    )
+    history = assistant_store.history(db, house, user, device)
     samples = []
     for command in history:
         value = json.loads(command["data"])["brightness"]
@@ -54,16 +50,9 @@ def preferences(db, house, user):
         device_id = device["deviceId"]
         if "brightness" not in control.allowed(db, device, user):
             continue
-        saved = db.execute(
-            "SELECT brightness FROM light_preferences WHERE houseId=? AND username=? AND deviceId=?",
-            (house, user, device_id),
-        ).fetchone()
+        saved = assistant_store.brightness(db, house, user, device_id)
         proposed = suggestion(db, house, user, device_id)
-        review = db.execute(
-            """SELECT c.status,c.timedOutAt FROM preference_reviews p LEFT JOIN commands c ON c.id=p.commandId
-            WHERE p.houseId=? AND p.username=? AND p.deviceId=? AND p.evidence=?""",
-            (house, user, device_id, proposed["id"]),
-        ).fetchone() if proposed else None
+        review = assistant_store.review(db, house, user, device_id, proposed["id"]) if proposed else None
         rows.append({"deviceId": device_id, "name": device["name"],
                      "brightness": saved["brightness"] if saved else None,
                      "suggestion": proposed if not review else None,
@@ -72,11 +61,7 @@ def preferences(db, house, user):
 
 
 def save_preference(db, house, user, device, brightness, at, before):
-    db.execute(
-        """INSERT INTO light_preferences VALUES (?,?,?,?,?)
-        ON CONFLICT(houseId,username,deviceId) DO UPDATE SET brightness=excluded.brightness,updated=excluded.updated
-        WHERE light_preferences.updated<=?""", (house, user, device, brightness, at, before),
-    )
+    assistant_store.save_preference(db, house, user, device, brightness, at, before)
 
 
 def preference_action(db, house, user, device, payload):
@@ -90,15 +75,13 @@ def preference_action(db, house, user, device, payload):
         save_preference(db, house, user, device, brightness, now, now)
         return {"updated": True}
     if action == "apply":
-        saved = db.execute("SELECT brightness FROM light_preferences WHERE houseId=? AND username=? AND deviceId=?",
-                           (house, user, device)).fetchone()
+        saved = assistant_store.brightness(db, house, user, device)
         check(saved, "brightness", "尚无保存的亮度偏好", 409)
         return control.dispatch(db, house, user, device, new_id("pref"),
                                 {"brightness": saved["brightness"]}, source="preference")
     proposed = suggestion(db, house, user, device)
     check(proposed and payload.get("evidence") == proposed["id"], "suggestion", "建议依据已变化，请重新查看", 409)
-    review = db.execute("SELECT commandId FROM preference_reviews WHERE houseId=? AND username=? AND deviceId=? AND evidence=?",
-                        (house, user, device, proposed["id"])).fetchone()
+    review = assistant_store.review_command(db, house, user, device, proposed["id"])
     if review:
         command = store.command_receipt(db, review["commandId"])
         return {"status": command["status"]} if command else {"status": "rejected"}
@@ -106,8 +89,7 @@ def preference_action(db, house, user, device, payload):
     if action == "accept":
         command = control.dispatch(db, house, user, device, "pref-" + proposed["id"],
                                    {"brightness": proposed["brightness"]}, source="preference")
-    db.execute("INSERT INTO preference_reviews VALUES (?,?,?,?,?)",
-               (house, user, device, proposed["id"], command["id"] if command else None))
+    assistant_store.save_review(db, house, user, device, proposed["id"], command["id"] if command else None)
     return command or {"status": "rejected"}
 
 
@@ -115,7 +97,7 @@ def settle(db, command_id):
     command = store.command_receipt(db, command_id)
     if not command or command["source"] != "preference" or command["timedOutAt"] is not None:
         return
-    approved = db.execute("SELECT 1 FROM preference_reviews WHERE commandId=?", (command_id,)).fetchone()
+    approved = assistant_store.reviewed(db, command_id)
     house, user, device = command["houseId"], command["username"], command["deviceId"]
     row = store.find_device(db, house, device)
     if not approved or not row or row["removedAt"] or "brightness" not in control.allowed(db, row, user):

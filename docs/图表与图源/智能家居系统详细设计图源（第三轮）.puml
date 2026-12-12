@@ -22,7 +22,8 @@ GW -> API : 轮询
 API --> GW : 仅签出一次
 GW -> Lamp : 按 childId 执行关灯
 GW -> API : 1 号灯原命令回执
-API --> UI : 确认关闭，等待结束
+API -> API : 保存实值，逐项比对目标
+API --> UI : 达标或报告偏差，等待结束
 @enduml
 
 @startuml f4-data
@@ -39,8 +40,8 @@ rectangle "房屋\nhouses" as H
 rectangle "逻辑设备\nfurniture / devices" as D
 rectangle "活动绑定、网关\nbindings / gateways" as B
 rectangle "设备映射\nmappings" as M
-rectangle "确认历史\nstate_logs" as L
-rectangle "控制命令\ncommands" as C
+rectangle "状态历史与序号\nstate_logs" as L
+rectangle "命令来源及结果\ncommands" as C
 H -right-> D : houseId
 H -down-> B : houseId
 B -right-> M : binding

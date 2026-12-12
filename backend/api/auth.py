@@ -5,6 +5,7 @@ import time
 from fastapi import APIRouter, Request, Response
 
 from backend.core.database import password_hash, transaction
+from backend.models import auth_store
 from backend.models.validation import check, identifier, string
 
 router = APIRouter(prefix="/api")
@@ -21,13 +22,7 @@ def digest(token):
 
 def account(db, request):
     token = digest(request.cookies.get(cookie_name(request), ""))
-    row = db.execute(
-        """
-        SELECT s.username,s.houseId,m.role FROM sessions s LEFT JOIN memberships m USING(username,houseId)
-        WHERE token=? AND expires>?
-    """,
-        (token, time.time()),
-    ).fetchone()
+    row = auth_store.active_session(db, token, time.time())
     check(row is not None, "session", "请先登录", 401)
     if row["role"] is None:
         return {"username": row["username"], "houseId": None, "role": None}
@@ -49,16 +44,8 @@ def session(db, request, manage=False):
 
 
 def describe(db, info):
-    houses = db.execute(
-        """
-        SELECT h.houseId,h.name FROM memberships m JOIN houses h USING(houseId)
-        WHERE m.username=? ORDER BY h.rowid""",
-        (info["username"],),
-    )
-    rooms = db.execute(
-        "SELECT roomId,name FROM rooms WHERE houseId=? ORDER BY rowid",
-        (info["houseId"],),
-    )
+    houses = auth_store.houses(db, info["username"])
+    rooms = auth_store.rooms(db, info["houseId"])
     return dict(
         **info, houses=[dict(r) for r in houses], rooms=[dict(r) for r in rooms]
     )
@@ -69,9 +56,7 @@ def login(payload: dict, request: Request, response: Response):
     user = string(payload.get("username"), "username")
     password = string(payload.get("password"), "password")
     with transaction(True) as db:
-        account = db.execute(
-            "SELECT * FROM accounts WHERE username=?", (user,)
-        ).fetchone()
+        account = auth_store.account(db, user)
         check(
             account is not None
             and secrets.compare_digest(
@@ -91,37 +76,21 @@ def register(payload: dict, request: Request, response: Response):
     salt = secrets.token_hex(16)
     with transaction(True) as db:
         check(
-            not db.execute(
-                "SELECT 1 FROM accounts WHERE username=?", (user,)
-            ).fetchone(),
+            not auth_store.account_exists(db, user),
             "username",
             "账号已存在",
             409,
         )
-        db.execute(
-            "INSERT INTO accounts VALUES (?,?,?)",
-            (user, salt, password_hash(password, salt)),
-        )
+        auth_store.create_account(db, user, salt, password_hash(password, salt))
         return start_session(db, request, response, user)
 
 
 def start_session(db, request, response, user):
-    row = db.execute(
-        """SELECT m.houseId,m.role FROM memberships m JOIN houses h USING(houseId)
-        LEFT JOIN recent_houses r ON r.username=m.username AND r.houseId=m.houseId
-        WHERE m.username=? ORDER BY r.houseId IS NULL,h.rowid LIMIT 1""",
-        (user,),
-    ).fetchone()
+    row = auth_store.recent_house(db, user)
     house, role = row if row else (None, None)
     token = secrets.token_urlsafe(32)
-    db.execute(
-        "DELETE FROM sessions WHERE expires<=? OR token=?",
-        (time.time(), digest(request.cookies.get(cookie_name(request), ""))),
-    )
-    db.execute(
-        "INSERT INTO sessions VALUES (?,?,?,?)",
-        (digest(token), user, house, int(time.time()) + 43200),
-    )
+    auth_store.clear_sessions(db, time.time(), digest(request.cookies.get(cookie_name(request), "")))
+    auth_store.create_session(db, digest(token), user, house, int(time.time()) + 43200)
     response.set_cookie(
         cookie_name(request), token, httponly=True, samesite="strict", max_age=43200
     )
@@ -143,25 +112,17 @@ def switch_house(payload: dict, request: Request):
 
 
 def select_house(db, request, user, house):
-    match = db.execute(
-        "SELECT role FROM memberships WHERE houseId=? AND username=?", (house, user)
-    ).fetchone()
+    match = auth_store.role(db, house, user)
     check(match is not None, "houseId", "没有此房屋的访问权限", 403)
-    db.execute(
-        "UPDATE sessions SET houseId=? WHERE token=?",
-        (house, digest(request.cookies[cookie_name(request)])),
-    )
-    db.execute("INSERT OR REPLACE INTO recent_houses VALUES (?,?)", (user, house))
+    auth_store.switch_house(db, house, digest(request.cookies[cookie_name(request)]))
+    auth_store.remember_house(db, user, house)
     return describe(db, {"username": user, "houseId": house, "role": match[0]})
 
 
 @router.post("/logout", status_code=204)
 def logout(request: Request):
     with transaction(True) as db:
-        db.execute(
-            "DELETE FROM sessions WHERE token=?",
-            (digest(request.cookies.get(cookie_name(request), "")),),
-        )
+        auth_store.logout(db, digest(request.cookies.get(cookie_name(request), "")))
     response = Response(status_code=204)
     response.delete_cookie(cookie_name(request))
     return response

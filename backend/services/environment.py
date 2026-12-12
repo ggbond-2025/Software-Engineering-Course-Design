@@ -4,6 +4,7 @@ import json
 
 from backend.core.database import new_id
 from backend.models import control_store as store
+from backend.models import environment_store
 from backend.models.validation import Problem, check, fields, number
 from backend.services import control, policy
 
@@ -15,8 +16,7 @@ DEFAULTS = {
 
 
 def configuration(db, house, room):
-    row = db.execute("SELECT data FROM room_rules WHERE houseId=? AND roomId=?", (house, room)).fetchone()
-    return dict(DEFAULTS, **json.loads(row["data"])) if row else DEFAULTS.copy()
+    return dict(DEFAULTS, **environment_store.room_rule(db, house, room))
 
 
 def set_configuration(db, house, room, user, payload):
@@ -49,9 +49,9 @@ def set_configuration(db, house, room, user, payload):
             check(all(key in caps and caps[key]["access"] == "readWrite" for key in keys) and
                   (group != "fans" or row["icon"] == "exhaustFan"), group, "请选择本房间内支持该策略的设备")
     if not seen:
-        db.execute("DELETE FROM room_rules WHERE houseId=? AND roomId=?", (house, room))
+        environment_store.delete_rule(db, house, room)
     else:
-        db.execute("INSERT OR REPLACE INTO room_rules VALUES (?,?,?,?)", (house, room, user, json.dumps(config)))
+        environment_store.save_rule(db, house, room, user, config)
     return config
 
 
@@ -59,10 +59,8 @@ def room_conditions(db, house, room, now, max_age, vacant_seconds=60):
     readings, timestamps = {}, {}
     first_vacant = None
     consecutive = True
-    for sample in control.valid_room_samples(db, house, room):
+    for sample in control.valid_room_samples(db, house, room, now - max_age - vacant_seconds, now):
         at = sample["at"]
-        if at is None or at < now - max_age - vacant_seconds:
-            break
         values = json.loads(sample["data"])
         if at >= now - max_age:
             for key, value in values.items():
@@ -97,8 +95,7 @@ def decide(group, rule, values, readings, vacant_long_enough):
     if group == "climate":
         if values.get("acMode") == "除湿" and humidity is None:
             return {}, "缺少新湿度读数，保持除湿状态"
-        config = dict(rule, outdoor=readings.get("outdoor"))
-        desired, reason = policy.climate_decision(config, readings, values.get("power", False) and values.get("acMode") != "除湿")
+        desired, reason = policy.climate_decision(rule, readings, values.get("power", False) and values.get("acMode") != "除湿")
         return desired or {}, reason
     return {}, "当前条件维持设备状态"
 
@@ -129,24 +126,25 @@ def evaluate(db, rule_row, now):
             context = json.dumps({"readings": readings, "sampleTimes": timestamps,
                                   "changes": changes, "confirmedAt": state["at"],
                                   "mapping": route["id"], "connection": route["connection"]}, sort_keys=True)
-            prior = db.execute(
-                """SELECT context,reason FROM environment_decisions WHERE houseId=? AND roomId=? AND deviceId=?
-                ORDER BY id DESC LIMIT 1""", (house, room, target),
-            ).fetchone()
-            if prior and prior["context"] == context and prior["reason"] == reason:
-                continue
+            prior = environment_store.latest_decision(db, house, room, target)
+            if prior and prior["reason"] == reason:
+                if prior["context"] == context:
+                    continue
+                # 同一次未达标回执会更新设备确认时间，不能据此重复下发剩余参数。
+                if prior["status"] == "mismatch" and prior["confirmedAt"] == state["at"]:
+                    previous = json.loads(prior["context"])
+                    if (previous["sampleTimes"] == timestamps and previous["mapping"] == route["id"]
+                            and previous["connection"] == route["connection"]):
+                        continue
             command = None
             if changes:
                 try:
                     command = control.dispatch(db, house, user, target, new_id("auto"), changes, source="environment")["id"]
                 except Problem as error:
                     reason = str(error)
-            db.execute(
-                """INSERT INTO environment_decisions(houseId,roomId,deviceId,at,context,reason,commandId)
-                VALUES (?,?,?,?,?,?,?)""", (house, room, target, now, context, reason, command),
-            )
+            environment_store.save_decision(db, house, room, target, now, context, reason, command)
 
 
 def advance(db, now):
-    for row in db.execute("SELECT * FROM room_rules").fetchall():
+    for row in environment_store.all_rules(db):
         evaluate(db, row, now)

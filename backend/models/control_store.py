@@ -31,7 +31,10 @@ def visible_device_rows(db, house):
 
 def state_history(db, house, device):
     return db.execute(
-        "SELECT * FROM state_logs WHERE houseId=? AND deviceId=? ORDER BY id",
+        """SELECT l.*,c.username,c.source AS commandSource FROM state_logs l
+        LEFT JOIN commands c ON c.id=l.commandId AND c.houseId=l.houseId
+        AND c.deviceId=l.deviceId AND c.mapping=l.mapping AND c.connection=l.connection
+        WHERE l.houseId=? AND l.deviceId=? ORDER BY l.id""",
         (house, device),
     )
 
@@ -161,13 +164,12 @@ def command_status(db, key, status):
 
 
 def receive_command(db, route, key, status, now=None, values=None):
-    previous = ("sent", "timeout", status)
     return db.execute(
         """UPDATE commands SET status=?,confirmedAt=COALESCE(confirmedAt,?),
-        confirmedValues=COALESCE(confirmedValues,?) WHERE id=? AND mapping=? AND connection=?
-        AND status IN (?,?,?)""",
+        confirmedValues=COALESCE(confirmedValues,?) WHERE id=? AND binding=? AND mapping=? AND connection=?
+        AND (status IN ('sent','timeout') OR (status='failed' AND ?='failed'))""",
         (status, now, json.dumps(values) if values is not None else None,
-         key, route["id"], route["connection"], *previous),
+         key, route["binding"], route["id"], route["connection"], status),
     ).rowcount
 
 
@@ -338,6 +340,10 @@ def action_status(db, action, status, command=None, reason=None):
     )
 
 
+def climate_values(db, action, settings):
+    db.execute("UPDATE scene_actions SET data=? WHERE id=?", (json.dumps(settings), action))
+
+
 def command_failure(db, command, message):
     db.execute("UPDATE scene_actions SET failure=? WHERE commandId=?", (message, command))
 
@@ -393,7 +399,7 @@ def save_sample(db, route, seq, readings, now):
     )
 
 
-def room_samples(db, house, room, lease_cutoff):
+def room_samples(db, house, room, since, now):
     return db.execute(
         """SELECT s.data,s.at,s.deviceId,s.mapping,s.connection,m.childId,g.inventory FROM samples s
         JOIN mappings m ON m.id=s.mapping JOIN bindings b ON b.id=m.binding
@@ -401,21 +407,22 @@ def room_samples(db, house, room, lease_cutoff):
         JOIN devices d ON d.houseId=b.houseId AND d.deviceId=m.deviceId
         JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
         WHERE b.active=1 AND b.houseId=? AND s.houseId=b.houseId AND s.roomId=? AND f.roomId=s.roomId
-        AND s.roomRevision=f.roomRevision
+        AND s.roomRevision=f.roomRevision AND s.deviceId=m.deviceId AND s.at BETWEEN ? AND ?
         AND f.placed=1 AND f.enabled=1 AND f.removedAt IS NULL AND m.verified=g.connection
         AND s.connection=g.connection AND g.seen>?
         AND s.seq > m.snapshotSeq
-        ORDER BY s.id DESC""",
-        (house, room, lease_cutoff),
+        ORDER BY s.at DESC,s.id DESC""",
+        (house, room, since, now, now - GATEWAY_LEASE),
     )
 
 
-def sensor_reading(db, route, metric):
+def sensor_reading(db, route, metric, since, now):
     for sample in db.execute(
         """SELECT data FROM samples WHERE houseId=? AND deviceId=? AND roomId=?
-        AND mapping=? AND connection=? AND roomRevision=? AND seq>? ORDER BY seq DESC""",
+        AND mapping=? AND connection=? AND roomRevision=? AND seq>?
+        AND at BETWEEN ? AND ? ORDER BY at DESC,seq DESC""",
         (route["houseId"], route["deviceId"], route["roomId"],
-         route["id"], route["connection"], route["roomRevision"], route["snapshotSeq"]),
+         route["id"], route["connection"], route["roomRevision"], route["snapshotSeq"], since, now),
     ):
         readings = json.loads(sample["data"])
         if metric in readings:

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, requestId } from "../api/client";
-import { Dialog, ErrorNotice, Field } from "../components/ui";
+import { Dialog, DuplicateRoomNotice, ErrorNotice, Field } from "../components/ui";
 
 export function HouseAccess({ info, onSession, close }) {
   const [inbox, setInbox] = useState([]);
@@ -9,6 +9,7 @@ export function HouseAccess({ info, onSession, close }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [roomName, setRoomName] = useState("");
   const [revision, refresh] = useState(0);
   const claimRequest = useRef(null);
   const house = info.houseId,
@@ -244,6 +245,7 @@ export function HouseAccess({ info, onSession, close }) {
               <span key={r.roomId}>{r.name} </span>
             ))}
             <form
+              onReset={() => setRoomName("")}
               onSubmit={(e) =>
                 form(e, async (v) => {
                   const { data, version } = await api(base + "/layout", { house, withVersion: true });
@@ -257,10 +259,11 @@ export function HouseAccess({ info, onSession, close }) {
                 <input required name="roomId" />
               </Field>
               <Field label="房间名称">
-                <input required name="name" />
+                <input required name="name" onChange={(event) => setRoomName(event.target.value)} />
               </Field>
               <button>添加房间</button>
             </form>
+            <DuplicateRoomNotice name={roomName} rooms={info.rooms} />
           </section>
         )}
       </fieldset>

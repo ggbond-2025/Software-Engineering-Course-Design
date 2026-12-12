@@ -46,7 +46,10 @@ CREATE TABLE IF NOT EXISTS bindings (id TEXT PRIMARY KEY, houseId TEXT NOT NULL 
 CREATE UNIQUE INDEX IF NOT EXISTS active_house ON bindings(houseId) WHERE active=1;
 CREATE UNIQUE INDEX IF NOT EXISTS active_gateway ON bindings(gatewayId) WHERE active=1;
 CREATE TABLE IF NOT EXISTS claims (username TEXT REFERENCES accounts, requestId TEXT, houseId TEXT NOT NULL REFERENCES houses, PRIMARY KEY(username,requestId));
-CREATE TABLE IF NOT EXISTS access_changes (seq INTEGER PRIMARY KEY, houseId TEXT NOT NULL REFERENCES houses, kind TEXT NOT NULL, target TEXT NOT NULL, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS access_changes (
+    seq INTEGER PRIMARY KEY, houseId TEXT NOT NULL REFERENCES houses, kind TEXT NOT NULL,
+    target TEXT NOT NULL, value TEXT NOT NULL, operator TEXT, createdAt REAL, result TEXT
+);
 CREATE TABLE IF NOT EXISTS layouts (houseId TEXT PRIMARY KEY REFERENCES houses, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, houseId TEXT NOT NULL REFERENCES houses, username TEXT NOT NULL REFERENCES accounts, kind TEXT NOT NULL, target TEXT NOT NULL, UNIQUE(houseId,username,kind,target));
 

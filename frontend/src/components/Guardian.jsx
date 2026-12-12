@@ -78,6 +78,7 @@ function EventCard({ event, busy, select, action }) {
     <p className="service-meta">最近确认 {date(event.confirmedAt)} · 记录于 {date(event.at)}</p>
     {event.solvedAt ? <p>已解决 · {date(event.solvedAt)}</p> :
       event.commandStatus && <p role="status">{({ pending: "处理中", sent: "处理中", timeout: "尚未核实",
+        mismatch: "已记录实际状态，未达到目标，问题未解决",
         failed: "设备拒绝，问题未解决", denied: "处理已拦截", ok: "等待核实目标状态" })[event.commandStatus]}</p>}
     <div className="scene-list-actions">
       <button disabled={busy} onClick={() => select(event.deviceId)}>查看设备</button>

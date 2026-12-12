@@ -1,0 +1,1410 @@
+{
+  "批次": "V1-1212",
+  "日期": "2026-12-12",
+  "分支": "ggbond-dev",
+  "基线": "553237c 加本轮工作区整改，未创建版本标签",
+  "源码摘要": {
+    "files": 82,
+    "sha256": "2403fa42f879f8b5e137f10585aa5d94a58a8ed30ae687d4a9f30d4d36ad7400",
+    "计算方法": "按相对路径排序，对每个文件依次输入 UTF-8 路径、一个零字节、文件内容 SHA-256 的 32 字节原值。范围为 backend、gateway、frontend/src、两个前端 package 文件、sql、tests、start.py、start.cmd，排除 Git 忽略文件。"
+  },
+  "生产构建SHA256": {
+    "index-DYHtag_d.css": "c2b94c910a841f8276ea31a3eaab715766790622a2b33fb7fbf032ea6f1811e6",
+    "index-zU75hUOp.js": "d65a1fed86763095c00f94b52418d15af3e443584a97466de7ffb8f0353f6437"
+  },
+  "后端": {
+    "通过": [
+      "test_denial_and_invalid_targets_are_logged_without_changing_permissions",
+      "test_device_logs_preserve_sequence_and_restrict_actor_and_values",
+      "test_invalid_body_and_audit_storage_failure_never_create_authorizations",
+      "test_legacy_entries_keep_known_facts_without_inventing_dates_or_operators",
+      "test_recreating_outline_with_same_name_does_not_transfer_access",
+      "test_removal_clears_grants_and_rejoining_does_not_restore_presence",
+      "test_restore_keeps_device_removal_and_prevents_new_grants_to_retired_scenes",
+      "test_revoke_keeps_original_details_and_restore_keeps_current_access",
+      "test_basic_devices_support_independent_site_operations_and_history",
+      "test_block_reject_timeout_and_confirmed_state",
+      "test_child_sleep_controls_only_authorized_targets",
+      "test_delayed_climate_uses_latest_outdoor_power_and_vacancy_with_original_plan",
+      "test_delayed_scene_rechecks_member_access",
+      "test_delayed_scene_reports_binding_loss",
+      "test_expired_room_window_blocks_manual_and_scheduled_conditions",
+      "test_expired_samples_skip_only_dependent_actions_at_due_time",
+      "test_guard_configuration_checks_new_targets_and_keeps_unavailable_saved_targets",
+      "test_guard_confirmation_and_original_receipt",
+      "test_low_light_sensor_condition_and_humidity_priority",
+      "test_manual_scene_requires_reading_from_its_current_sensor",
+      "test_mismatch_counts_only_confirmed_actions_including_late_receipts",
+      "test_mismatch_keeps_actual_state_without_retry_or_replaying_a_receipt",
+      "test_new_configuration_requires_placed_and_mapped_devices",
+      "test_old_sample_after_same_connection_remap",
+      "test_personal_leave_uses_room_occupation",
+      "test_preferences_use_only_personal_successful_receipts_and_keep_previous_on_failure",
+      "test_restart_discards_precomputed_climate_values_and_old_connection_readings",
+      "test_room_adaptation_uses_device_takeover_and_contiguous_vacancy",
+      "test_room_climate_merges_latest_values_from_valid_sources",
+      "test_room_climate_uses_confirmed_sensor_and_keeps_independent_action",
+      "test_room_mismatch_waits_for_fresh_evidence_before_a_new_decision",
+      "test_room_policy_does_not_follow_a_relocated_source_or_target",
+      "test_same_room_replacement_invalidates_old_samples_not_unchanged_geometry",
+      "test_same_scene_tracks_outdoor_and_rechecks_indoor_before_cooling",
+      "test_sample_source_room_and_automatic_trigger",
+      "test_scene_advice_keeps_each_target_and_latest_change_per_round",
+      "test_scene_definition_update_preserves_identity_and_checks_permissions",
+      "test_scene_outcome_retains_first_timeout_and_definition",
+      "test_scene_total_outcomes_skip_disabled_and_ignore_replaced_gateway",
+      "test_schedule_rejects_unmet_condition_without_dispatching_any_action",
+      "test_schedule_uses_setter_and_only_runs_once",
+      "test_two_lights_report_one_then_two_unmet_power_targets",
+      "test_climate_targets_stopping_band_and_missing_readings",
+      "test_old_database_preserves_unknown_room",
+      "test_discovery_waits_for_missing_or_ambiguous_template",
+      "test_expired_wrong_and_offline",
+      "test_failed_claim_is_atomic",
+      "test_invitation_lifecycle",
+      "test_pending_read_and_ledger_project_active_binding",
+      "test_remap_from_missing_child_checks_expected_target_mapping",
+      "test_delete_while_offline_preserves_other_devices_after_restart",
+      "test_dependencies_and_queries",
+      "test_appendix_c_imports_the_exported_desk",
+      "test_catalog_and_capability_rules",
+      "test_database_write_failure_is_atomic",
+      "test_missing_refs_and_duplicate_ids_roll_back",
+      "test_placement_soft_delete_and_unrelated_rows",
+      "test_unique_equivalent_refs_and_ambiguity",
+      "test_clear_undo_and_deleted_sample_do_not_duplicate_objects",
+      "test_connected_reuse_requires_current_explicit_unique_choice",
+      "test_deleted_reused_slot_does_not_reactivate_previous_placeholder",
+      "test_full_reference_layout_roundtrip_without_gateway_state",
+      "test_layout_exchange_identifies_bad_references_and_rolls_back",
+      "test_missing_template_and_storage_failure_roll_back"
+    ],
+    "失败": 0,
+    "跳过": 0
+  },
+  "浏览器主套件": [
+    "首次联调与进程重启",
+    "模板字段校验与配置扩展",
+    "同模板隔离、停启和重启持久化",
+    "独立与组合筛选、全屋导出",
+    "交换、引用映射、重导与整批回滚",
+    "错误输入、成员权限与跨屋隔离",
+    "原屋删除与副本移交",
+    "Demo 操作路径与正式台账",
+    "户型右栏使用中文能力名称并隐藏编号",
+    "四步房屋编辑、画布操作与并发保存",
+    "F3-04 画布编辑、取消和确认删除与台账同步",
+    "参考户型完整入账、重复导入及日常与编辑分离",
+    "A01 新建房间、共墙删除与撤销、逐门配锁及停启布放",
+    "A04 授权与撤销记录、失败后刷新、切换普通成员不可见"
+  ],
+  "构建与联调": {
+    "Windows一键启动": "通过，首绑、Ctrl+C 和服务退出",
+    "gateway-live": "通过",
+    "climate-live": "通过，偏差反馈页面用模拟响应，服务端另测真实回执链路"
+  },
+  "F4": {
+    "专项通过": [
+      "test_a02_member_authorized_unauthorized_disabled_and_revocation",
+      "test_a02_removed_member_old_requests_push_and_late_receipt",
+      "test_a02_cross_house_imported_id_and_explicit_rejoin",
+      "test_a02_default_and_custom_lighting_and_separate_registration",
+      "test_a02_gateway_maintenance_invalid_codes_and_same_gateway_rebind",
+      "test_a02_lost_receipt_retry_deduplication_and_newer_state",
+      "test_a02_new_gateway_reused_child_id_preserves_layout_and_history"
+    ],
+    "双灯": {
+      "before": [
+        {
+          "name": "智能吸顶灯 1",
+          "appPower": false,
+          "gatewayPower": false,
+          "confirmedAt": 1797049574.5915391,
+          "deliveries": 0,
+          "executions": 0
+        },
+        {
+          "name": "智能吸顶灯 2",
+          "appPower": false,
+          "gatewayPower": false,
+          "confirmedAt": 1797049574.613087,
+          "deliveries": 0,
+          "executions": 0
+        }
+      ],
+      "after": [
+        {
+          "name": "智能吸顶灯 1",
+          "appPower": true,
+          "gatewayPower": true,
+          "confirmedAt": 1797049575.3509376,
+          "deliveries": 1,
+          "executions": 1
+        },
+        {
+          "name": "智能吸顶灯 2",
+          "appPower": false,
+          "gatewayPower": false,
+          "confirmedAt": 1797049574.613087,
+          "deliveries": 0,
+          "executions": 0
+        }
+      ],
+      "afterReloadVerified": true,
+      "bHistoryUnchanged": true,
+      "outcome": "通过"
+    },
+    "重连": {
+      "buttonDisabledBeforeSnapshot": true,
+      "bHistoryUnchanged": true,
+      "outcome": "通过"
+    },
+    "矩阵": {
+      "successfulTypes": 18,
+      "capabilityCount": 39,
+      "commandCount": 60,
+      "capabilities": [
+        {
+          "type": "floorLamp",
+          "deviceId": "d-24d7f9da4afe4caf8d88f66cd492e0b0",
+          "key": "brightness",
+          "commands": [
+            {
+              "submitted": 2,
+              "confirmedAt": 1797049626.9994514,
+              "actual": 2,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049631.6467628,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "floorLamp",
+          "deviceId": "d-24d7f9da4afe4caf8d88f66cd492e0b0",
+          "key": "kelvin",
+          "commands": [
+            {
+              "submitted": 2201,
+              "confirmedAt": 1797049634.2212396,
+              "actual": 2201,
+              "uiVerified": true
+            },
+            {
+              "submitted": 6500,
+              "confirmedAt": 1797049638.3911014,
+              "actual": 6500,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "floorLamp",
+          "deviceId": "d-24d7f9da4afe4caf8d88f66cd492e0b0",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049640.5108304,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "lamp",
+          "deviceId": "d-1da1bff3e3be413cb5bd3cb18edf7c34",
+          "key": "brightness",
+          "commands": [
+            {
+              "submitted": 2,
+              "confirmedAt": 1797049647.3003957,
+              "actual": 2,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049649.8938425,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "lamp",
+          "deviceId": "d-1da1bff3e3be413cb5bd3cb18edf7c34",
+          "key": "kelvin",
+          "commands": [
+            {
+              "submitted": 2201,
+              "confirmedAt": 1797049652.5420976,
+              "actual": 2201,
+              "uiVerified": true
+            },
+            {
+              "submitted": 6500,
+              "confirmedAt": 1797049655.1895735,
+              "actual": 6500,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "lamp",
+          "deviceId": "d-1da1bff3e3be413cb5bd3cb18edf7c34",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049657.8249316,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "fridge",
+          "deviceId": "d-d0e70aa3607244bcbd842183bf7d4c96",
+          "key": "eco",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049663.5372484,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "fridge",
+          "deviceId": "d-d0e70aa3607244bcbd842183bf7d4c96",
+          "key": "freezer",
+          "commands": [
+            {
+              "submitted": -23,
+              "confirmedAt": 1797049666.160878,
+              "actual": -23,
+              "uiVerified": true
+            },
+            {
+              "submitted": -16,
+              "confirmedAt": 1797049668.7555792,
+              "actual": -16,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "fridge",
+          "deviceId": "d-d0e70aa3607244bcbd842183bf7d4c96",
+          "key": "temperature",
+          "commands": [
+            {
+              "submitted": 2,
+              "confirmedAt": 1797049671.3631783,
+              "actual": 2,
+              "uiVerified": true
+            },
+            {
+              "submitted": 8,
+              "confirmedAt": 1797049673.9576635,
+              "actual": 8,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "curtain",
+          "deviceId": "d-fa37d280abd34fffb3d6a478cac987dd",
+          "key": "curtain",
+          "commands": [
+            {
+              "submitted": 1,
+              "confirmedAt": 1797049681.1641035,
+              "actual": 1,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049683.2878077,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "curtain",
+          "deviceId": "d-fa37d280abd34fffb3d6a478cac987dd",
+          "key": "sheer",
+          "commands": [
+            {
+              "submitted": 1,
+              "confirmedAt": 1797049685.8937254,
+              "actual": 1,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049688.5247972,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "feeder",
+          "deviceId": "d-c56e164d54c84d6999698a2990cab97c",
+          "key": "portion",
+          "commands": [
+            {
+              "submitted": 6,
+              "confirmedAt": 1797049695.3207805,
+              "actual": 6,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049697.9199123,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "tv",
+          "deviceId": "d-84aa7837e4e64598ad57980436d7895b",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049702.5833726,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "tv",
+          "deviceId": "d-84aa7837e4e64598ad57980436d7895b",
+          "key": "volume",
+          "commands": [
+            {
+              "submitted": 1,
+              "confirmedAt": 1797049705.1919513,
+              "actual": 1,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049707.7652586,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "riceCooker",
+          "deviceId": "d-4a1b70cf066344c0a07496523574be58",
+          "key": "riceMode",
+          "commands": [
+            {
+              "submitted": "煮饭",
+              "confirmedAt": 1797049713.4479494,
+              "actual": "煮饭",
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "night",
+          "deviceId": "d-f9c58f1917b0459eb459fbf742afc9c1",
+          "key": "brightness",
+          "commands": [
+            {
+              "submitted": 2,
+              "confirmedAt": 1797049720.2490373,
+              "actual": 2,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049722.813457,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "night",
+          "deviceId": "d-f9c58f1917b0459eb459fbf742afc9c1",
+          "key": "kelvin",
+          "commands": [
+            {
+              "submitted": 2201,
+              "confirmedAt": 1797049725.397487,
+              "actual": 2201,
+              "uiVerified": true
+            },
+            {
+              "submitted": 6500,
+              "confirmedAt": 1797049728.0203433,
+              "actual": 6500,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "night",
+          "deviceId": "d-f9c58f1917b0459eb459fbf742afc9c1",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049730.1244276,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "speaker",
+          "deviceId": "d-27680f44ef56446087a3e245aa6b2574",
+          "key": "playing",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049735.3541908,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "speaker",
+          "deviceId": "d-27680f44ef56446087a3e245aa6b2574",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049737.9581697,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "speaker",
+          "deviceId": "d-27680f44ef56446087a3e245aa6b2574",
+          "key": "volume",
+          "commands": [
+            {
+              "submitted": 1,
+              "confirmedAt": 1797049740.5411968,
+              "actual": 1,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049744.7127268,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "robotVacuum",
+          "deviceId": "d-c9ee5f880a9f433ab2d2e7f841bf0fa3",
+          "key": "cleaning",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049748.3654003,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "robotVacuum",
+          "deviceId": "d-c9ee5f880a9f433ab2d2e7f841bf0fa3",
+          "key": "suction",
+          "commands": [
+            {
+              "submitted": 2,
+              "confirmedAt": 1797049750.9623969,
+              "actual": 2,
+              "uiVerified": true
+            },
+            {
+              "submitted": 3,
+              "confirmedAt": 1797049753.6115625,
+              "actual": 3,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "airConditioner",
+          "deviceId": "d-16ef125afcc34370ab4c0c40dc579104",
+          "key": "acMode",
+          "commands": [
+            {
+              "submitted": "制热",
+              "confirmedAt": 1797049759.32117,
+              "actual": "制热",
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "airConditioner",
+          "deviceId": "d-16ef125afcc34370ab4c0c40dc579104",
+          "key": "fanSpeed",
+          "commands": [
+            {
+              "submitted": 2,
+              "confirmedAt": 1797049761.9754014,
+              "actual": 2,
+              "uiVerified": true
+            },
+            {
+              "submitted": 3,
+              "confirmedAt": 1797049764.6172516,
+              "actual": 3,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "airConditioner",
+          "deviceId": "d-16ef125afcc34370ab4c0c40dc579104",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049766.7205832,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "airConditioner",
+          "deviceId": "d-16ef125afcc34370ab4c0c40dc579104",
+          "key": "roomTemperature",
+          "commands": [
+            {
+              "submitted": 17,
+              "confirmedAt": 1797049769.336894,
+              "actual": 17,
+              "uiVerified": true
+            },
+            {
+              "submitted": 30,
+              "confirmedAt": 1797049771.9951596,
+              "actual": 30,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "purifier",
+          "deviceId": "d-f85d2bf3a3de4c8aad082f2361e945fa",
+          "key": "fanSpeed",
+          "commands": [
+            {
+              "submitted": 2,
+              "confirmedAt": 1797049776.7093897,
+              "actual": 2,
+              "uiVerified": true
+            },
+            {
+              "submitted": 3,
+              "confirmedAt": 1797049779.360937,
+              "actual": 3,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "purifier",
+          "deviceId": "d-f85d2bf3a3de4c8aad082f2361e945fa",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049781.9583147,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "liftDesk",
+          "deviceId": "d-8efa563ed4404efc83e567a0d8da0128",
+          "key": "deskHeight",
+          "commands": [
+            {
+              "submitted": 71,
+              "confirmedAt": 1797049788.1749063,
+              "actual": 71,
+              "uiVerified": true
+            },
+            {
+              "submitted": 120,
+              "confirmedAt": 1797049790.7614963,
+              "actual": 120,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "recliner",
+          "deviceId": "d-cf351bae3c9f4743914166ccaa3e2d83",
+          "key": "footrest",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049794.961551,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "recliner",
+          "deviceId": "d-cf351bae3c9f4743914166ccaa3e2d83",
+          "key": "recline",
+          "commands": [
+            {
+              "submitted": 1,
+              "confirmedAt": 1797049797.5990307,
+              "actual": 1,
+              "uiVerified": true
+            },
+            {
+              "submitted": 60,
+              "confirmedAt": 1797049800.1680932,
+              "actual": 60,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "smartDoor",
+          "deviceId": "d-1a00c6ac0b80419094388f00f3edfe60",
+          "key": "locked",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049803.8136022,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "smartDoor",
+          "deviceId": "d-1a00c6ac0b80419094388f00f3edfe60",
+          "key": "open",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049806.4160612,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "readingLamp",
+          "deviceId": "d-9258870839c4431a81170e47c57d8ba5",
+          "key": "brightness",
+          "commands": [
+            {
+              "submitted": 2,
+              "confirmedAt": 1797049813.5840144,
+              "actual": 2,
+              "uiVerified": true
+            },
+            {
+              "submitted": 100,
+              "confirmedAt": 1797049816.169489,
+              "actual": 100,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "readingLamp",
+          "deviceId": "d-9258870839c4431a81170e47c57d8ba5",
+          "key": "kelvin",
+          "commands": [
+            {
+              "submitted": 2201,
+              "confirmedAt": 1797049818.7834191,
+              "actual": 2201,
+              "uiVerified": true
+            },
+            {
+              "submitted": 6500,
+              "confirmedAt": 1797049821.386432,
+              "actual": 6500,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "readingLamp",
+          "deviceId": "d-9258870839c4431a81170e47c57d8ba5",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049823.9849129,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "exhaustFan",
+          "deviceId": "d-7fc72dd9fba54c788b4054c04890f96f",
+          "key": "power",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049828.0839007,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        },
+        {
+          "type": "smartLock",
+          "deviceId": "d-0d6e37b909c44b5287a3b4a1f7f5d8b1",
+          "key": "locked",
+          "commands": [
+            {
+              "submitted": true,
+              "confirmedAt": 1797049832.7188187,
+              "actual": true,
+              "uiVerified": true
+            }
+          ]
+        }
+      ],
+      "failures": []
+    }
+  },
+  "F5": {
+    "场景样本": "house-4d340ad9a36f4a4a8ddeff9a30ae4e51",
+    "户型": {
+      "房间": 4,
+      "门锁": 2,
+      "设备": 10
+    },
+    "A02": [
+      {
+        "名称": "家长回家",
+        "场景编号": "scene-89312c60970941acb4f5299ad3eb992a"
+      },
+      {
+        "名称": "放学回家",
+        "场景编号": "scene-e99f33f0c7424f8695b7bee42958b10e"
+      },
+      {
+        "名称": "个人离家",
+        "场景编号": "scene-0b9b3d4a819e4035a57d9dcb769dd7b9"
+      },
+      {
+        "名称": "全家离家",
+        "场景编号": "scene-982eae229f1e4ba9836990319f0d5b4b"
+      },
+      {
+        "名称": "儿童睡眠",
+        "场景编号": "scene-b47b2b494b564a82bb2aa9bb70fb7bac"
+      }
+    ],
+    "A03": [
+      {
+        "id": "test_a03_01_homecoming_condition",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_02_personal_and_household_leave",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_03_outcomes_and_missed_receipt",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_04_old_binding_receipt",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_05_season_targets",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_06_controlled_variables",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_07_temperature_hysteresis",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_08_airing_and_missing_values",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_09_scheduled_actions_and_climate",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a03_10_disabled_device",
+        "outcome": "pass"
+      }
+    ],
+    "A04": [
+      {
+        "id": "test_a04_01_sleep",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_02_revoke_scene_only",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_03_overlapping_grants",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_04a_member_delayed_revocation_and_handoff",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_04b_admin_not_affected_by_child_revocation",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_05_remove_member_midrun",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_06a_unbind_during_delay",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_06b_replace_during_delay",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_06c_remap_during_delay",
+        "outcome": "pass"
+      },
+      {
+        "id": "test_a04_07_missing_target_permissions_at_start",
+        "outcome": "pass"
+      }
+    ],
+    "现场测试": {
+      "test_a03_05_season_targets": {
+        "houseId": "house-839ea90f359e477286e9757b27565c0c",
+        "targets": [
+          {
+            "season": "summer",
+            "target": 27,
+            "reason": "室内 28 ℃、室外 30 ℃、湿度 50%，制冷目标 27 ℃（季节基准 27 ℃，夏季范围 24～28 ℃）",
+            "run": "run-74b5a0781de8496c9b6753de7b57497a"
+          },
+          {
+            "season": "summer",
+            "target": 26,
+            "reason": "室内 32 ℃、室外 35 ℃、湿度 75%，制冷目标 26 ℃（季节基准 27 ℃，室温偏高 −1 ℃，室外较热 +1 ℃，湿度偏高 −1 ℃，夏季范围 24～28 ℃）",
+            "run": "run-cba0ef509048426a8ad8978e88806bab"
+          },
+          {
+            "season": "winter",
+            "target": 21,
+            "reason": "室内 14 ℃、室外 0 ℃、湿度 40%，制热目标 21 ℃（季节基准 20 ℃，室内较冷 +1 ℃，室外较冷 +1 ℃，湿度较低 −1 ℃，冬季范围 18～22 ℃）",
+            "run": "run-3f26f4e93e2e4237a80d296be5bded94"
+          },
+          {
+            "season": "winter",
+            "target": 20,
+            "reason": "室内 17 ℃、室外 7 ℃、湿度 55%，制热目标 20 ℃（季节基准 20 ℃，冬季范围 18～22 ℃）",
+            "run": "run-866783fe7edf48578590bc851b76f069"
+          }
+        ]
+      },
+      "test_a03_06_controlled_variables": {
+        "houseId": "house-442562c8dcc2474e98609ae2a66c8fbe",
+        "variables": [
+          {
+            "indoor": 32,
+            "outdoor": 30,
+            "humidity": 50,
+            "reason": "室内 32 ℃、室外 30 ℃、湿度 50%，制冷目标 26 ℃（季节基准 27 ℃，室温偏高 −1 ℃，夏季范围 24～28 ℃）"
+          },
+          {
+            "indoor": 28,
+            "outdoor": 35,
+            "humidity": 50,
+            "reason": "室内 28 ℃、室外 35 ℃、湿度 50%，制冷目标 28 ℃（季节基准 27 ℃，室外较热 +1 ℃，夏季范围 24～28 ℃）"
+          },
+          {
+            "indoor": 28,
+            "outdoor": 30,
+            "humidity": 75,
+            "reason": "室内 28 ℃、室外 30 ℃、湿度 75%，制冷目标 26 ℃（季节基准 27 ℃，湿度偏高 −1 ℃，夏季范围 24～28 ℃）"
+          }
+        ]
+      },
+      "test_a03_07_temperature_hysteresis": {
+        "houseId": "house-8e31370bf2dd4ba78585a7f63f272c71",
+        "hysteresis": {
+          "summer": {
+            "target": 26,
+            "readings": [
+              27,
+              26.6,
+              26.6,
+              26
+            ],
+            "power": [
+              true,
+              true,
+              true,
+              false
+            ]
+          },
+          "winter": {
+            "target": 20,
+            "readings": [
+              19,
+              19.4,
+              19.4,
+              20
+            ],
+            "power": [
+              true,
+              true,
+              true,
+              false
+            ]
+          }
+        }
+      },
+      "test_a03_08_airing_and_missing_values": {
+        "houseId": "house-947cdcc19c4d40a98861f0e0b5ae972f",
+        "reasons": [
+          "过渡季建议自然通风，保持空调状态",
+          "过渡季建议自然通风，保持空调状态",
+          "缺少室外温度，暂停温控"
+        ],
+        "airConditionerDeliveries": 0,
+        "lightingExecutions": 3
+      }
+    },
+    "撤权复核": {
+      "livingBrightness": 45,
+      "childExtraDeliveries": 0
+    }
+  },
+  "N01": [
+    {
+      "name": "5 件家具 · 拖动",
+      "frames": 1789,
+      "milliseconds": 10003.19999999851,
+      "operations": 363,
+      "fps": 178.8
+    },
+    {
+      "name": "5 件家具 · 旋转",
+      "frames": 1794,
+      "milliseconds": 10001.89999999851,
+      "operations": 116,
+      "fps": 179.4
+    },
+    {
+      "name": "5 件家具 · 平移",
+      "frames": 1785,
+      "milliseconds": 10001.59999999851,
+      "operations": 367,
+      "fps": 178.5
+    },
+    {
+      "name": "家具拖动",
+      "frames": 1792,
+      "milliseconds": 10000.800000002235,
+      "operations": 353,
+      "fps": 179.2
+    },
+    {
+      "name": "家具旋转",
+      "frames": 1798,
+      "milliseconds": 10002.100000000744,
+      "operations": 114,
+      "fps": 179.8
+    },
+    {
+      "name": "画布平移",
+      "frames": 1792,
+      "milliseconds": 10003.500000000746,
+      "operations": 369,
+      "fps": 179.1
+    }
+  ],
+  "N02": {
+    "gateway": "同一主机 VMnet8 地址，独立进程",
+    "measurements": [
+      {
+        "device": "智能立式空调 1",
+        "deviceId": "d-0b92caa24bd74ff29058b71dc280a09d",
+        "label": "设定温度",
+        "expected": "21°C",
+        "submitted": 1797067916238.3,
+        "confirmed": 1797067916577.6,
+        "milliseconds": 339
+      },
+      {
+        "device": "智能立式空调 1",
+        "deviceId": "d-0b92caa24bd74ff29058b71dc280a09d",
+        "label": "设定温度",
+        "expected": "24°C",
+        "submitted": 1797067916621.7002,
+        "confirmed": 1797067917498.7002,
+        "milliseconds": 877
+      },
+      {
+        "device": "智能立式空调 1",
+        "deviceId": "d-0b92caa24bd74ff29058b71dc280a09d",
+        "label": "风速档位",
+        "expected": "2档",
+        "submitted": 1797067917544.4001,
+        "confirmed": 1797067917959.2002,
+        "milliseconds": 415
+      },
+      {
+        "device": "智能立式空调 1",
+        "deviceId": "d-0b92caa24bd74ff29058b71dc280a09d",
+        "label": "风速档位",
+        "expected": "3档",
+        "submitted": 1797067918005.3,
+        "confirmed": 1797067918421.8,
+        "milliseconds": 417
+      },
+      {
+        "device": "电动窗帘窗纱 2",
+        "deviceId": "d-902d3e5cfa244ce286d1e5e24704f3cc",
+        "label": "窗帘开启度",
+        "expected": "25%",
+        "submitted": 1797067918466.5,
+        "confirmed": 1797067918885.4001,
+        "milliseconds": 419
+      },
+      {
+        "device": "电动窗帘窗纱 2",
+        "deviceId": "d-902d3e5cfa244ce286d1e5e24704f3cc",
+        "label": "窗帘开启度",
+        "expected": "50%",
+        "submitted": 1797067918923,
+        "confirmed": 1797067919345.9001,
+        "milliseconds": 423
+      },
+      {
+        "device": "电动窗帘窗纱 2",
+        "deviceId": "d-902d3e5cfa244ce286d1e5e24704f3cc",
+        "label": "窗纱开启度",
+        "expected": "35%",
+        "submitted": 1797067919395.4001,
+        "confirmed": 1797067919806,
+        "milliseconds": 411
+      },
+      {
+        "device": "电动窗帘窗纱 2",
+        "deviceId": "d-902d3e5cfa244ce286d1e5e24704f3cc",
+        "label": "窗纱开启度",
+        "expected": "70%",
+        "submitted": 1797067919849.8,
+        "confirmed": 1797067920267,
+        "milliseconds": 417
+      },
+      {
+        "device": "智能门锁 3",
+        "deviceId": "d-102962d422904d96aaa25d622b88dd2c",
+        "label": "门已上锁",
+        "expected": "开启",
+        "submitted": 1797067920305.1,
+        "confirmed": 1797067921189.3,
+        "milliseconds": 884
+      },
+      {
+        "device": "智能门锁 3",
+        "deviceId": "d-102962d422904d96aaa25d622b88dd2c",
+        "label": "门已上锁",
+        "expected": "关闭",
+        "submitted": 1797067921227.3,
+        "confirmed": 1797067921651.7002,
+        "milliseconds": 424
+      }
+    ],
+    "maxMs": 884
+  },
+  "N03": {
+    "room": "home",
+    "placements": 50,
+    "role": "普通成员",
+    "measurements": [
+      {
+        "loadMs": 204,
+        "selectedMs": 236
+      },
+      {
+        "loadMs": 192,
+        "selectedMs": 226
+      },
+      {
+        "loadMs": 196,
+        "selectedMs": 225
+      }
+    ]
+  },
+  "N04": {
+    "integrity": "ok",
+    "foreignKeyErrors": 0,
+    "restarts": 1,
+    "differences": [],
+    "rows": {
+      "accounts": 6,
+      "memberships": 7,
+      "layouts": 1,
+      "rooms": 10,
+      "furniture": 10,
+      "devices": 10,
+      "mappings": 10,
+      "bindings": 1,
+      "grants": 2,
+      "scenes": 5,
+      "scene_runs": 7,
+      "scene_actions": 11,
+      "state_logs": 27,
+      "commands": 10,
+      "access_changes": 19
+    }
+  },
+  "N05": {
+    "房屋": "house-f26628d34bfa4fb0abf409ff321a8912",
+    "授权操作": [
+      {
+        "action": "revoke",
+        "username": "child",
+        "kind": "room",
+        "target": "kids",
+        "targetName": "儿童房",
+        "operator": "mother",
+        "createdAt": 1797068252.4546537,
+        "result": "success"
+      },
+      {
+        "action": "grant",
+        "username": "mother",
+        "kind": "scene",
+        "target": "scene-1ec6cc6e4f4a4af98cfdfb27f91d8a7d",
+        "targetName": "家长回家",
+        "operator": "child",
+        "createdAt": 1797068242.1953835,
+        "result": "denied"
+      },
+      {
+        "action": "grant",
+        "username": "child",
+        "kind": "scene",
+        "target": "scene-d696f98e57b54c3abb854bc3ca168af5",
+        "targetName": "儿童睡眠",
+        "operator": "father",
+        "createdAt": 1797068241.7313948,
+        "result": "success"
+      },
+      {
+        "action": "grant",
+        "username": "child",
+        "kind": "scene",
+        "target": "scene-85edfc9870314ebeb7603daae28732fb",
+        "targetName": "放学回家",
+        "operator": "father",
+        "createdAt": 1797068241.4985998,
+        "result": "success"
+      },
+      {
+        "action": "grant",
+        "username": "child",
+        "kind": "room",
+        "target": "kids",
+        "targetName": "儿童房",
+        "operator": "father",
+        "createdAt": 1797068241.261361,
+        "result": "success"
+      }
+    ],
+    "同灯回报与命令来源": [
+      [
+        "snapshot",
+        null
+      ],
+      [
+        "receipt",
+        "scene-manual"
+      ],
+      [
+        "physical",
+        null
+      ],
+      [
+        "receipt",
+        "scene-manual"
+      ],
+      [
+        "receipt",
+        "manual"
+      ]
+    ]
+  },
+  "N09": {
+    "chrome-1366": {
+      "channel": "chrome",
+      "version": "158.0.8127.108",
+      "width": 1366,
+      "height": 768,
+      "libraryClicks": 1,
+      "ledgerClicks": 1,
+      "map": "正方形与转角房、共墙、配锁、拖动、旋转 45°",
+      "houseId": "house-a601fcc379da479fba6050b60e050915",
+      "direct": {
+        "at": 1797068140.1076984,
+        "source": "receipt",
+        "seq": 2,
+        "username": "father",
+        "commandSource": "manual",
+        "values": {
+          "power": false,
+          "roomTemperature": 21,
+          "acMode": "制冷",
+          "fanSpeed": 1
+        }
+      },
+      "sceneRuns": [
+        "run-579936c0dea84e789f1d28e0b1f4a22d",
+        "run-e0b07ef170914be0a486e1c27c1b2152",
+        "run-c82eecda9f254fe1bba5de99ec04d42a",
+        "run-3ac53e79ee14477d835c486c4447a4e9",
+        "run-23899595a24c434cafabe585c49fcd70"
+      ],
+      "withdrawal": "run-1f96e80b9e7b4546a598fa7927ff721b",
+      "result": "通过"
+    },
+    "chrome-1920": {
+      "channel": "chrome",
+      "version": "158.0.8127.108",
+      "width": 1920,
+      "height": 1080,
+      "libraryClicks": 1,
+      "ledgerClicks": 1,
+      "map": "正方形与转角房、共墙、配锁、拖动、旋转 45°",
+      "houseId": "house-b42fb09008ee4e16811315c1fe5f264c",
+      "direct": {
+        "at": 1797068170.9229023,
+        "source": "receipt",
+        "seq": 2,
+        "username": "father",
+        "commandSource": "manual",
+        "values": {
+          "power": false,
+          "roomTemperature": 21,
+          "acMode": "制冷",
+          "fanSpeed": 1
+        }
+      },
+      "sceneRuns": [
+        "run-5e9b9eb97d97407788a4f3cd7c7972cd",
+        "run-d98af66cf47c4acab2b156496c4c3820",
+        "run-5ba88d9d9b4a4706b334dc6cf2772f7b",
+        "run-0ea1d3cd684045a2b9a9a3b201dc0a43",
+        "run-d7c3719c65e547f0bfc20ab09dfbc007"
+      ],
+      "withdrawal": "run-5a4fd87eac3c42bdaa5ddb69a274d9dc",
+      "result": "通过"
+    },
+    "msedge-1366": {
+      "channel": "msedge",
+      "version": "159.0.4402.55",
+      "width": 1366,
+      "height": 768,
+      "libraryClicks": 1,
+      "ledgerClicks": 1,
+      "map": "正方形与转角房、共墙、配锁、拖动、旋转 45°",
+      "houseId": "house-8a7ac9a80d214ef5af7ccce80abca4ce",
+      "direct": {
+        "at": 1797068201.4519668,
+        "source": "receipt",
+        "seq": 2,
+        "username": "father",
+        "commandSource": "manual",
+        "values": {
+          "power": false,
+          "roomTemperature": 21,
+          "acMode": "制冷",
+          "fanSpeed": 1
+        }
+      },
+      "sceneRuns": [
+        "run-4158a4320aa940f691ce1b3d920f081e",
+        "run-b090c963d1144979b203efbb6dae6dd7",
+        "run-77d5907e12f14939896ad35aceb7e3aa",
+        "run-8bbbba3d0bca4fcb90931702e3eabc65",
+        "run-dbf9e608a70a4ce2b65b7d8d4bbeb6b2"
+      ],
+      "withdrawal": "run-12f7fa486afb4c6e948ee5c2c18b5372",
+      "result": "通过"
+    },
+    "msedge-1920": {
+      "channel": "msedge",
+      "version": "159.0.4402.55",
+      "width": 1920,
+      "height": 1080,
+      "libraryClicks": 1,
+      "ledgerClicks": 1,
+      "map": "正方形与转角房、共墙、配锁、拖动、旋转 45°",
+      "houseId": "house-f26628d34bfa4fb0abf409ff321a8912",
+      "direct": {
+        "at": 1797068231.5450907,
+        "source": "receipt",
+        "seq": 2,
+        "username": "father",
+        "commandSource": "manual",
+        "values": {
+          "power": false,
+          "roomTemperature": 21,
+          "acMode": "制冷",
+          "fanSpeed": 1
+        }
+      },
+      "sceneRuns": [
+        "run-5fdd41737c14482887fb4ed51bf085ea",
+        "run-02e3740d886c47149028e2731d585118",
+        "run-ea128beabbdb42bb83195890d9bbb009",
+        "run-fa3644bd80d84c48af5e3af61e611cec",
+        "run-708c5dc1912147e0a4e71eb123ff2b6c"
+      ],
+      "withdrawal": "run-aae7eb5a593046fe96d8c1ed74a11dd1",
+      "result": "通过"
+    }
+  }
+}

@@ -1,8 +1,9 @@
 import json
 
 from backend.core.database import ROOT, new_id
+from backend.models import ledger_store
+from backend.models.ledger_store import insert_item
 from backend.models.validation import check, fields, identifier
-from backend.services.ledger import insert_item
 
 
 def load_sample():
@@ -32,28 +33,11 @@ def compatible(entry, item):
 
 
 def preview(db, house, sample, placements, slots):
-    templates = dict(db.execute(
-        """SELECT typeId,kind FROM furniture_types WHERE houseId=?
-        AND typeId NOT IN (SELECT typeId FROM retired_types WHERE houseId=?)""",
-        (house, house),
-    ))
-    gateway = db.execute(
-        """SELECT g.inventory FROM bindings b JOIN gateways g ON g.id=b.gatewayId
-        WHERE b.houseId=? AND b.active=1""", (house,),
-    ).fetchone()
+    templates = dict(ledger_store.templates(db, house))
+    gateway = ledger_store.inventory(db, house)
     inventory = {row["childId"]: row["name"] for row in json.loads(gateway[0] or "[]")} if gateway else {}
     active = {}
-    for row in db.execute(
-        """SELECT f.itemId,f.typeId,f.name,f.roomId,f.enabled,t.kind,t.icon,m.id AS mapping,m.childId,
-        EXISTS (SELECT 1 FROM capabilities c WHERE c.houseId=f.houseId AND c.typeId=f.typeId
-        AND c.key='locked') AS canLock
-        FROM furniture f JOIN furniture_types t USING (houseId,typeId)
-        LEFT JOIN devices d USING (houseId,itemId)
-        LEFT JOIN bindings b ON b.houseId=f.houseId AND b.active=1
-        LEFT JOIN mappings m ON m.binding=b.id AND m.deviceId=d.deviceId
-        WHERE f.houseId=? AND f.removedAt IS NULL ORDER BY f.rowid""",
-        (house,),
-    ):
+    for row in ledger_store.active_items(db, house):
         if row["typeId"] in templates:
             item = dict(row)
             item["gatewayDeviceName"] = inventory.get(row["childId"])
@@ -163,7 +147,7 @@ def place_items(db, house, plan, entries, room_ids, resolved):
         point = dict(roomId=room_ids[entry["roomId"]], x=round(entry["x"]), y=round(entry["y"]), angle=entry["angle"])
         if item_id is None:
             item_id = "reference-" + key
-            if db.execute("SELECT 1 FROM furniture WHERE houseId=? AND itemId=?", (house, item_id)).fetchone():
+            if ledger_store.existing_item(db, house, item_id):
                 item_id = new_id("i")
             device_id = new_id("d") if entry["kind"] == "device" else None
             insert_item(db, house, entry["typeId"], item_id, device_id,
@@ -185,12 +169,6 @@ def validate_slots(db, house, slots):
     for sample_id, value in slots.items():
         item_id = identifier(value, "itemId")
         check(item_id not in seen, "referenceSlots", "参考位置引用了重复物品")
-        item = db.execute(
-            """SELECT f.typeId,t.kind,t.icon,EXISTS (SELECT 1 FROM capabilities c
-            WHERE c.houseId=f.houseId AND c.typeId=f.typeId AND c.key='locked') AS canLock
-            FROM furniture f JOIN furniture_types t USING (houseId,typeId)
-            WHERE f.houseId=? AND f.itemId=? AND f.removedAt IS NULL""",
-            (house, item_id),
-        ).fetchone()
+        item = ledger_store.template_for_item(db, house, item_id)
         check(compatible(entries[sample_id], item), "referenceSlots", "参考位置的物品引用无效")
         seen.add(item_id)
