@@ -3,6 +3,16 @@
 from backend.models.validation import boolean, check, fields, number, string
 
 
+def climate_limits(season):
+    return (18, 22) if season == "winter" else (24, 28)
+
+
+def climate_range_text(season):
+    low, high = climate_limits(season)
+    label = "冬季" if season == "winter" else "夏季"
+    return f"{label}范围 {low}～{high} ℃"
+
+
 def plan_actions(definitions, now):
     check(
         isinstance(definitions, list) and 0 < len(definitions) <= 100,
@@ -28,7 +38,7 @@ def plan_actions(definitions, now):
                 number(climate["outdoor"], "outdoor")
             if climate.get("fixedTarget") is not None:
                 target = number(climate["fixedTarget"], "fixedTarget")
-                low, high = (18, 22) if climate["season"] == "winter" else (24, 28)
+                low, high = climate_limits(climate["season"])
                 check(low <= target <= high, "fixedTarget", "目标温度超出本季范围")
             settings = {"climate": climate}
         else:
@@ -79,7 +89,6 @@ def climate_decision(config, readings, power):
             if humidity <= 45:
                 target -= 1
                 adjustments.append("湿度较低 −1 ℃")
-            target = max(18, min(22, target))
         else:
             target = 27
             if indoor >= 30:
@@ -91,7 +100,8 @@ def climate_decision(config, readings, power):
             if humidity >= 70:
                 target -= 1
                 adjustments.append("湿度偏高 −1 ℃")
-            target = max(24, min(28, target))
+        low, high = climate_limits(season)
+        target = max(low, min(high, target))
         basis = "季节基准 " + ("20" if heating else "27") + " ℃"
     else:
         basis = "采用固定目标"
@@ -109,5 +119,5 @@ def climate_decision(config, readings, power):
     reason = (
         f"室内 {indoor} ℃、室外 {outdoor} ℃、湿度 {humidity}%，{mode}目标 {target} ℃"
     )
-    reason += "（" + "，".join([basis, *adjustments]) + "）"
+    reason += "（" + "，".join([basis, *adjustments, climate_range_text(season)]) + "）"
     return {"power": power, "acMode": mode, "roomTemperature": target}, reason

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from backend.models import control_store as store
-from backend.services import assistant as personal, environment as room_rules, strategy
+from backend.services import assistant as personal, environment as room_rules, policy, strategy
 from backend.api.auth import session
 from backend.services.control import allowed, can_run, check_configuration_device, check_settings, configuration_issue
 from backend.models.control_store import role
@@ -312,7 +312,13 @@ def run_result(db, info, row):
             confirmed = json.loads(action["confirmedValues"])
             entry["confirmedAt"] = action["confirmedAt"]
             entry["confirmedValues"] = {key: confirmed[key] for key in (entry["values"] or {}) if key in confirmed}
+        # 延时复核可能在创建命令前拦截动作，具体原因保存在动作本身。
+        if status == "denied" and action["commandId"] is None:
+            default_reason = action["reason"] or default_reason
         reason = action["failure"] or default_reason or action["reason"]
+        # 旧的温控结果只记录了目标和计算依据，按该次动作的季节补全显示。
+        if status == "ok" and "climate" in settings and reason and "～" not in reason:
+            reason += "，" + policy.climate_range_text(settings["climate"]["season"])
         if reason:
             entry["reason"] = reason
         actions.append(entry)

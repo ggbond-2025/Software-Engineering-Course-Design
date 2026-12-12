@@ -1,0 +1,76 @@
+@startuml f4-control
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam sequenceArrowColor #456378
+skinparam participantBackgroundColor #E5EEF2
+skinparam participantBorderColor #456378
+skinparam sequenceGroupBorderColor #456378
+hide footbox
+participant 网页 as UI
+participant FastAPI as API
+participant 模拟网关 as GW
+participant "1 号灯" as Lamp
+GW -> API : 重连并提交双灯清单
+UI -> API : 关闭 1 号灯
+API --> UI : 409，待本连接快照
+GW -> API : 仅提交 1 号灯快照
+UI -> API : 提交原请求号及关灯值
+API --> UI : pending，显示等待
+GW -> API : 轮询
+API --> GW : 仅签出一次
+GW -> Lamp : 按 childId 执行关灯
+GW -> API : 1 号灯原命令回执
+API --> UI : 确认关闭，等待结束
+@enduml
+
+@startuml f4-data
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam ArrowColor #456378
+skinparam rectangleBackgroundColor #E5EEF2
+skinparam rectangleBorderColor #456378
+skinparam nodesep 20
+skinparam ranksep 22
+rectangle "房屋\nhouses" as H
+rectangle "逻辑设备\nfurniture / devices" as D
+rectangle "活动绑定、网关\nbindings / gateways" as B
+rectangle "设备映射\nmappings" as M
+rectangle "确认历史\nstate_logs" as L
+rectangle "控制命令\ncommands" as C
+H -right-> D : houseId
+H -down-> B : houseId
+B -right-> M : binding
+D -down-> M : deviceId
+M -down-> C : mapping
+M -right-> L : mapping
+@enduml
+
+@startuml f4-replace
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam sequenceArrowColor #456378
+skinparam participantBackgroundColor #E5EEF2
+skinparam participantBorderColor #456378
+skinparam sequenceGroupBorderColor #456378
+hide footbox
+participant 管理员 as UI
+participant FastAPI as API
+participant 旧网关 as Old
+participant 新网关 as New
+UI -> API : 按现场码更换活动网关
+API --> UI : 原编号、户型和历史保留
+Old -> API : 旧回执
+API --> Old : 拒绝旧绑定回报
+New -> API : 清单与轮询
+API --> New : 旧命令零下发
+UI -> API : 指认新子设备
+New -> API : 当前连接的新快照
+API --> UI : 新路由可控制
+@enduml
+
