@@ -18,8 +18,8 @@ skinparam dpi 175
 skinparam nodesep 22
 skinparam ranksep 24
 rectangle "展示层\nReact、静默守护入口" as ui
-rectangle "策略层\n场景、温控与守护判断" as policy
-rectangle "控制层\n核验、调度与回执" as control
+rectangle "策略层\n触发、到期重算与守护" as policy
+rectangle "控制层\n核验、下发与目标比对" as control
 rectangle "设备层\n适配器、网关与子设备" as devices
 rectangle "数据层\n数据访问函数 → SQLite" as data
 ui -right-> policy : 操作与离家确认
@@ -169,7 +169,7 @@ G -> D : 执行
 D --> G : 回执／拒绝
 G --> A : commandId\n实值与版本
 A --> C : 回执与来源
-C -> C : 核对原命令\n按版本更新状态
+C -> C : 按版本记实值\n逐项比对目标
 C --> UI : 提交后推送
 @enduml
 
@@ -193,19 +193,20 @@ hide footbox
 skinparam ParticipantPadding 8
 skinparam sequenceMessageAlign center
 actor "成员" as U
-participant "场景接口" as S
+participant "场景策略" as S
 participant "控制层" as C
 participant "设备层" as D
 U -> S : POST /api/scenes\n名称、动作集
 S --> U : 保存定义，返回场景 id
 U -> S : POST /api/scenes/{sceneId}/runs
-S -> C : 提交已规划动作
+S -> C : 提交动作与计划时间
 C -> C : 预检现权\n冻结原绑定与映射
 C --> U : 返回本次运行 id
 C -> D : 按原映射下发第一项
 D --> C : 原命令成功回执
 ... 第二项延时期间撤权、换机或重新指认 ...
-C -> C : 到期复核失败，第二项零下发
+S -> C : 到期复核现权和原路由
+C --> S : 复核失败，第二项零下发
 U -> S : GET /api/scene-runs/{runId}
 S --> U : 逐项结果：首项成功、第二项拦截
 @enduml

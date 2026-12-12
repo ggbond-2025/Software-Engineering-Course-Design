@@ -11,17 +11,17 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api import automation, devices, gateways, guardian, houses
-from backend.services import control, environment, guardian as guard, strategy
 from backend.api.auth import router, session
-from backend.core.database import ROOT, initialize, new_id, save_type, transaction, types_by_id
-from backend.services.ledger import (
-    export_file,
-    import_file,
-    insert_item,
-    items,
-    rooms_by_id,
-    update_item,
+from backend.core.database import (
+    ROOT,
+    initialize,
+    new_id,
+    save_type,
+    transaction,
+    types_by_id,
 )
+from backend.models import gateway_store, ledger_store
+from backend.models.ledger_store import insert_item, items, rooms_by_id, update_item
 from backend.models.validation import (
     CATALOG,
     EDITABLE,
@@ -33,13 +33,16 @@ from backend.models.validation import (
     string,
     template,
 )
+from backend.services import environment, strategy
+from backend.services import guardian as guard
+from backend.services.ledger import export_file, import_file
 
 
 @asynccontextmanager
 async def lifespan(app):
     initialize()
     with transaction(True) as db:
-        db.execute("UPDATE gateways SET seen=0,codeHash=NULL,inventory=NULL")
+        gateway_store.reset_gateways(db)
 
     async def schedule():
         previous = time.time()
@@ -48,7 +51,7 @@ async def lifespan(app):
             now = time.time()
             with transaction(True) as db:
                 strategy.run_timers(db, previous, now)
-                control.advance(db)
+                strategy.advance(db)
                 environment.advance(db, now)
                 if now >= next_scan:
                     guard.advance(db, now)
@@ -64,7 +67,7 @@ async def lifespan(app):
         await asyncio.gather(worker, return_exceptions=True)
 
 
-app = FastAPI(title="栖居 · 家具库与台账", version="1.0-alpha.1", lifespan=lifespan)
+app = FastAPI(title="栖居 · 家具库与台账", version="1.0.0", lifespan=lifespan)
 
 app.include_router(router)
 app.include_router(houses.router)
@@ -148,10 +151,7 @@ def add_item(payload: dict, request: Request):
         house = session(db, request, True)["houseId"]
         fields(payload, (*EDITABLE, "typeId"), "item")
         key = string(payload.get("typeId"), "typeId")
-        kind = db.execute(
-            "SELECT kind FROM furniture_types WHERE houseId=? AND typeId=? AND typeId NOT IN (SELECT typeId FROM retired_types WHERE houseId=?)",
-            (house, key, house),
-        ).fetchone()
+        kind = ledger_store.active_type(db, house, key)
         check(kind is not None, "typeId", "当前房屋找不到该模板")
         values = item_values(payload, defaults=True)
         validate_room(db, house, values)
@@ -186,11 +186,7 @@ def remove_item(item_id: str, request: Request):
     with transaction(True) as db:
         house = session(db, request, True)["houseId"]
         devices.forget(db, house, item_id)
-        result = db.execute(
-            """UPDATE furniture SET removedAt=CURRENT_TIMESTAMP WHERE houseId=?
-                               AND itemId=? AND removedAt IS NULL""",
-            (house, item_id),
-        )
+        result = ledger_store.remove_item(db, house, item_id)
         check(result.rowcount == 1, "itemId", "当前房屋找不到该物品", 404)
         return Response(status_code=204)
 

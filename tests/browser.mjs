@@ -24,7 +24,7 @@ let port = 0,
   exited,
   browser,
   page;
-const report = { version: "V1.0-alpha.2", checks: [], browsers: [] };
+const report = { version: null, checks: [], browsers: [] };
 const errors = [];
 
 async function start() {
@@ -555,6 +555,13 @@ async function checkSharedRoom() {
   const status = (name) => page.locator(".floor-foot").getByText(name, { exact: true }).waitFor();
   assert(initial.rooms.some((room) => room.name === "儿童房"));
   assert.equal(await button("补画已有房间").count(), 0);
+  const warning = /已有同名房间.*编号不同.*不会继承原房间的设备和授权/;
+  await button("编辑名称").click();
+  await dialog().getByLabel("房间名称").fill(" 儿童房 ");
+  await dialog().getByText(warning).waitFor();
+  await button("保存名称", dialog()).click();
+  await page.locator(".drawing-tools").getByText(warning).waitFor();
+  await page.screenshot({ path: path.join(out, "A01-同名房间提示.png") });
   await button("正方形").click();
   await click(4, 4);
   await status("已绘制房间");
@@ -576,6 +583,7 @@ async function checkSharedRoom() {
   const drawn = await api("GET", route);
   const [square, corner] = drawn.roomOutlines;
   assert.equal(drawn.rooms.length, initial.rooms.length + 2);
+  assert.equal(drawn.rooms.find((room) => room.roomId === square.roomId).name, "儿童房");
   assert.deepEqual(drawn.rooms.slice(0, initial.rooms.length), initial.rooms);
   assert(!initial.rooms.some((room) => room.roomId === square.roomId || room.roomId === corner.roomId));
   assert.deepEqual([square.wallIds.length, corner.wallIds.length], [4, 6]);
@@ -599,10 +607,13 @@ async function checkSharedRoom() {
   assert.deepEqual(before.openings.map((entry) => entry.lockItemId), [lock.itemId, placed.itemId]);
   await page.screenshot({ path: path.join(out, "A01-共墙与两门两锁.png") });
   await click(15, 15);
+  await page.getByText(/保留房间、已布放物品和授权/).waitFor();
+  await page.screenshot({ path: path.join(out, "A01-移除轮廓前提示.png") });
   await button("移除绘制轮廓").click();
   await status("已移除图纸中的选中项");
   const removed = await api("GET", route);
   assert.deepEqual(removed.roomOutlines, [corner]);
+  assert.deepEqual(removed.rooms, before.rooms);
   assert.deepEqual(removed.walls.find((wall) => wall.id === shared[0]), before.walls.find((wall) => wall.id === shared[0]));
   assert.deepEqual(removed.placements, before.placements);
   await button("撤销").click();
@@ -623,6 +634,50 @@ async function checkSharedRoom() {
     roomId: square.roomId, sharedWall: shared[0], doors: before.openings.map((entry) => entry.id),
     itemId: placed.itemId, deviceId: placed.deviceId,
   });
+  await button("家庭账户与成员").click();
+  await page.getByLabel("房间编号").fill("another-kids");
+  await page.getByLabel("房间名称", { exact: true }).fill("儿童房");
+  await page.getByText(warning).waitFor();
+  await button("添加房间").click();
+  await page.getByText(warning).waitFor({ state: "detached" });
+  const after = await api("GET", route);
+  assert(after.rooms.some((room) => room.roomId === "another-kids" && room.name === "儿童房"));
+  assert.deepEqual(after.placements, before.placements);
+  await button("进入房屋").click();
+  await checkGrantHistory(square.roomId);
+}
+
+async function checkGrantHistory(roomId) {
+  await ensureEditing();
+  await button("场景与授权").click();
+  const history = page.getByRole("list", { name: "授权变更记录" });
+  await page.getByText("授权变更记录", { exact: true }).click();
+  await page.getByText("暂无授权变更记录").waitFor();
+  await page.getByLabel("授权成员").selectOption("member");
+  await page.getByLabel("授权目标").selectOption(JSON.stringify(["room", roomId]));
+  await button("添加授权").click();
+  await history.getByText("添加授权 · 成功").waitFor();
+  const first = history.getByRole("listitem").first();
+  assert.match(await first.innerText(), /操作人 admin · 成员 member/);
+  assert.match(await first.innerText(), /房间 儿童房/);
+  assert((await first.innerText()).includes(roomId));
+  await button("撤销授权").click();
+  await first.getByText("撤销授权 · 成功").waitFor();
+  assert.deepEqual(await api("GET", "house/grants"), []);
+  await api("DELETE", "grants/not-found", undefined, 404);
+  await button("刷新记录").click();
+  await first.getByText("撤销授权 · 失败").waitFor();
+  assert.equal(await history.getByRole("listitem").count(), 3);
+  await history.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(out, "A04-授权变更记录.png") });
+  await button("退出登录").click();
+  await button("普通成员").click();
+  await button("登录").click();
+  await button("房屋户型").waitFor();
+  assert.equal(await page.getByText("授权变更记录", { exact: true }).count(), 0);
+  assert.equal(await page.getByText("撤销授权 · 成功").count(), 0);
+  await api("GET", "house/grant-history", undefined, 403);
+  passed("A04 授权与撤销记录、失败后刷新、切换普通成员不可见", { roomId, records: 3 });
 }
 
 async function compareWithDemo(sample, map) {
@@ -686,6 +741,15 @@ async function compareWithDemo(sample, map) {
 
 async function test() {
   await start();
+  const metadata = await fetch(base + "/openapi.json");
+  assert.ok(metadata.ok, "读取正式应用版本");
+  const { info } = await metadata.json();
+  const pkg = JSON.parse(await fs.readFile(path.join(root, "frontend/package.json"), "utf8"));
+  const lock = JSON.parse(await fs.readFile(path.join(root, "frontend/package-lock.json"), "utf8"));
+  assert.equal(info.version, pkg.version);
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[""].version, pkg.version);
+  report.version = info.version;
   await openBrowser("chrome", { width: 1366, height: 768 });
   if (process.argv.includes("--house-editor")) {
     await login("管理员");

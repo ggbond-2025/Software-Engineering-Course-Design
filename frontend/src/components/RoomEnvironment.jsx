@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { ErrorNotice, Field } from "./ui";
 import { observeVisible } from "../stores/useDevices";
 import { candidateLabel, eligibleDevice, unavailableDeviceReason } from "./deviceEligibility";
+import { mismatchMessage } from "./deviceFeedback";
 
 const metrics = [
   ["temperature", "室温", "℃"],
@@ -84,7 +85,7 @@ function RoomRules({ initial, devices, choices, roomId, save, saving }) {
   </form>;
 }
 
-export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom, onRoomFocus }) {
+export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom, onRoomFocus, registry }) {
   const house = info.houseId;
   const roomId = rooms.some((room) => room.roomId === focusedRoom) ? focusedRoom : rooms[0]?.roomId;
   const [reading, setReading] = useState(null);
@@ -173,7 +174,9 @@ export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom
             {reading.decisions.length ? <ul>{reading.decisions.map((decision, index) => <li key={decision.at + "/" + index}>
               {new Date(decision.at * 1000).toLocaleString()} · {roomDevices.find((d) => d.deviceId === decision.deviceId)?.name ?? decision.deviceId}
               {" · "}{decision.reason}
-              {decision.status && " · " + ({ ok: "已确认", failed: "设备拒绝", timeout: "超时未确认", denied: "已拦截" }[decision.status] ?? "等待回报")}
+              {decision.status && " · " + (decision.status === "mismatch"
+                ? mismatchMessage(decision.context.changes, decision.confirmedValues, registry)
+                : { ok: "已确认", failed: "设备拒绝", timeout: "超时未确认", denied: "已拦截" }[decision.status] ?? "等待回报")}
             </li>)}</ul> : <p>暂无规则判断记录</p>}
           </details>
         </section>}

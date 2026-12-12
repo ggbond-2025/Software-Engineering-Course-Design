@@ -187,3 +187,26 @@ def item_values(raw, defaults=False):
         "placed": placed,
         "enabled": enabled,
     }
+
+
+def values_ok(caps, values, writable):
+    check(isinstance(values, dict) and values, "values", "设备参数不能为空")
+    for key, value in values.items():
+        cap = caps.get(key)
+        check(
+            cap and (not writable or cap["access"] == "readWrite"),
+            key,
+            "无此能力权限",
+            403,
+        )
+        kind = cap["valueType"]
+        valid = (
+            kind == "boolean"
+            and type(value) is bool
+            or kind == "number"
+            and type(value) in (int, float)
+            and cap["min"] <= value <= cap["max"]
+            or kind == "enum"
+            and value in cap["options"]
+        )
+        check(valid, key, "设备参数超出范围")

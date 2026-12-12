@@ -437,6 +437,98 @@ class ControlPaths(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute("UPDATE commands SET created=0 WHERE id=?", (command,))
 
+    def report_receipt(self, child, command, **changes):
+        child["seq"] += 1
+        child["values"].update(changes)
+        packet = dict(self.station.routes[child["childId"]], source="receipt", commandId=command,
+                      seq=child["seq"], values=dict(child["values"]))
+        self.station.send("report", **packet)
+        return packet
+
+    def test_mismatch_keeps_actual_state_without_retry_or_replaying_a_receipt(self):
+        child, lamp = self.add("lamp")
+        commands = "devices/" + lamp["deviceId"] + "/commands"
+        self.station.act({"action": "silent-next", "childId": child["childId"]})
+        requested = {"brightness": 60}
+        command = self.command(lamp, "set-light", requested)["id"]
+        self.station.tick()
+        packet = self.report_receipt(child, command, brightness=58, power=True)
+        result = self.api("GET", commands + "/set-light")
+        self.assertEqual(result["status"], "mismatch")
+        self.assertEqual(result["values"], requested)
+        self.assertEqual(result["confirmedValues"], {"brightness": 58})
+        self.assertIn("不一致", result["reason"])
+        self.assertEqual(self.api("GET", "devices")[0]["values"]["brightness"], 58)
+        retry = self.api("POST", commands, {"requestId": "set-light", "values": requested, "retry": True})
+        self.assertEqual(retry, result)
+        self.station.tick()
+        self.assertEqual(child["deliveries"], 1)
+        self.station.act({"action": "physical", "childId": child["childId"], "values": {"brightness": 80}})
+        self.station.send("report", **packet)
+        self.station.send("report", **dict(packet, seq=child["seq"] + 1))
+        with self.assertRaises(ValueError):
+            self.station.send("report", **dict(packet, seq=child["seq"] + 2, values=dict(packet["values"], brightness=60)))
+        self.assertEqual(self.api("GET", commands + "/set-light"), result)
+        self.assertEqual(self.api("GET", "devices")[0]["values"]["brightness"], 80)
+        self.assertEqual(self.query("SELECT count(*) FROM state_logs WHERE commandId=?", (command,)), [(1,)])
+
+        self.station.act({"action": "silent-next", "childId": child["childId"]})
+        command = self.command(lamp, "only-brightness", requested)["id"]
+        self.station.tick()
+        self.report_receipt(child, command, brightness=60, power=False)
+        self.assertEqual(self.api("GET", commands + "/only-brightness")["status"], "ok")
+
+    def test_two_lights_report_one_then_two_unmet_power_targets(self):
+        first, lamp = self.add("lamp")
+        second, other = self.add("lamp")
+        scene = self.scene([
+            {"deviceId": lamp["deviceId"], "values": {"power": True}},
+            {"deviceId": other["deviceId"], "values": {"power": True}},
+        ])
+        for reached, status in [(True, "partial"), (False, "incomplete")]:
+            for child in (first, second):
+                self.station.act({"action": "silent-next", "childId": child["childId"]})
+            run = self.run_scene(scene)["id"]
+            actions = self.result_after_poll(run, ["sent", "sent"])
+            self.report_receipt(first, actions[0]["commandId"], power=reached)
+            self.report_receipt(second, actions[1]["commandId"], power=False)
+            result = self.api("GET", "scene-runs/" + run)
+            self.assertEqual(result["firstStatus"], status)
+            self.assertEqual(result["status"], status)
+            self.assertEqual(result["actions"][1]["status"], "mismatch")
+            self.assertEqual(result["actions"][1]["confirmedValues"], {"power": False})
+        self.assertEqual([first["deliveries"], second["deliveries"]], [2, 2])
+
+    def test_mismatch_counts_only_confirmed_actions_including_late_receipts(self):
+        first, lamp = self.add("lamp")
+        _, other = self.add("lamp")
+        action = {"deviceId": lamp["deviceId"], "values": {"power": True, "brightness": 60}}
+        for partial in (False, True):
+            actions = [action]
+            if partial:
+                actions.append({"deviceId": other["deviceId"], "values": {"power": True}})
+            self.station.act({"action": "silent-next", "childId": first["childId"]})
+            run = self.run_scene(self.scene(actions))["id"]
+            rest = ["ok"] if partial else []
+            pending = self.result_after_poll(run, ["sent"] + rest)[0]
+            route = "scene-runs/" + run
+            if partial:
+                self.expire(pending["commandId"])
+                self.result(run, ["timeout", "ok"])
+                original = self.api("GET", route)
+            packet = self.report_receipt(first, pending["commandId"], power=partial, brightness=58)
+            self.station.send("report", **packet)
+            actual = self.result(run, ["mismatch"] + rest)[0]
+            self.assertEqual(actual["confirmedValues"], {"power": partial, "brightness": 58})
+            self.assertIn("不一致", actual["reason"])
+            final = self.api("GET", route)
+            expected = "partial" if partial else "incomplete"
+            self.assertEqual((final["status"], final["firstStatus"]), (expected, expected))
+            if partial:
+                self.assertEqual(final["firstFinishedAt"], original["firstFinishedAt"])
+                self.assertEqual(actual["timeoutAt"], original["actions"][0]["timeoutAt"])
+        self.assertEqual(first["deliveries"], 2)
+
     def test_scene_outcome_retains_first_timeout_and_definition(self):
         first, lamp = self.add("lamp")
         second, target = self.add("lamp")
@@ -507,6 +599,24 @@ class ControlPaths(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.station.send("report", **receipt)
         self.assertEqual(self.api("GET", "scene-runs/" + run)["status"], "incomplete")
+
+    def test_schedule_rejects_unmet_condition_without_dispatching_any_action(self):
+        sensor, lamp = self.add("lamp")
+        second, another = self.add("lamp")
+        self.station.act({"action": "sample", "childId": sensor["childId"], "values": {"temperature": 28}})
+        scene = self.api("POST", "scenes", {
+            "name": "定时条件", "scheduledAt": time.time() + 0.8,
+            "trigger": {"deviceId": lamp["deviceId"], "metric": "temperature", "above": 28},
+            "actions": [{"deviceId": target["deviceId"], "values": {"power": True}} for target in (lamp, another)],
+        })["id"]
+        path = "scenes/" + scene + "/runs"
+        self.wait_station(lambda: self.api("GET", path))
+        run, = self.api("GET", path)
+        self.assertEqual((run["source"], run["status"], run["rejection"]["code"]),
+                         ("schedule", "rejected", "condition_not_met"))
+        self.assertEqual(run["actions"], [])
+        self.assertEqual(self.query("SELECT count(*) FROM commands"), [(0,)])
+        self.assertEqual((sensor["deliveries"], second["deliveries"]), (0, 0))
 
     def test_schedule_uses_setter_and_only_runs_once(self):
         first, front = self.add("lamp", "living")
@@ -650,6 +760,23 @@ class ControlPaths(unittest.TestCase):
             time.sleep(0.08)
         self.fail("网关确认结果未达到预期")
 
+    def test_room_mismatch_waits_for_fresh_evidence_before_a_new_decision(self):
+        child, lamp = self.add("lamp")
+        path = "house/rooms/kids/environment"
+        self.api("PUT", path, {"lights": [lamp["deviceId"]], "brightness": 60})
+        self.station.act({"action": "silent-next", "childId": child["childId"]})
+        sample = {"action": "sample", "childId": child["childId"], "values": {"occupancy": "present", "lux": 25}}
+        self.station.act(sample)
+        self.wait_station(lambda: child["deliveries"] == 1)
+        self.report_receipt(child, child["silentRequest"], power=True, brightness=58)
+        time.sleep(0.8)
+        self.station.tick()
+        self.assertEqual(child["deliveries"], 1)
+        self.assertEqual(self.api("GET", path)["decisions"][0]["status"], "mismatch")
+        self.station.act(sample)
+        self.wait_station(lambda: child["values"]["brightness"] == 60)
+        self.assertEqual(child["deliveries"], 2)
+
     def test_room_adaptation_uses_device_takeover_and_contiguous_vacancy(self):
         first, primary = self.add("lamp")
         second, secondary = self.add("lamp")
@@ -720,7 +847,7 @@ class ControlPaths(unittest.TestCase):
                                                         "fixedTarget": 28, "humidityAbove": 80})
         sample(temperature=32, outdoor=35, humidity=75)
         self.wait_station(lambda: ac["values"]["roomTemperature"] == 28)
-        home = self.scene([{"deviceId": target["deviceId"], "climate": {"season": "summer", "outdoor": 35}}])
+        home = self.scene([{"deviceId": target["deviceId"], "climate": {"season": "summer"}}])
         rows = self.result_after_poll(self.run_scene(home)["id"], ["ok"])
         self.assertIn("目标 26 ℃", rows[0]["reason"])
         self.assertEqual(ac["values"]["roomTemperature"], 26)
@@ -919,6 +1046,127 @@ class ControlPaths(unittest.TestCase):
             [("kids", dev["deviceId"])],
         )
 
+    def test_same_scene_tracks_outdoor_and_rechecks_indoor_before_cooling(self):
+        child, ac = self.add("airConditioner")
+        action = {"deviceId": ac["deviceId"], "climate": {"season": "summer"}}
+        scene = self.scene([action])
+        readings = {"temperature": 32, "humidity": 75}
+        for outdoor, expected in [(30, 25), (35, 26)]:
+            readings["outdoor"] = outdoor
+            self.station.act({"action": "sample", "childId": child["childId"], "values": readings})
+            run = self.run_scene(scene)["id"]
+            result = self.result_after_poll(run, ["ok"])[0]["confirmedValues"]
+            self.assertEqual(result["roomTemperature"], expected)
+            self.assertTrue(result["power"])
+
+        delayed = self.scene([dict(action, delay=1)])
+        run = self.run_scene(delayed)["id"]
+        self.result(run, ["waiting"])
+        self.station.act({"action": "sample", "childId": child["childId"], "values": {"temperature": 24}})
+        self.result(run, ["pending"])
+        result = self.result_after_poll(run, ["ok"])[0]["confirmedValues"]
+        self.assertEqual(result["roomTemperature"], 27)
+        self.assertFalse(result["power"])
+
+    def test_delayed_climate_uses_latest_outdoor_power_and_vacancy_with_original_plan(self):
+        sensor, lamp = self.add("lamp")
+        actuator, ac = self.add("airConditioner")
+        actions = [
+            {"deviceId": ac["deviceId"], "delay": 60, "climate": {"season": "summer", "outdoor": 30}},
+            {"deviceId": lamp["deviceId"], "delay": 60, "onlyIfVacant": True, "values": {"power": False}},
+        ]
+        self.station.act({"action": "sample", "childId": sensor["childId"],
+                          "values": {"temperature": 28.5, "humidity": 50, "outdoor": 30, "occupancy": "vacant"}})
+        scene = self.scene(actions)
+        run = self.run_scene(scene)["id"]
+        self.assertIsNone(self.result(run, ["waiting", "waiting"])[0]["values"])
+        self.api("PUT", "scenes/" + scene, {"name": "已改为冬季", "actions": [
+            {"deviceId": ac["deviceId"], "climate": {"season": "winter"}},
+        ]})
+        self.station.act({"action": "sample", "childId": sensor["childId"],
+                          "values": {"outdoor": 35, "occupancy": "present"}})
+        self.station.act({"action": "physical", "childId": actuator["childId"], "values": {"power": True}})
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE scene_actions SET due=0 WHERE runId=?", (run,))
+        self.result(run, ["pending", "skipped"])
+        actual = self.result_after_poll(run, ["ok", "skipped"])
+        self.assertEqual(actual[0]["confirmedValues"], {"power": True, "acMode": "制冷", "roomTemperature": 28})
+        self.assertIn("室外 35 ℃", actual[0]["reason"])
+        self.assertIn("有人", actual[1]["reason"])
+        self.assertEqual(self.api("GET", "scene-runs/" + run)["definition"]["actions"], actions)
+        self.assertEqual((sensor["deliveries"], actuator["deliveries"]), (0, 1))
+
+    def test_expired_samples_skip_only_dependent_actions_at_due_time(self):
+        sensor, lamp = self.add("lamp")
+        actuator, ac = self.add("airConditioner")
+        self.station.act({"action": "sample", "childId": sensor["childId"],
+                          "values": {"temperature": 32, "humidity": 75, "outdoor": 35, "occupancy": "vacant"}})
+        actions = [
+            {"deviceId": ac["deviceId"], "delay": 60, "climate": {"season": "summer", "outdoor": 35}},
+            {"deviceId": lamp["deviceId"], "delay": 60, "values": {"power": False}, "onlyIfVacant": True},
+            {"deviceId": lamp["deviceId"], "delay": 60, "values": {"brightness": 70}},
+        ]
+        run = self.run_scene(self.scene(actions))["id"]
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE samples SET at=at-301")
+        self.station.act({"action": "sample", "childId": sensor["childId"], "values": {"temperature": 33, "humidity": 70}})
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE scene_actions SET due=0 WHERE runId=?", (run,))
+        self.result(run, ["skipped", "skipped", "pending"])
+        actual = self.result_after_poll(run, ["skipped", "skipped", "ok"])
+        self.assertIn("缺少室外温度", actual[0]["reason"])
+        self.assertIn("未知", actual[1]["reason"])
+        self.assertEqual((sensor["deliveries"], actuator["deliveries"]), (1, 0))
+
+    def test_expired_room_window_blocks_manual_and_scheduled_conditions(self):
+        sensor, lamp = self.add("lamp")
+        actuator, ac = self.add("airConditioner")
+        self.api("PUT", "house/rooms/kids/environment", {"lights": [lamp["deviceId"]], "sampleSeconds": 10})
+        self.station.act({"action": "sample", "childId": sensor["childId"],
+                          "values": {"temperature": 32, "humidity": 75, "outdoor": 35}})
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE samples SET at=at-15")
+        actions = [{"deviceId": ac["deviceId"], "climate": {"season": "summer", "outdoor": 35}}]
+        skipped = self.result(self.run_scene(self.scene(actions))["id"], ["skipped"])
+        self.assertIn("缺少室温、室外温度、湿度", skipped[0]["reason"])
+        scene = self.api("POST", "scenes", {
+            "name": "失效条件", "actions": actions, "scheduledAt": time.time() + 0.8,
+            "trigger": {"deviceId": lamp["deviceId"], "metric": "temperature", "above": 28},
+        })["id"]
+        self.assertEqual(self.run_scene(scene, expected=409)["code"], "sensor_reading_missing")
+        path = "scenes/" + scene + "/runs"
+        self.wait_station(lambda: len(self.api("GET", path)) == 2)
+        self.assertEqual({(run["source"], run["rejection"]["code"]) for run in self.api("GET", path)},
+                         {("manual", "sensor_reading_missing"), ("schedule", "sensor_reading_missing")})
+        self.assertEqual((sensor["deliveries"], actuator["deliveries"]), (0, 0))
+
+    def test_restart_discards_precomputed_climate_values_and_old_connection_readings(self):
+        sensor, _ = self.add("lamp")
+        actuator, ac = self.add("airConditioner")
+        self.station.act({"action": "sample", "childId": sensor["childId"],
+                          "values": {"temperature": 32, "humidity": 75, "outdoor": 35}})
+        climate = {"season": "summer", "outdoor": 35}
+        scene = self.scene([{"deviceId": ac["deviceId"], "delay": 60, "climate": climate}])
+        run = self.run_scene(scene)["id"]
+        self.stop_server(self.server)
+        # 模拟旧版服务停机时已计算、尚未下发的温控动作。
+        old = {"climate": climate, "values": {"power": True, "acMode": "制冷", "roomTemperature": 26}}
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE scene_actions SET data=? WHERE runId=?", (json.dumps(old), run))
+        self.start_server()
+        self.station.backend = self.base
+        self.station.act({"action": "reconnect"})
+        for child in (sensor, actuator):
+            self.station.act({"action": "snapshot", "childId": child["childId"]})
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE scene_actions SET due=0 WHERE runId=?", (run,))
+        skipped = self.result(run, ["skipped"])[0]
+        self.assertIn("缺少室温、室外温度、湿度", skipped["reason"])
+        self.assertIsNone(skipped["values"])
+        self.assertEqual(self.api("GET", "scenes/" + scene)["actions"][0]["climate"], climate)
+        self.station.tick()
+        self.assertEqual(actuator["deliveries"], 0)
+
     def test_room_climate_uses_confirmed_sensor_and_keeps_independent_action(self):
         sensor, lamp = self.add("lamp")
         actuator, ac = self.add("airConditioner")
@@ -927,19 +1175,19 @@ class ControlPaths(unittest.TestCase):
                 {"deviceId": lamp["deviceId"], "values": {"power": True}},
                 {
                     "deviceId": ac["deviceId"],
-                    "climate": {"season": "summer", "outdoor": 35},
+                    "climate": {"season": "summer"},
                 },
             ]
         )
         run = self.run_scene(scene)["id"]
         self.station.tick()
         rows = self.result(run, ["ok", "skipped"])
-        self.assertIn("缺少室温、湿度", rows[1]["reason"])
+        self.assertIn("缺少室温、室外温度、湿度", rows[1]["reason"])
         self.station.act(
             {
                 "action": "sample",
                 "childId": sensor["childId"],
-                "values": {"temperature": 32, "humidity": 75},
+                "values": {"temperature": 32, "humidity": 75, "outdoor": 35},
             }
         )
         run = self.run_scene(scene)["id"]
@@ -964,7 +1212,7 @@ class ControlPaths(unittest.TestCase):
             [
                 {
                     "deviceId": ac["deviceId"],
-                    "climate": {"season": "summer", "outdoor": 30},
+                    "climate": {"season": "summer"},
                 }
             ]
         )
@@ -980,7 +1228,7 @@ class ControlPaths(unittest.TestCase):
             rows = self.result(run, [expected_status])
             self.assertIn(reason, rows[0]["reason"])
 
-        reading(sensor, {"temperature": 28})
+        reading(sensor, {"temperature": 28, "outdoor": 30})
         reading(sensor, {"humidity": 50})
         check_reason("ok", "室内 28 ℃、室外 30 ℃、湿度 50%，制冷目标 27 ℃")
         reading(second, {"humidity": 80})
@@ -991,7 +1239,7 @@ class ControlPaths(unittest.TestCase):
         self.station.act({"action": "child-online", "childId": sensor["childId"]})
         self.station.act({"action": "child-online", "childId": sensor["childId"]})
         self.station.act({"action": "snapshot", "childId": sensor["childId"]})
-        reading(sensor, {"temperature": 28})
+        reading(sensor, {"temperature": 28, "outdoor": 30})
         check_reason("skipped", "缺少湿度")
 
 
@@ -1004,8 +1252,8 @@ class PolicyAndMigration(unittest.TestCase):
             ("winter", 17, 7, 55, 20),
         ]:
             decision, reason = climate_decision(
-                {"season": season, "outdoor": outdoor},
-                {"temperature": indoor, "humidity": humidity},
+                {"season": season},
+                {"temperature": indoor, "humidity": humidity, "outdoor": outdoor},
                 False,
             )
             self.assertEqual(decision["roomTemperature"], target)
@@ -1017,8 +1265,8 @@ class PolicyAndMigration(unittest.TestCase):
             (26, True, False),
         ]:
             decision, _ = climate_decision(
-                {"season": "summer", "fixedTarget": 26, "outdoor": 30},
-                {"temperature": indoor, "humidity": 70},
+                {"season": "summer", "fixedTarget": 26},
+                {"temperature": indoor, "humidity": 70, "outdoor": 30},
                 previous,
             )
             self.assertEqual(decision["power"], expected)

@@ -4,6 +4,7 @@ import hashlib
 import json
 import time
 
+from backend.models import assistant_store
 from backend.models import control_store as store
 from backend.models.validation import check
 from backend.services import control, strategy
@@ -15,14 +16,10 @@ TARGETS = {"lamp", "floorLamp", "readingLamp", "night", "curtain"}
 
 
 def round_changes(db, house, run):
-    following = db.execute("SELECT MIN(created) FROM scene_runs WHERE houseId=? AND created>? AND rejection IS NULL",
-                           (house, run["created"])).fetchone()[0]
+    following = assistant_store.scene_next_run(db, house, run["created"])[0]
     start = run["firstFinishedAt"]
     until = min(start + WINDOW_SECONDS, following or float("inf"))
-    rows = db.execute(
-        """SELECT * FROM commands WHERE houseId=? AND created>=? AND confirmedAt<? AND status='ok'
-        AND source IN ('manual','assistant') AND timedOutAt IS NULL ORDER BY confirmedAt,id""", (house, start, until),
-    )
+    rows = assistant_store.scene_confirmed_commands(db, house, start, until)
     latest = {}
     for command in rows:
         target, user = command["deviceId"], command["username"]
@@ -40,11 +37,7 @@ def round_changes(db, house, run):
 
 
 def generate(db, house, scene):
-    runs = db.execute(
-        """SELECT id,created,firstFinishedAt FROM scene_runs WHERE houseId=? AND sceneId=? AND firstFinishedAt IS NOT NULL
-        AND json_extract(definition,'$.version')=? ORDER BY rowid DESC LIMIT 30""",
-        (house, scene["id"], scene["version"]),
-    )
+    runs = assistant_store.scene_finished_runs(db, house, scene["id"], scene["version"])
     groups = {}
     for run in runs:
         for change in round_changes(db, house, run):
@@ -83,8 +76,7 @@ def suggestions(db, house):
         advice = generate(db, house, scene)
         if advice is None:
             continue
-        review = db.execute("SELECT decision,until FROM scene_advice_reviews WHERE houseId=? AND sceneId=? AND evidence=?",
-                            (house, scene["id"], advice["id"])).fetchone()
+        review = assistant_store.scene_review(db, house, scene["id"], advice["id"])
         if not review or review["decision"] == "snooze" and review["until"] <= now:
             suggestions.append(advice)
     return suggestions
@@ -113,6 +105,5 @@ def review(db, house, user, key, payload):
         actions = [target for target in actions if target.get("values") or "climate" in target]
         strategy.save_scene(db, house, user, {"name": scene["name"], "actions": actions,
                                               "trigger": store.scene_trigger(db, key)}, key)
-    db.execute("INSERT OR REPLACE INTO scene_advice_reviews VALUES (?,?,?,?,?)",
-               (house, key, proposal["id"], action, time.time() + 30 if action == "snooze" else None))
+    assistant_store.scene_save_review(db, house, key, proposal["id"], action, time.time() + 30 if action == "snooze" else None)
     return {"status": action}

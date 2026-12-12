@@ -1,6 +1,8 @@
 import sqlite3
 
 from backend.core.database import types_by_id
+from backend.models import ledger_store
+from backend.models.ledger_store import insert_item, items, rooms_by_id, update_item
 from backend.models.validation import (
     EDITABLE,
     Problem,
@@ -12,66 +14,6 @@ from backend.models.validation import (
     string,
     template,
 )
-
-ITEM_QUERY = """
-    SELECT i.itemId,i.typeId,i.name,i.roomId,i.x,i.y,i.angle,i.placed,i.enabled,
-           d.deviceId,t.category,EXISTS(
-               SELECT 1 FROM mappings m JOIN bindings b ON b.id=m.binding
-               WHERE b.houseId=i.houseId AND b.active=1 AND m.deviceId=d.deviceId
-           ) AS connected FROM furniture i
-    JOIN furniture_types t USING(houseId,typeId)
-    LEFT JOIN devices d USING(houseId,itemId) WHERE i.houseId=? AND i.removedAt IS NULL
-"""
-
-
-def items(db, house, room=None, category=None, keyword="", item_id=None):
-    sql = ITEM_QUERY
-    args = [house]
-    for column, value in [
-        ("i.roomId", room),
-        ("t.category", category),
-        ("i.itemId", item_id),
-    ]:
-        if value is not None:
-            sql += " AND " + column + "=?"
-            args.append(value)
-    sql += " AND instr(lower(i.name),lower(?))>0 ORDER BY i.rowid"
-    args.append(keyword)
-    result = []
-    for row in db.execute(sql, args):
-        data = dict(row)
-        data["placed"] = bool(data["placed"])
-        data["enabled"] = bool(data["enabled"])
-        data["connected"] = bool(data["connected"])
-        result.append(data)
-    return result
-
-
-def insert_item(db, house, type_id, item_id, device, values):
-    db.execute(
-        """INSERT INTO furniture(houseId,typeId,itemId,name,roomId,x,y,angle,placed,enabled)
-                  VALUES (?,?,?,?,?,?,?,?,?,?)""",
-        (house, type_id, item_id, *(values[k] for k in EDITABLE)),
-    )
-    if device is not None:
-        db.execute(
-            "INSERT INTO devices(houseId,deviceId,itemId) VALUES (?,?,?)",
-            (house, device, item_id),
-        )
-
-
-def update_item(db, house, item_id, values):
-    db.execute(
-        """UPDATE furniture SET name=?,roomId=?,x=?,y=?,angle=?,placed=?,enabled=?
-                  WHERE houseId=? AND itemId=? AND removedAt IS NULL""",
-        (*(values[k] for k in EDITABLE), house, item_id),
-    )
-
-
-def rooms_by_id(db, house):
-    return dict(
-        db.execute("SELECT roomId,name FROM rooms WHERE houseId=?", (house,)).fetchall()
-    )
 
 
 def export_file(db, house):
@@ -187,11 +129,7 @@ def import_file(db, house, payload):
                 seen_devices.add(device)
             else:
                 check(device is None, "deviceId", "普通家具不能绑定设备", 409)
-            old = db.execute(
-                """SELECT i.*,d.deviceId FROM furniture i LEFT JOIN devices d
-                                USING(houseId,itemId) WHERE i.houseId=? AND i.itemId=?""",
-                (house, item_id),
-            ).fetchone()
+            old = ledger_store.original_item(db, house, item_id)
             if old:
                 check(old["removedAt"] is None, "itemId", "已移除的编号不能复用", 409)
                 check(old["typeId"] == type_id, "typeId", "已有物品的类型冲突", 409)
@@ -204,10 +142,7 @@ def import_file(db, house, payload):
                 values["placed"] = old["placed"]
                 update_item(db, house, item_id, values)
             else:
-                occupied = db.execute(
-                    "SELECT 1 FROM devices WHERE houseId=? AND deviceId=?",
-                    (house, device),
-                ).fetchone()
+                occupied = ledger_store.device_exists(db, house, device)
                 check(not occupied, "deviceId", "设备编号已由其他物品使用", 409)
                 values["placed"] = False
                 insert_item(db, house, type_id, item_id, device, values)

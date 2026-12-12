@@ -182,6 +182,7 @@ body {
 .drawing-tools h2 { font-size: 1.12rem; margin-bottom: 0.75rem; }
 .drawing-tools h3 { margin: 0.9rem 0 0.55rem; }
 .drawing-tools p { color: var(--muted); font-size: 0.81rem; margin-top: 0.55rem; }
+.drawing-tools p + .map-tool-group { margin-top: 0.55rem; }
 .drawing-tools .field { margin: 0.7rem 0; }
 .drawing-room {
   display: flex;
@@ -356,6 +357,8 @@ body {
   cursor: pointer;
   font-weight: 650;
 }
+.grant-history { list-style: none; max-height: 20rem; overflow-y: auto; padding: 0; margin: 0.4rem 0 0; }
+.grant-history li { padding: 0.55rem 0; border-top: 1px solid var(--line); }
 .equipment-full .equipment-management {
   padding: 0.85rem 1rem;
   background: var(--paper);
@@ -392,9 +395,9 @@ body {
 .equipment-device-list { display: grid; gap: 0.4rem; }
 .equipment-device-list button {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.35rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.2rem;
   min-width: 0;
   text-align: left;
   overflow-wrap: anywhere;
@@ -443,6 +446,7 @@ body {
 .equipment-scene-actions:not(:empty), .scene-new { margin-top: 0.65rem; }
 .scene-action { display: grid; gap: 0.65rem; min-width: 0; margin: 0; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.65rem; }
 .scene-action legend { padding-inline: 0.35rem; font-weight: 650; }
+.scene-action .form-grid > p { grid-column: 1 / -1; }
 .room-rules fieldset { display: grid; gap: 0.45rem; min-width: 0; border: 1px solid var(--line); border-radius: 0.55rem; }
 .guard-setup .guard-targets { display: grid; gap: 0.4rem; }
 .guard-targets legend { padding: 0; font-size: 0.82rem; font-weight: 650; }
@@ -1360,7 +1364,7 @@ dialog::backdrop {
     padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
   .scene-dialog .scene-form { padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom)); }
-  .scene-dialog .three { grid-template-columns: minmax(0, 1fr); }
+  .scene-dialog .form-grid { grid-template-columns: minmax(0, 1fr); }
   .inline {
     flex-wrap: wrap;
   }

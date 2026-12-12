@@ -61,7 +61,8 @@ def climate_decision(config, readings, power):
         return None, "过渡季建议自然通风，保持空调状态"
     indoor = readings.get("temperature")
     humidity = readings.get("humidity")
-    outdoor = config.get("outdoor")
+    # 旧场景定义可能保存室外温度，执行时只用当前房间的有效采样。
+    outdoor = readings.get("outdoor")
     missing = [
         label
         for label, value in (

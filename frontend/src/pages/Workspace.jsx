@@ -599,7 +599,7 @@ export function Workspace({ info, onSession, openAccount, landingPage }) {
             feedback={!ledgerOpen && feedback}
             onChange={() => setRevision((n) => n + 1)}
             preview={page === "environment" ? (
-              <RoomEnvironment info={info} devices={devices} rooms={drawnRooms}
+              <RoomEnvironment info={info} devices={devices} rooms={drawnRooms} registry={catalog?.capabilities}
                 focusedRoom={environmentRoom} onRoomFocus={setEnvironmentRoom} />
             ) : page === "scenes" ? (
               <Equipment key="editor-scenes" view="scenes" info={info} devices={devices} rooms={drawnRooms} registry={catalog?.capabilities}
