@@ -3,6 +3,7 @@ import { api, requestId } from "../api/client";
 import { SpatialMap } from "./SpatialMap";
 import { SceneForm } from "./SceneForm";
 import { candidateLabel, eligibleDevice } from "./deviceEligibility";
+import { capabilityLabel, capabilityValue, mismatchMessage } from "./deviceFeedback";
 import { ErrorNotice, Field } from "./ui";
 import { observeVisible } from "../stores/useDevices";
 
@@ -13,16 +14,11 @@ const stateSources = {
   receipt: "命令回报",
 };
 
-function capabilityLabel(registry, key) {
-  if (key === "power") return "开关";
-  return registry?.[key]?.label ?? "设备属性";
-}
-
-function capabilityValue(value, unit) {
-  if (value === undefined) return "尚无回报";
-  if (typeof value === "boolean") return value ? "开启" : "关闭";
-  return String(value) + (unit || "");
-}
+const commandSources = {
+  manual: "手动控制", "scene-manual": "手动场景", "scene-schedule": "定时场景",
+  "scene-sensor": "传感器场景", "scene-legacy": "场景", assistant: "家庭管家",
+  preference: "个人偏好", environment: "环境策略", guard: "静默守护",
+};
 
 function connectionStatus(device) {
   if (!device.mapping) return "待关联";
@@ -30,13 +26,16 @@ function connectionStatus(device) {
   return device.ready ? "已核实" : "待核实";
 }
 
-function lastDeviceValue(device, registry) {
+function deviceConfirmation(device, registry) {
   const values = device.values ?? {};
-  if ("power" in values) return values.power ? "开" : "关";
-  if ("locked" in values) return values.locked ? "已上锁" : "已解锁";
-  const key = Object.keys(values).find((name) => ["curtain", "cookingStage", "fridgeReading"].includes(name))
-    ?? Object.keys(values)[0];
-  return key ? capabilityLabel(registry, key) + " " + capabilityValue(values[key], device.capabilities[key]?.unit) : "";
+  const details = [];
+  if ("power" in values) details.push(values.power ? "开" : "关");
+  if ("locked" in values) details.push(values.locked ? "已上锁" : "已解锁");
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "power" || key === "locked") continue;
+    details.push(capabilityLabel(registry, key) + " " + capabilityValue(value, device.capabilities[key]?.unit));
+  }
+  return details.length ? "最后确认" + details.join(" · ") : "尚无回报";
 }
 
 function reportTime(time) {
@@ -81,15 +80,58 @@ function StateHistory({ logs, capabilities, registry }) {
         <li key={i}>{reportTime(row.at)} · {stateSources[row.source] ?? "设备回报"} ·{" "}
           {keys.filter((key) => key in row.values).map((key) => capabilityLabel(registry, key) + " " +
             capabilityValue(row.values[key], (capabilities?.[key] ?? registry?.[key])?.unit)).join("，")}
+          {row.seq != null && " · 版本 " + row.seq}
+          {row.username && " · 发起账号 " + row.username}
+          {row.commandSource && " · " + (commandSources[row.commandSource] ?? "发起方式未记录")}
         </li>
       ))}
     </ul>
   </div>;
 }
 
+const grantActions = { grant: "添加授权", revoke: "撤销授权", clear: "清除授权" };
+const grantResults = { success: "成功", denied: "已拒绝", failed: "失败" };
+const grantKinds = { room: "房间", device: "设备", scene: "场景" };
+
+function GrantHistory({ call, grants }) {
+  const [open, setOpen] = useState(false);
+  const [revision, refresh] = useState(0);
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setRows(null);
+    setError("");
+    call("house/grant-history")
+      .then((records) => { if (active) setRows(records); })
+      .catch((failure) => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [call, grants, open, revision]);
+  return <details className="equipment-disclosure" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>授权变更记录</summary>
+    <button type="button" onClick={() => refresh(revision + 1)}>刷新记录</button>
+    <ErrorNotice error={error} />
+    {!rows && !error && <p role="status">正在读取授权记录…</p>}
+    {rows?.length === 0 && <p>暂无授权变更记录</p>}
+    {rows?.length > 0 && <ol className="grant-history" aria-label="授权变更记录" tabIndex={0}>
+      {rows.map((row, index) => <li key={index}>
+        <strong>{grantActions[row.action] ?? "操作未记录"} · {grantResults[row.result] ?? "结果未记录"}</strong>
+        <div>操作人 {row.operator ?? "未记录"} · 成员 {row.username ?? "未记录"}</div>
+        <div>{row.action === "clear" ? "该成员的全部授权" : <>
+          {grantKinds[row.kind] ?? "目标"} {row.targetName ?? row.target ?? "未记录"}
+          {row.targetName && row.target && <small className="service-meta">（{row.target}）</small>}
+        </>}</div>
+        <small className="service-meta">时间 {reportTime(row.createdAt)}</small>
+      </li>)}
+    </ol>}
+  </details>;
+}
+
 const runStatus = { rejected: "预检拒绝", running: "执行中", success: "全部成功",
   partial: "部分完成", incomplete: "全部未完成", restricted: "部分结果已失去查看权限" };
 const actionStatus = { ok: "已确认", denied: "服务端已拦截", failed: "设备已收到命令并拒绝执行",
+  mismatch: "已记录实际状态，未达到目标",
   skipped: "已跳过", waiting: "等待执行", pending: "处理中", sent: "已下发", timeout: "超时未确认" };
 
 function SceneRun({ result, registry }) {
@@ -102,12 +144,13 @@ function SceneRun({ result, registry }) {
     {result.firstStatus && <p>首次结果：{runStatus[result.firstStatus]} · {reportTime(result.firstFinishedAt)}</p>}
     {result.actions.map((action) => <p key={action.id}>
       {action.name} · {actionStatus[action.status]}
-      {action.values && " · " + Object.entries(action.values).map(([key, value]) =>
+      {action.values && (action.status === "mismatch" ? " · 目标 " : " · ") + Object.entries(action.values).map(([key, value]) =>
         capabilityLabel(registry, key) + " " + capabilityValue(value, registry?.[key]?.unit)).join("，")}
       {action.reason && " · " + action.reason}
       {action.timeoutAt && " · 超时记录 " + reportTime(action.timeoutAt)}
       {action.confirmedAt && <small className="scene-receipt">
         回执 {reportTime(action.confirmedAt)}
+        {action.status === "mismatch" && " · 实际"}
         {Object.entries(action.confirmedValues ?? {}).map(([key, value]) => " · " +
           capabilityLabel(registry, key) + " " + capabilityValue(value, registry?.[key]?.unit))}
       </small>}
@@ -234,6 +277,15 @@ export function Control({ device, house, registry, hideId = false }) {
     timeout: "超时，结果未确认",
     failed: "执行失败",
   };
+  function showResult(result) {
+    if (result.status === "mismatch") {
+      setStatus(mismatchMessage(result.values, result.confirmedValues, registry));
+      setError("");
+    } else {
+      setStatus(labels[result.status]);
+      setError(result.reason ?? "");
+    }
+  }
   useEffect(() => {
     if (!pending || !device) return;
     let active = true;
@@ -244,7 +296,7 @@ export function Control({ device, house, registry, hideId = false }) {
           { house },
         );
         if (active) {
-          setStatus(labels[r.status]);
+          showResult(r);
           if (!["pending", "sent"].includes(r.status)) setPending(null);
         }
       } catch (e) {
@@ -276,6 +328,8 @@ export function Control({ device, house, registry, hideId = false }) {
     };
   }, [house, historyOpen, device?.deviceId, device?.confirmedAt, readable]);
   if (!device) return <p>当前账号没有这台设备的可用状态。</p>;
+  const sharedProgress = device.processing && !pending;
+  const visibleStatus = sharedProgress ? labels.pending : status;
   async function send(values, retry = false) {
     try {
       if (!retry) request.current = { requestId: requestId(), values };
@@ -283,10 +337,9 @@ export function Control({ device, house, registry, hideId = false }) {
         "devices/" + encodeURIComponent(device.deviceId) + "/commands",
         { method: "POST", house, body: { ...request.current, retry } },
       );
-      setStatus(labels[r.status]);
+      showResult(r);
       if (["pending", "sent"].includes(r.status))
         setPending(request.current.requestId);
-      setError("");
     } catch (e) {
       setError(e.message);
       setStatus("");
@@ -358,8 +411,8 @@ export function Control({ device, house, registry, hideId = false }) {
           {status === "执行失败" ? "重试原请求" : "查询原请求"}
         </button>
       )}{" "}
-      {status && <span role="status">{status}</span>}
-      <ErrorNotice error={error} />
+      {visibleStatus && <span role="status">{visibleStatus}</span>}
+      <ErrorNotice error={sharedProgress ? "" : error} />
       <button onClick={() => showHistory(!historyOpen)}>
         {historyOpen ? "收起历史" : "查看状态历史"}
       </button>
@@ -513,6 +566,10 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
               kind,
               target,
             });
+            const name = grantName({ kind, target });
+            setNotice(kind === "scene"
+              ? "已将场景「" + name + "」分配给 " + v.username + "，授权已生效。"
+              : "已为 " + v.username + " 添加「" + name + "」授权。");
           })
         }
       >
@@ -543,6 +600,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
           </button>
         </p>
       ))}
+      <GrantHistory call={call} grants={grants} />
     </section>
   );
   return (
@@ -619,8 +677,8 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
                 <button key={d.deviceId} aria-pressed={selected === d.deviceId} onClick={() => select(d.deviceId)}>
                   <b>{d.name}</b>{" "}
                   <small>{[info.rooms.find((room) => room.roomId === d.roomId)?.name || "未分房", d.note, "尾号 " + d.deviceId.slice(-6)].filter(Boolean).join(" · ")}</small>
-                  <span>{connectionStatus(d)}
-                    {d.values && " · 最后确认" + lastDeviceValue(d, registry)}
+                  <span>{connectionStatus(d)} · {deviceConfirmation(d, registry)}
+                    {d.processing && <small>处理中</small>}
                     {d.confirmedAt && <small>{reportTime(d.confirmedAt)}</small>}
                   </span>
                 </button>

@@ -7,6 +7,8 @@ from fastapi import APIRouter, Request, Response
 
 from backend.api.auth import account, select_house, session
 from backend.core.database import new_id, transaction
+from backend.models import house_store
+from backend.models.access_store import audit, clear_grants
 from backend.models.validation import Problem, check, fields, identifier, string
 from backend.services import reference_layout, journal
 
@@ -22,22 +24,21 @@ def managed(db, request, house):
     return info
 
 
-def audit(db, house, kind, target, value):
-    db.execute(
-        "INSERT INTO access_changes(houseId,kind,target,value) VALUES (?,?,?,?)",
-        (house, kind, target, json.dumps(value, ensure_ascii=False)),
-    )
+@router.patch("/houses/{house}")
+def rename_house(house: str, payload: dict, request: Request):
+    with transaction(True) as db:
+        managed(db, request, house)
+        fields(payload, ("name",), "house")
+        name = string(payload.get("name"), "name")
+        house_store.rename(db, name, house)
+        return {"houseId": house, "name": name}
 
 
 @router.get("/invitations")
 def received(request: Request):
     with transaction() as db:
         actor = account(db, request)["username"]
-        rows = db.execute(
-            """SELECT i.id,i.houseId,h.name FROM invitations i JOIN houses h USING(houseId)
-            WHERE target=? AND status='pending' AND expires>?""",
-            (actor, time.time()),
-        )
+        rows = house_store.invitations(db, actor, time.time())
         return [dict(r) for r in rows]
 
 
@@ -48,17 +49,11 @@ def members(house: str, request: Request):
         return {
             "members": [
                 dict(r)
-                for r in db.execute(
-                    "SELECT username,role FROM memberships WHERE houseId=?", (house,)
-                )
+                for r in house_store.members(db, house)
             ],
             "invitations": [
                 dict(r)
-                for r in db.execute(
-                    """SELECT id,target,expires FROM invitations
-                WHERE houseId=? AND status='pending' AND expires>?""",
-                    (house, time.time()),
-                )
+                for r in house_store.pending(db, house, time.time())
             ],
         }
 
@@ -69,27 +64,18 @@ def invite(house: str, payload: dict, request: Request):
     with transaction(True) as db:
         managed(db, request, house)
         check(
-            db.execute("SELECT 1 FROM accounts WHERE username=?", (target,)).fetchone(),
+            house_store.account_exists(db, target),
             "username",
             "账号尚未注册",
         )
         check(
-            not db.execute(
-                "SELECT 1 FROM memberships WHERE username=? AND houseId=?",
-                (target, house),
-            ).fetchone(),
+            not house_store.member_exists(db, target, house),
             "username",
             "已是本屋成员",
         )
-        db.execute(
-            "UPDATE invitations SET status='revoked' WHERE houseId=? AND target=? AND status='pending'",
-            (house, target),
-        )
+        house_store.revoke_pending(db, house, target)
         inv = new_id("invite")
-        db.execute(
-            "INSERT INTO invitations VALUES (?,?,?,?,'pending')",
-            (inv, house, target, int(time.time()) + 86400),
-        )
+        house_store.invite(db, inv, house, target, int(time.time()) + 86400)
         journal.record(db, house, session(db, request)['username'], 'management', '发出邀请 · ' + target)
         return {"id": inv}
 
@@ -98,10 +84,7 @@ def invite(house: str, payload: dict, request: Request):
 def revoke(house: str, inv: str, request: Request):
     with transaction(True) as db:
         managed(db, request, house)
-        db.execute(
-            "UPDATE invitations SET status='revoked' WHERE houseId=? AND id=? AND status='pending'",
-            (house, inv),
-        )
+        house_store.cancel(db, house, inv)
     return Response(status_code=204)
 
 
@@ -109,21 +92,16 @@ def revoke(house: str, inv: str, request: Request):
 def accept(inv: str, request: Request):
     with transaction(True) as db:
         actor = account(db, request)["username"]
-        row = db.execute(
-            "SELECT * FROM invitations WHERE id=? AND target=?", (inv, actor)
-        ).fetchone()
+        row = house_store.invitation(db, inv, actor)
         check(row and row["status"] != "revoked", "invitation", "邀请无效", 403)
         house = row["houseId"]
         if row["status"] == "pending":
             check(row["expires"] > time.time(), "invitation", "邀请已过期", 410)
-            result = db.execute(
-                "INSERT OR IGNORE INTO memberships VALUES (?,?,'member')",
-                (actor, house),
-            )
+            result = house_store.join_house(db, actor, house)
             if result.rowcount:
-                audit(db, house, "membership", actor, "member")
+                audit(db, house, "membership", actor, "member", actor)
                 journal.record(db, house, actor, 'management', '加入家庭')
-            db.execute("UPDATE invitations SET status='accepted' WHERE id=?", (inv,))
+            house_store.mark_accepted(db, inv)
         return select_house(db, request, actor, house)
 
 
@@ -141,45 +119,23 @@ def remove_member(house: str, target: str, request: Request):
 
 def update_member(house, target, role, request):
     with transaction(True) as db:
-        actor = managed(db, request, house)['username']
-        row = db.execute(
-            "SELECT role FROM memberships WHERE houseId=? AND username=?",
-            (house, target),
-        ).fetchone()
+        operator = managed(db, request, house)["username"]
+        row = house_store.role(db, house, target)
         check(row, "username", "该账号尚未入屋", 404)
         if row[0] == "admin" and role != "admin":
-            count = db.execute(
-                "SELECT count(*) FROM memberships WHERE houseId=? AND role='admin'",
-                (house,),
-            ).fetchone()[0]
+            count = house_store.admin_count(db, house)[0]
             check(count > 1, "role", "至少保留一名管理员", 409)
         if role:
-            db.execute(
-                "UPDATE memberships SET role=? WHERE houseId=? AND username=?",
-                (role, house, target),
-            )
+            house_store.change_role(db, role, house, target)
         else:
-            db.execute(
-                "DELETE FROM memberships WHERE houseId=? AND username=?",
-                (house, target),
-            )
-            db.execute(
-                "UPDATE sessions SET houseId=NULL WHERE houseId=? AND username=?",
-                (house, target),
-            )
-            db.execute(
-                "UPDATE invitations SET status='revoked' WHERE houseId=? AND target=?",
-                (house, target),
-            )
-            db.execute(
-                "DELETE FROM grants WHERE houseId=? AND username=?", (house, target)
-            )
-            audit(db, house, "clear-grants", target, None)
-        audit(db, house, "membership", target, role)
-        journal.record(db, house, actor, 'management', '成员变更 · ' + target + ' · ' +
+            house_store.remove_member(db, house, target)
+            house_store.clear_sessions(db, house, target)
+            house_store.revoke_all(db, house, target)
+            clear_grants(db, house, target, operator)
+            house_store.cancel_plans(db, house, target)
+        audit(db, house, "membership", target, role, operator)
+        journal.record(db, house, operator, 'management', '成员变更 · ' + target + ' · ' +
                        {'admin': '管理员', 'member': '普通成员', None: '移除'}[role])
-        if role is None:
-            db.execute('UPDATE household_plans SET due=NULL WHERE houseId=? AND username=?', (house, target))
     return Response(status_code=204)
 
 
@@ -197,7 +153,7 @@ def layout_etag(data):
 
 
 def stored_layout(db, house):
-    row = db.execute("SELECT data FROM layouts WHERE houseId=?", (house,)).fetchone()
+    row = house_store.layout(db, house)
     return json.loads(row[0]) if row else {"walls": [], "openings": [], "placements": []}
 
 
@@ -207,17 +163,11 @@ def read_layout(db, house):
     data.setdefault("roomOutlines", [])
     data["rooms"] = [
         dict(r)
-        for r in db.execute(
-            "SELECT roomId,name FROM rooms WHERE houseId=? ORDER BY rowid", (house,)
-        )
+        for r in house_store.rooms(db, house)
     ]
     data["placements"] = [
         dict(r)
-        for r in db.execute(
-            """SELECT itemId,x,y,angle,roomId,iconScale FROM furniture
-        WHERE houseId=? AND placed=1 AND removedAt IS NULL ORDER BY rowid""",
-            (house,),
-        )
+        for r in house_store.placements(db, house)
     ]
     for placement in data["placements"]:
         if placement["iconScale"] == 100:
@@ -226,19 +176,14 @@ def read_layout(db, house):
         if anchor and all(anchor.get(key) == placement[key] for key in ("x", "y", "roomId")):
             placement["openingId"] = anchor["openingId"]
     if "referenceSlots" in data:
-        active = {row[0] for row in db.execute(
-            "SELECT itemId FROM furniture WHERE houseId=? AND removedAt IS NULL", (house,)
-        )}
+        active = {row[0] for row in house_store.active_items(db, house)}
         data["referenceSlots"] = {
             key: item_id for key, item_id in data["referenceSlots"].items() if item_id in active
         }
     for opening in data["openings"]:
         if (
             opening.get("lockItemId")
-            and not db.execute(
-                "SELECT 1 FROM furniture WHERE houseId=? AND itemId=? AND removedAt IS NULL",
-                (house, opening["lockItemId"]),
-            ).fetchone()
+            and not house_store.active_item(db, house, opening["lockItemId"])
         ):
             opening.pop("lockItemId")
     return data
@@ -312,12 +257,9 @@ def store_rooms(db, house, rooms):
         key = identifier(room.get("roomId"), "roomId")
         check(key not in ids, "roomId", "重复房间")
         ids.add(key)
-        db.execute(
-            "INSERT INTO rooms VALUES (?,?,?) ON CONFLICT(houseId,roomId) DO UPDATE SET name=excluded.name",
-            (house, key, string(room.get("name"), "name")),
-        )
+        house_store.save_room(db, house, key, string(room.get("name"), "name"))
         if room["name"] == "客厅":
-            db.execute("INSERT OR IGNORE INTO living_rooms VALUES (?,?)", (house, key))
+            house_store.set_living_room(db, house, key)
 
 
 def write_layout(db, house, payload, replace_reference_slots=False):
@@ -332,10 +274,7 @@ def write_layout(db, house, payload, replace_reference_slots=False):
         slots = stored_layout(db, house).get("referenceSlots", {})
     if slots:
         data["referenceSlots"] = slots
-    db.execute(
-        "INSERT OR REPLACE INTO layouts VALUES (?,?)",
-        (house, json.dumps(data, ensure_ascii=False)),
-    )
+    house_store.save_layout(db, house, json.dumps(data, ensure_ascii=False))
     return read_layout(db, house)
 
 
@@ -372,9 +311,7 @@ def import_layout(house: str, payload: dict, request: Request):
     with transaction(True) as db:
         managed(db, request, house)
         target = read_layout(db, house)
-        existing_item = db.execute(
-            "SELECT 1 FROM furniture WHERE houseId=? AND removedAt IS NULL", (house,)
-        ).fetchone()
+        existing_item = house_store.has_items(db, house)
         check(
             not target["walls"] and not target["openings"] and not existing_item,
             "houseId",

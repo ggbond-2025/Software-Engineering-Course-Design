@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, requestId } from "../api/client";
-import { ErrorNotice, Field } from "../components/ui";
+import { Dialog, DuplicateRoomNotice, ErrorNotice, Field } from "../components/ui";
 
 export function HouseAccess({ info, onSession, section }) {
   const [inbox, setInbox] = useState([]);
@@ -8,6 +8,8 @@ export function HouseAccess({ info, onSession, section }) {
   const [gateway, setGateway] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [roomName, setRoomName] = useState("");
   const [revision, refresh] = useState(0);
   const claimRequest = useRef(null);
   const house = info.houseId,
@@ -62,6 +64,11 @@ export function HouseAccess({ info, onSession, section }) {
   }
   const send = (path, method, body) => api(path, { house, method, body });
   const label = info.houses.find((h) => h.houseId === house)?.name;
+  function closeRename() {
+    if (busy) return;
+    setRenaming(false);
+    setError("");
+  }
   return (
     <div className="access-page service-shell">
       {!section && <>
@@ -83,7 +90,7 @@ export function HouseAccess({ info, onSession, section }) {
         </button>
       </header>
       </>}
-      <ErrorNotice error={error} />
+      {!renaming && <ErrorNotice error={error} />}
       <fieldset disabled={busy}>
         {section!=="members" && <>
         <section>
@@ -139,6 +146,10 @@ export function HouseAccess({ info, onSession, section }) {
                 : "本屋尚未绑定网关"}
             </p>
           )}
+          {manage && <button type="button" onClick={() => {
+            setError("");
+            setRenaming(true);
+          }}>修改房屋名称</button>}
         </section>
         </>}
         {section!=="settings" && <>
@@ -232,6 +243,7 @@ export function HouseAccess({ info, onSession, section }) {
               <span key={r.roomId}>{r.name} </span>
             ))}
             <form
+              onReset={() => setRoomName("")}
               onSubmit={(e) =>
                 form(e, async (v) => {
                   const { data, version } = await api(base + "/layout", { house, withVersion: true });
@@ -245,13 +257,32 @@ export function HouseAccess({ info, onSession, section }) {
                 <input required name="roomId" />
               </Field>
               <Field label="房间名称">
-                <input required name="name" />
+                <input required name="name" onChange={(event) => setRoomName(event.target.value)} />
               </Field>
               <button>添加房间</button>
             </form>
+            <DuplicateRoomNotice name={roomName} rooms={info.rooms} />
           </section>
         )}
       </fieldset>
+      {renaming && manage && (
+        <Dialog title="修改房屋名称" close={closeRename}>
+          <form className="editor" onSubmit={(event) => form(event, async (values) => {
+            await send(base, "PATCH", values);
+            onSession(await api("session"));
+            setRenaming(false);
+          })}>
+            <Field label="房屋名称">
+              <input name="name" defaultValue={label} data-dialog-focus required />
+            </Field>
+            <ErrorNotice error={error} />
+            <footer>
+              <button type="button" onClick={closeRename} disabled={busy}>取消</button>
+              <button className="primary" disabled={busy}>保存名称</button>
+            </footer>
+          </form>
+        </Dialog>
+      )}
     </div>
   );
 }

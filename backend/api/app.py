@@ -11,17 +11,17 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api import automation, devices, gateways, guardian, houses, household
-from backend.services import control, environment, guardian as guard, strategy, journal, planning
 from backend.api.auth import router, session
-from backend.core.database import ROOT, initialize, new_id, save_type, transaction, types_by_id
-from backend.services.ledger import (
-    export_file,
-    import_file,
-    insert_item,
-    items,
-    rooms_by_id,
-    update_item,
+from backend.core.database import (
+    ROOT,
+    initialize,
+    new_id,
+    save_type,
+    transaction,
+    types_by_id,
 )
+from backend.models import gateway_store, ledger_store
+from backend.models.ledger_store import insert_item, items, rooms_by_id, update_item
 from backend.models.validation import (
     CATALOG,
     EDITABLE,
@@ -34,13 +34,16 @@ from backend.models.validation import (
     string,
     template,
 )
+from backend.services import environment, strategy, journal, planning
+from backend.services import guardian as guard
+from backend.services.ledger import export_file, import_file
 
 
 @asynccontextmanager
 async def lifespan(app):
     initialize()
     with transaction(True) as db:
-        db.execute("UPDATE gateways SET seen=0,codeHash=NULL,inventory=NULL")
+        gateway_store.reset_gateways(db)
 
     async def schedule():
         previous = time.time()
@@ -50,7 +53,7 @@ async def lifespan(app):
             with transaction(True) as db:
                 strategy.run_timers(db, previous, now)
                 planning.advance(db, previous, now)
-                control.advance(db)
+                strategy.advance(db)
                 environment.advance(db, now)
                 if now >= next_scan:
                     guard.advance(db, now)
@@ -66,7 +69,7 @@ async def lifespan(app):
         await asyncio.gather(worker, return_exceptions=True)
 
 
-app = FastAPI(title="栖居 · 家具库与台账", version="1.0-alpha.1", lifespan=lifespan)
+app = FastAPI(title="栖居 · 家具库与台账", version="1.0.0", lifespan=lifespan)
 
 app.include_router(router)
 app.include_router(houses.router)
@@ -151,10 +154,7 @@ def add_item(payload: dict, request: Request):
         house = session(db, request, True)["houseId"]
         fields(payload, (*EDITABLE, "note", "typeId"), "item")
         key = string(payload.get("typeId"), "typeId")
-        kind = db.execute(
-            "SELECT kind FROM furniture_types WHERE houseId=? AND typeId=? AND typeId NOT IN (SELECT typeId FROM retired_types WHERE houseId=?)",
-            (house, key, house),
-        ).fetchone()
+        kind = ledger_store.active_type(db, house, key)
         check(kind is not None, "typeId", "当前房屋找不到该模板")
         values = item_values(payload, defaults=True)
         validate_room(db, house, values)
@@ -200,7 +200,7 @@ def rename_item(item_id: str, payload: dict, request: Request):
         previous = {'name': item['name'], 'note': item.get('note', '')}
         if previous != {'name': name, 'note': note}:
             check(previous == payload.get('previous'), 'name', '名称或备注已变更，请取消编辑后核对最新内容', 409)
-            db.execute('UPDATE furniture SET name=?,note=? WHERE houseId=? AND itemId=?', (name, note, house, item_id))
+            ledger_store.rename_item(db, house, item_id, name, note)
             detail = '修改备注 · ' + name if name == item['name'] else '重命名 · ' + item['name'] + ' → ' + name
             journal.record(db, house, info['username'], 'management', detail, device=item['deviceId'])
         return items(db, house, item_id=item_id)[0]
@@ -211,11 +211,7 @@ def remove_item(item_id: str, request: Request):
     with transaction(True) as db:
         house = session(db, request, True)["houseId"]
         devices.forget(db, house, item_id)
-        result = db.execute(
-            """UPDATE furniture SET removedAt=CURRENT_TIMESTAMP WHERE houseId=?
-                               AND itemId=? AND removedAt IS NULL""",
-            (house, item_id),
-        )
+        result = ledger_store.remove_item(db, house, item_id)
         check(result.rowcount == 1, "itemId", "当前房屋找不到该物品", 404)
         journal.record(db, house, session(db, request)['username'], 'management', '删除物品 · ' + item_id)
         return Response(status_code=204)

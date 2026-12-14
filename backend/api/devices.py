@@ -3,26 +3,23 @@ import time
 
 from fastapi import APIRouter, Request, Response
 
-from backend.services import assistant, control, strategy, journal
-from backend.models import control_store as store
 from backend.api.auth import session
-from backend.services.control import allowed, device_row, listed, ready
-from backend.models.control_store import DEVICE, ROUTE, route
-from backend.core.database import new_id, transaction
 from backend.api.gateways import LEASE, bind, connected, consume, new_station, simulation_host
-from backend.api.houses import audit
-from backend.services.ledger import insert_item
+from backend.core.database import new_id, transaction
+from backend.models import control_store as store
+from backend.models import gateway_store
+from backend.models.access_store import audit
+from backend.models.control_store import route
+from backend.models.ledger_store import insert_item
 from backend.models.validation import CATALOG, check, identifier
+from backend.services import access, assistant, control, strategy, journal
+from backend.services.control import allowed, device_row, listed, ready
 
 router = APIRouter(prefix="/api")
 
 
 def binding(db, house):
-    return db.execute(
-        """SELECT b.*,g.inventory,g.seen FROM bindings b JOIN gateways g ON g.id=b.gatewayId
-        WHERE b.houseId=? AND b.active=1""",
-        (house,),
-    ).fetchone()
+    return gateway_store.binding(db, house)
 
 
 def view(db, house, user):
@@ -33,6 +30,7 @@ def view(db, house, user):
             continue
         r = route(db, house, row["deviceId"])
         last = store.last_state(db, house, row["deviceId"])
+        verified = ready(r)
         result.append(
             dict(
                 deviceId=row["deviceId"],
@@ -45,7 +43,8 @@ def view(db, house, user):
                 enabled=bool(row["enabled"]),
                 mapping=r["id"] if r else None,
                 childId=r["childId"] if r else None,
-                ready=ready(r),
+                ready=verified,
+                processing=bool(verified and store.pending_command(db, house, row["deviceId"], r)),
                 online=bool(listed(r)),
                 capabilities=caps,
                 confirmedAt=last["at"] if last else None,
@@ -67,18 +66,7 @@ def devices(request: Request):
 @router.get("/devices/{device}/state-logs")
 def history(device: str, request: Request):
     with transaction() as db:
-        info = session(db, request)
-        house = info["houseId"]
-        caps = allowed(db, device_row(db, house, device), info["username"])
-        check(caps, "role", "无权查看设备历史", 403)
-        return [
-            dict(
-                at=r["at"],
-                source=r["source"],
-                values={k: v for k, v in json.loads(r["state"]).items() if k in caps},
-            )
-            for r in store.state_history(db, house, device)
-        ]
+        return access.state_history(db, session(db, request), device)
 
 
 @router.post("/devices/{device}/commands")
@@ -102,7 +90,7 @@ def receipt(device: str, rid: str, request: Request):
         check(
             set(json.loads(cmd["data"])) <= caps.keys(), "role", "操作权限已撤回", 403
         )
-        return {"status": cmd["status"], "id": cmd["id"]}
+        return control.command_result(cmd)
 
 
 @router.post("/gateway/{gid}/report")
@@ -118,17 +106,9 @@ def report(gid: str, payload: dict, request: Request):
 def candidates(db, b, child):
     types = [
         r[0]
-        for r in db.execute(
-            "SELECT typeId FROM furniture_types WHERE houseId=? AND kind='device' AND icon=? AND typeId NOT IN (SELECT typeId FROM retired_types WHERE houseId=?)",
-            (b["houseId"], child["type"], b["houseId"]),
-        )
+        for r in gateway_store.templates(db, b["houseId"], child["type"])
     ]
-    rows = db.execute(
-        DEVICE
-        + """ WHERE d.houseId=? AND f.removedAt IS NULL AND t.icon=? AND NOT EXISTS
-        (SELECT 1 FROM mappings m WHERE m.binding=? AND m.deviceId=d.deviceId)""",
-        (b["houseId"], child["type"], b["id"]),
-    )
+    rows = gateway_store.available_devices(db, b["houseId"], child["type"], b["id"])
     return types, [
         dict(deviceId=r["deviceId"], name=r["name"], note=r["note"], roomId=r["roomId"]) for r in rows
     ]
@@ -154,10 +134,7 @@ def attach(db, b, child, device, type_id):
             ),
         )
     key = new_id("map")
-    db.execute(
-        "INSERT INTO mappings(id,binding,childId,deviceId) VALUES (?,?,?,?)",
-        (key, b["id"], child["childId"], device),
-    )
+    gateway_store.map_device(db, key, b["id"], child["childId"], device)
     audit(db, b["houseId"], "mapping", key, device)
     return device
 
@@ -170,20 +147,11 @@ def scan(db, house, *, register=True):
     children = []
     for c in json.loads(b["inventory"]):
         args = (b["id"], c["childId"])
-        linked = db.execute(
-            """SELECT m.id AS mapping,m.deviceId,f.name AS itemName
-               FROM mappings m JOIN devices d ON d.houseId=? AND d.deviceId=m.deviceId
-               JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId
-               WHERE m.binding=? AND m.childId=?""",
-            (house, *args),
-        ).fetchone()
+        linked = gateway_store.linked_device(db, house, *args)
         if linked:
             children.append(dict(c, **dict(linked)))
             continue
-        removed = db.execute(
-            "SELECT 1 FROM deleted_children WHERE houseId=? AND gatewayId=? AND childId=?",
-            (house, b["gatewayId"], c["childId"]),
-        ).fetchone()
+        removed = gateway_store.deleted(db, house, b["gatewayId"], c["childId"])
         types, items = candidates(db, b, c)
         if register and not removed and len(types) == 1 and not items:
             device = attach(db, b, c, None, types[0])
@@ -197,7 +165,7 @@ def scan(db, house, *, register=True):
             candidates=items,
             reassign=[
                 dict(deviceId=r["deviceId"], mapping=r["id"])
-                for r in db.execute(ROUTE + " AND b.id=?", (b["id"],))
+                for r in gateway_store.routes(db, b["id"])
                 if device_row(db, house, r["deviceId"])["icon"] == c["type"]
             ],
         )
@@ -246,13 +214,13 @@ def simulate(payload: dict, request: Request):
                 continue
             mapped = route(db, house, device)
             if mapped and mapped["childId"] not in online:
-                if db.execute("SELECT 1 FROM simulator_targets WHERE mapping=? AND pending=1", (mapped["id"],)).fetchone():
+                if gateway_store.pending_target(db, mapped['id']):
                     continue
                 if mapped["id"] not in replace:
                     skipped += 1
                     continue
                 # 仅替换本屋已明确离线的映射。旧指令不能转发到新设备。
-                db.execute("DELETE FROM mappings WHERE id=?", (mapped["id"],))
+                gateway_store.unmap(db, mapped["id"])
                 audit(db, house, "mapping", mapped["id"], None)
                 replaced += 1
                 mapped = None
@@ -260,7 +228,7 @@ def simulate(payload: dict, request: Request):
                 attach(db, b, {"childId": new_id("sim-device")}, device, None)
                 added += 1
             key = mapped["id"] if mapped else route(db, house, device)["id"]
-            db.execute("INSERT OR IGNORE INTO simulator_targets VALUES (?,?)", (key, int(not mapped)))
+            gateway_store.track_target(db, key, int(not mapped))
         message = f"接入模拟电器：新增 {added} 台，其中替换离线关联 {replaced} 台，跳过 {skipped} 台"
         journal.record(db, house, info["username"], "management", message)
         return {"added": added, "skipped": skipped, "replaced": replaced, "gatewayId": b["gatewayId"]}
@@ -283,10 +251,7 @@ def identify(payload: dict, request: Request):
         )
         check(child, "childId", "当前清单找不到此电器", 409)
         key = (house, b["gatewayId"], child["childId"])
-        removed = db.execute(
-            "SELECT 1 FROM deleted_children WHERE houseId=? AND gatewayId=? AND childId=?",
-            key,
-        ).fetchone()
+        removed = gateway_store.deleted(db, *key)
         types, items = candidates(db, b, child)
         dev = payload.get("deviceId")
         type_id = payload.get("typeId") or (types[0] if len(types) == 1 else None)
@@ -303,18 +268,12 @@ def identify(payload: dict, request: Request):
             409,
         )
         check(
-            not db.execute(
-                "SELECT 1 FROM mappings WHERE binding=? AND childId=?",
-                (b["id"], child["childId"]),
-            ).fetchone(),
+            not gateway_store.mapped(db, b["id"], child["childId"]),
             "childId",
             "已指认",
             409,
         )
-        db.execute(
-            "DELETE FROM deleted_children WHERE houseId=? AND gatewayId=? AND childId=?",
-            key,
-        )
+        gateway_store.restore_child(db, *key)
         device = attach(db, b, child, dev, type_id)
         journal.record(db, house, session(db, request)['username'], 'management', '指认设备', device=device)
         return {'deviceId': device}
@@ -356,18 +315,12 @@ def remap(payload: dict, request: Request):
             "设备类型不匹配",
         )
         check(
-            not db.execute(
-                "SELECT 1 FROM deleted_children WHERE houseId=? AND gatewayId=? AND childId=?",
-                (house, b["gatewayId"], child["childId"]),
-            ).fetchone(),
+            not gateway_store.deleted(db, house, b["gatewayId"], child["childId"]),
             "childId",
             "该目标已被明确删除",
             409,
         )
-        target = db.execute(
-            "SELECT id FROM mappings WHERE binding=? AND childId=?",
-            (b["id"], child["childId"]),
-        ).fetchone()
+        target = gateway_store.mapping(db, b["id"], child["childId"])
         if target or "targetMapping" in payload:
             check(
                 payload.get("targetMapping") == (target[0] if target else None),
@@ -376,9 +329,9 @@ def remap(payload: dict, request: Request):
                 409,
             )
         if target:
-            db.execute("DELETE FROM mappings WHERE id=?", (target[0],))
+            gateway_store.unmap(db, target[0])
             audit(db, house, "mapping", target[0], None)
-        db.execute("DELETE FROM mappings WHERE id=?", (old["id"],))
+        gateway_store.unmap(db, old["id"])
         audit(db, house, "mapping", old["id"], None)
         attach(db, b, child, dev, None)
         journal.record(db, house, session(db, request)['username'], 'management', '重新指认设备', device=dev)
@@ -386,29 +339,21 @@ def remap(payload: dict, request: Request):
 
 
 def forget(db, house, item):
-    row = db.execute(
-        "SELECT deviceId FROM devices WHERE houseId=? AND itemId=?", (house, item)
-    ).fetchone()
+    row = gateway_store.device(db, house, item)
     if row:
         audit(db, house, "removed-device", item, row[0])
         r = route(db, house, row[0])
         if r:
-            db.execute(
-                "INSERT OR IGNORE INTO deleted_children VALUES (?,?,?)",
-                (house, r["gatewayId"], r["childId"]),
-            )
-            db.execute("DELETE FROM mappings WHERE id=?", (r["id"],))
+            gateway_store.remember_deleted(db, house, r["gatewayId"], r["childId"])
+            gateway_store.unmap(db, r["id"])
             audit(db, house, "mapping", r["id"], None)
 
 
 def detach(db, house):
     b = binding(db, house)
     if b:
-        db.execute("UPDATE bindings SET active=0 WHERE id=?", (b["id"],))
-        db.execute(
-            "UPDATE commands SET status='denied' WHERE binding=? AND status='pending'",
-            (b["id"],),
-        )
+        gateway_store.deactivate(db, b["id"])
+        gateway_store.deny_pending(db, b["id"])
         audit(db, house, "binding", b["id"], None)
 
 

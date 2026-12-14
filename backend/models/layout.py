@@ -27,7 +27,7 @@ def geometry(db, house, payload):
     ]:
         rows = payload.get(group, [])
         check(isinstance(rows, list), group, "应为列表")
-        for row in rows:
+        for index, row in enumerate(rows, 1):
             fields(row, allowed, group)
             if group == "walls":
                 key = identifier(row.get("id"), "id")
@@ -40,7 +40,7 @@ def geometry(db, house, payload):
                 check(
                     key not in openings and walls.get(identifier(row.get("wallId"), "wallId"), False),
                     "wallId",
-                    "门窗或墙体引用无效",
+                    f"第 {index} 条门窗的编号重复或墙体引用无效",
                 )
                 openings[key] = row.get("type")
                 if "width" in row:
@@ -59,16 +59,16 @@ def geometry(db, house, payload):
                         WHERE f.houseId=? AND itemId=? AND removedAt IS NULL AND c.key='locked'""",
                         (house, row["lockItemId"]),
                     ).fetchone()
-                    check(lock and row["type"] == "door", "lockItemId", "门锁引用无效")
+                    check(lock and row["type"] == "door", "lockItemId", f"第 {index} 条门窗的门锁引用无效")
                     check(
                         row["lockItemId"] not in locks,
                         "lockItemId",
-                        "门锁已配给其他门",
+                        f"第 {index} 条门窗的门锁已配给其他门",
                     )
                     locks.add(row["lockItemId"])
             else:
                 key = identifier(row.get("itemId"), "itemId")
-                check(key not in placed, "itemId", "物品重复布放")
+                check(key not in placed, "itemId", f"第 {index} 条布放的物品重复")
                 placed.add(key)
                 for field in ("x", "y", "angle"):
                     value = number(row.get(field), field)
@@ -88,7 +88,7 @@ def geometry(db, house, payload):
                         (house, key),
                     ).fetchone()
                     check(curtain and openings.get(opening) == "window" and opening not in curtain_windows,
-                          "openingId", "窗帘应挂在尚未配置窗帘的窗户上")
+                          "openingId", f"第 {index} 条布放的窗帘应挂在尚未配置窗帘的窗户上")
                     curtain_windows.add(opening)
                 check(
                     room is None
@@ -97,14 +97,14 @@ def geometry(db, house, payload):
                         (house, room),
                     ).fetchone(),
                     "roomId",
-                    "房间不存在",
+                    f"第 {index} 条布放引用的房间不存在",
                 )
                 updated = db.execute(
                     """UPDATE furniture SET x=?,y=?,angle=?,roomId=?,placed=1,iconScale=?
                     WHERE houseId=? AND itemId=? AND removedAt IS NULL""",
                     (row["x"], row["y"], row["angle"], room, scale, house, key),
                 )
-                check(updated.rowcount, "itemId", "物品引用无效")
+                check(updated.rowcount, "itemId", f"第 {index} 条布放的物品引用无效")
         if group == "placements" and group in payload:
             db.execute(
                 """UPDATE furniture SET placed=0 WHERE houseId=? AND placed=1 AND removedAt IS NULL

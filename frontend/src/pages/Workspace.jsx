@@ -249,8 +249,10 @@ export function Workspace({ info, onSession }) {
         body: data,
       },
     );
-    setLedgerOpen(true);
-    if (!ledgerOpen) setFilters(emptyFilters);
+    if (!modal.fromMap) {
+      setLedgerOpen(true);
+      if (!ledgerOpen) setFilters(emptyFilters);
+    }
     refresh("已保存「" + result.name + "」");
   }
   async function placeTemplate(spec, point) {
@@ -387,6 +389,7 @@ export function Workspace({ info, onSession }) {
                     await call("furniture/" + encodeURIComponent(item.itemId), {
                       method: "DELETE",
                     });
+                    if (mapItem === item.itemId) selectMap("");
                     refresh("已删除「" + item.name + "」");
                   })
                 }
@@ -610,6 +613,8 @@ export function Workspace({ info, onSession }) {
             placement={placement}
             onPlaceTemplate={placeTemplate}
             onPlaceItem={placeItem}
+            onEditItem={(item, spec) => setModal({ view: "item", item, spec, fromMap: true })}
+            onDeleteItem={(item) => setModal({ view: "delete", item })}
             cancelPlacement={() => setPlacement(null)}
             busy={busy}
             feedback={!ledgerOpen && feedback}

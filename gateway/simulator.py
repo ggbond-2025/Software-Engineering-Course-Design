@@ -12,8 +12,7 @@ from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener, urlopen
 from uuid import uuid4
 
-from backend.models.validation import CATALOG, REGISTRY, Problem
-from backend.services.control import values_ok
+from backend.models.validation import CATALOG, REGISTRY, Problem, values_ok
 
 from .identity import gateway_key
 

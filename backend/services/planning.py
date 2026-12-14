@@ -4,10 +4,12 @@ from datetime import datetime, timedelta
 import json
 import time
 
+from backend.models import plan_store
 from backend.core.database import new_id
 from backend.models import control_store as store
 from backend.models.validation import check, number, string, Problem
-from backend.services import control, journal, priority, strategy
+from backend.models import control_rules as priority
+from backend.services import control, journal, strategy
 from backend.services.learning import LOCAL
 
 LABELS = {'scene': '场景计划', 'reserve': '设备预约', 'countdown': '关机倒计时'}
@@ -38,17 +40,15 @@ def restore_schedules(db, house, data):
     # 同屋快照只恢复场景计划。已处理的轮次、当前离家状态和设备预约不回滚。
     now = time.time()
     if 'plans' not in data:
-        db.execute("""UPDATE household_plans SET due=NULL,revision=revision+1 WHERE houseId=? AND kind='scene'
-            AND target IN (SELECT id FROM retired_scenes) AND due IS NOT NULL""", (house,))
+        plan_store.cancel_retired(db, house)
         return
-    db.execute("""UPDATE household_plans SET due=NULL,revision=revision+1 WHERE houseId=?
-                  AND kind='scene' AND due IS NOT NULL""", (house,))
+    plan_store.cancel_scenes(db, house)
     versions = {s['id']: s['version'] for s in data['scenes']}
     for plan in data['plans']:
         scene = store.active_scene(db, house, plan['target'])
         if not scene or store.role(db, house, plan['username']) != 'admin':
             continue
-        last = db.execute('SELECT MAX(scheduled) FROM plan_occurrences WHERE planId=?', (plan['id'],)).fetchone()[0]
+        last = plan_store.last_occurrence(db, plan['id'])[0]
         due, original, once = plan['due'], plan['original'], plan['onceActions']
         if due <= now or last is not None and original <= last:
             due = original = next_slot(plan, max(now, original, last or 0))
@@ -59,14 +59,11 @@ def restore_schedules(db, house, data):
                 override['version'] = scene['version']
                 once = json.dumps(override)
         # 计划取消后仍保留原记录，版本号始终向前推进。
-        db.execute("""UPDATE household_plans SET due=?,original=?,pausedUntil=?,onceActions=?,revision=revision+1
-                      WHERE houseId=? AND id=? AND kind='scene'""",
-                   (due, original, plan['pausedUntil'], once, house, plan['id']))
+        plan_store.restore_scene(db, due, original, plan['pausedUntil'], once, house, plan['id'])
 
 
 def check_booking(db, house, target, start, end, key):
-    conflict = db.execute("""SELECT 1 FROM household_plans WHERE houseId=? AND target=? AND kind='reserve'
-        AND id<>? AND due IS NOT NULL AND start<? AND end>?""", (house, target, key, end, start)).fetchone()
+    conflict = plan_store.overlap(db, house, target, key, end, start)
     check(not conflict, 'time', '该设备在这个时段已有预约', 409)
 
 
@@ -99,7 +96,7 @@ def create(db, info, body):
     key = string(body.get('requestId'), 'requestId') if body.get('requestId') else new_id('plan')
     check(key.isascii() and key.replace('-', '').isalnum() and len(key) <= 100, 'requestId', '计划编号无效')
     params = request_params(kind, body)
-    prior = db.execute('SELECT * FROM household_plans WHERE id=?', (key,)).fetchone()
+    prior = plan_store.find(db, key)
     if prior:
         check((prior['houseId'], prior['username'], prior['kind'], prior['target']) == (house, user, kind, target),
               'requestId', '该请求编号已使用', 409)
@@ -132,10 +129,8 @@ def create(db, info, body):
             control.values_ok(caps, {'power': False}, True)
             start = now
             due = now + params['seconds']
-            check(not db.execute("""SELECT 1 FROM household_plans WHERE houseId=? AND target=?
-                AND kind='countdown' AND due IS NOT NULL""", (house, target)).fetchone(), 'target', '该设备已有倒计时', 409)
-    db.execute('''INSERT INTO household_plans(id,houseId,username,kind,target,start,end,weekdays,due,original,mapping,requestParams)
-                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''', (key, house, user, kind, target, start, end, json.dumps(days), due, due, mapping, json.dumps(params)))
+            check(not plan_store.has_countdown(db, house, target), 'target', '该设备已有倒计时', 409)
+    plan_store.create(db, key, house, user, kind, target, start, end, json.dumps(days), due, mapping, json.dumps(params))
     journal.record(db, house, user, 'plan', '创建' + LABELS[kind] + ' · ' + name, device=target if mapping else None)
     return {'id': key}
 
@@ -173,16 +168,14 @@ def run(db, plan, now, skipped=None):
                 status, detail = 'ok', '预约结束'
         except Problem as problem:
             status, detail = 'denied', str(problem)
-    db.execute('INSERT INTO plan_occurrences VALUES (?,?,?,?,?,?)',
-               (plan['id'], plan['original'], now, status, detail, link))
+    plan_store.record_occurrence(db, plan['id'], plan['original'], now, status, detail, link)
     journal.record(db, house, user, 'plan', title + ' · ' + detail, status, device, link)
     following = next_slot(plan, max(now, plan['original'])) if kind == 'scene' else None
-    db.execute('''UPDATE household_plans SET due=?,original=?,revision=revision+1,onceActions=NULL WHERE id=?''',
-               (following, following, plan['id']))
+    plan_store.advance(db, following, plan['id'])
 
 
 def advance(db, after, now):
-    for plan in db.execute('SELECT * FROM household_plans WHERE due<=? ORDER BY due,id', (now,)).fetchall():
+    for plan in plan_store.due_plans(db, now):
         skip = None
         if plan['due'] <= after:
             skip = '服务停机期间错过，已跳过'
@@ -193,7 +186,7 @@ def advance(db, after, now):
 
 def change(db, info, key, body):
     house, user = info['houseId'], info['username']
-    plan = db.execute('SELECT * FROM household_plans WHERE houseId=? AND id=?', (house, key)).fetchone()
+    plan = plan_store.house_plan(db, house, key)
     check(plan and plan['due'] and plan['revision'] == body.get('revision'), 'plan', '计划已更新，请刷新后重试', 409)
     check(info['role'] == 'admin' or plan['username'] == user and plan['kind'] != 'scene', 'role', '没有管理权限', 403)
     action = body.get('action')
@@ -241,8 +234,7 @@ def change(db, info, key, body):
             end = due
             check_booking(db, house, plan['target'], plan['start'], end, key)
         message = '延长'
-    db.execute('''UPDATE household_plans SET due=?,end=?,pausedUntil=?,onceActions=?,revision=revision+1 WHERE id=?''',
-               (due, end, pause, once, key))
+    plan_store.change(db, due, end, pause, once, key)
     journal.record(db, house, user, 'plan', message + LABELS[plan['kind']], device=plan['target'] if plan['mapping'] else None)
     return {'updated': True}
 
@@ -252,7 +244,7 @@ def agenda(db, info):
     admin = info['role'] == 'admin'
     now = time.time()
     items = []
-    for row in db.execute('SELECT * FROM household_plans WHERE houseId=? AND due IS NOT NULL ORDER BY due', (house,)):
+    for row in plan_store.agenda(db, house):
         plan = dict(row)
         plan.pop('requestParams')
         target = plan['target']

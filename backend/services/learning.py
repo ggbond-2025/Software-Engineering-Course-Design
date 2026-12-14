@@ -7,6 +7,7 @@ from itertools import combinations
 import json
 import time
 
+from backend.models import learning_store
 from backend.models import control_store as store
 from backend.models.validation import check
 from backend.services import control, journal, strategy
@@ -22,9 +23,7 @@ def signature(actions):
 
 
 def sessions(db, house, now):
-    rows = db.execute("""SELECT * FROM commands WHERE houseId=? AND created>=? AND status='ok'
-        AND confirmedAt IS NOT NULL AND timedOutAt IS NULL AND source IN ('manual','assistant')
-        ORDER BY username,created,rowid""", (house, now - HORIZON))
+    rows = learning_store.confirmed_commands(db, house, now - HORIZON)
     current = []
     devices = {}
     for row in rows:
@@ -61,9 +60,8 @@ def discover(db, house):
         if 2 < len(sequence) <= 12:
             for pair in combinations(sequence, 2):
                 groups[(first['username'], signature(pair))][day] = first
-    existing = {signature(json.loads(row['actions'])) for row in db.execute(
-        'SELECT actions FROM scenes WHERE houseId=? AND id NOT IN (SELECT id FROM retired_scenes)', (house,))}
-    reviews = {r['fingerprint']: r for r in db.execute('SELECT * FROM learned_reviews WHERE houseId=?', (house,))}
+    existing = {signature(json.loads(row['actions'])) for row in learning_store.scene_actions(db, house)}
+    reviews = {r['fingerprint']: r for r in learning_store.reviews(db, house)}
     results, covered = [], []
     qualified = defaultdict(dict)
     for (_, key), rows in groups.items():
@@ -107,7 +105,7 @@ def review(db, house, user, key, payload):
             saved = store.active_scene(db, house, scene['id'])
             check(json.loads(saved['actions']) != definition.get('actions'), 'scene', '相同动作已保存', 409)
         scene_id = strategy.save_scene(db, house, user, definition)['id']
-    db.execute('INSERT OR REPLACE INTO learned_reviews VALUES (?,?,?,?,?)', (house, key, action, time.time(), scene_id))
+    learning_store.save_review(db, house, key, action, time.time(), scene_id)
     title = {'save': '采纳并创建场景', 'ignore': '忽略场景建议', 'later': '明天再看场景建议'}[action]
     journal.record(db, house, user, 'assistant', title + ' · ' + proposal['name'], link=scene_id)
     return {'id': scene_id}

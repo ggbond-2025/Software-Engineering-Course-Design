@@ -1,14 +1,21 @@
 import React, { useEffect, useState } from "react";
 import { api, requestId } from "../api/client";
 import { observeVisible } from "../stores/useDevices";
+import { mismatchMessage } from "./deviceFeedback";
 import { ErrorNotice, Field } from "./ui";
 
 const commandLabels = {
   pending: "等待设备回报", sent: "等待设备回报", ok: "设备已确认",
   denied: "已拦截", failed: "设备拒绝执行", timeout: "超时未确认",
+  mismatch: "已记录实际状态，未达到目标",
 };
 
 import { SpatialMap } from "./SpatialMap";
+
+function commandMessage(result, registry) {
+  if (result.status === "mismatch") return mismatchMessage(result.values, result.confirmedValues, registry);
+  return commandLabels[result.status];
+}
 
 export function Assistant({ house, devices, registry, onSelect, go }) {
   const [target, setTarget] = useState("");
@@ -26,14 +33,14 @@ export function Assistant({ house, devices, registry, onSelect, go }) {
       try {
         const result = await api("devices/" + pending.device + "/commands/" + pending.requestId, { house });
         if (!active) return;
-        setNotice(commandLabels[result.status]);
+        setNotice(commandMessage(result, registry));
         if (!["pending", "sent"].includes(result.status)) setPending(null);
       } catch (failure) {
         if (active) { setError(failure.message); setPending(null); }
       }
     }, 500);
     return () => { active = false; stop(); };
-  }, [pending, house]);
+  }, [pending, house, registry]);
   useEffect(() => {
     if (!expanded) return;
     let active = true;
@@ -111,7 +118,7 @@ export function Assistant({ house, devices, registry, onSelect, go }) {
       const result = await api("assistant/commands", { house, method: "POST",
         body: { deviceId: device.deviceId, requestId: id, values } });
       onSelect(device.deviceId);
-      setNotice(commandLabels[result.status]);
+      setNotice(commandMessage(result, registry));
       if (["pending", "sent"].includes(result.status)) setPending({ device: device.deviceId, requestId: id });
     });
   }
@@ -120,7 +127,7 @@ export function Assistant({ house, devices, registry, onSelect, go }) {
     return act(async () => {
       const result = await api("assistant/preferences/" + device, { house, method: "POST", body });
       setPreferences(await api("assistant/preferences", { house }));
-      setNotice(result.updated ? "已保存本人的亮度偏好" : result.status === "rejected" ? "已拒绝建议" : commandLabels[result.status]);
+      setNotice(result.updated ? "已保存本人的亮度偏好" : result.status === "rejected" ? "已拒绝建议" : commandMessage(result, registry));
       if (result.id) onSelect(device);
     });
   }

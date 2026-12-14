@@ -2,6 +2,7 @@ import time
 
 from fastapi import APIRouter, Request
 
+from backend.models import journal_store
 from backend.api.auth import session
 from backend.core.database import transaction
 from backend.models.validation import check
@@ -54,8 +55,7 @@ def briefing(request: Request):
     with transaction() as db:
         info = session(db, request)
         now = time.time()
-        read = db.execute('SELECT seenAt FROM briefing_reads WHERE houseId=? AND username=?',
-                          (info['houseId'], info['username'])).fetchone()
+        read = journal_store.briefing_read(db, info['houseId'], info['username'])
         since = read[0] if read else now - 86400
         recent = journal.history(db, info, dict(category='', actor='', room='', device='',
                                                  status='', since=since, until=now, offset=0))
@@ -68,7 +68,5 @@ def mark_briefing(payload: dict, request: Request):
         info = session(db, request)
         cutoff = payload.get('asOf')
         check(type(cutoff) in (float, int) and 0 < cutoff <= time.time(), 'asOf', '请重新加载简报')
-        db.execute('''INSERT INTO briefing_reads(houseId,username,seenAt) VALUES(?,?,?)
-                      ON CONFLICT(houseId,username) DO UPDATE SET seenAt=max(seenAt, excluded.seenAt)''',
-                   (info['houseId'], info['username'], cutoff))
+        journal_store.mark_read(db, info['houseId'], info['username'], cutoff)
         return {'seenAt': cutoff}

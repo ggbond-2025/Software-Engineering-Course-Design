@@ -128,6 +128,7 @@ def initialize():
         if "at" not in sample_columns:
             db.execute("ALTER TABLE samples ADD COLUMN at REAL")
         for table, additions in {
+            "access_changes": {"operator": "TEXT", "createdAt": "REAL", "result": "TEXT"},
             "scene_runs": {
                 "source": "TEXT", "created": "REAL", "definition": "TEXT",
                 "rejection": "TEXT", "firstStatus": "TEXT", "firstFinishedAt": "REAL",

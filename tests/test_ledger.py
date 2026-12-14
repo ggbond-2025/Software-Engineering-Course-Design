@@ -59,7 +59,7 @@ class LedgerTests(unittest.TestCase):
 
     def test_appendix_c_imports_the_exported_desk(self):
         root = Path(__file__).resolve().parents[1]
-        guide = root / "docs/03-详细设计说明书（第一轮）.docx"
+        guide = root / "docs/开发设计/03-详细设计说明书（第一轮）.docx"
         with ZipFile(guide) as archive:
             body = ElementTree.fromstring(archive.read("word/document.xml"))
         w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"

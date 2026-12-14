@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Grid2X2, MousePointer2, Move, Redo2, Undo2 } from "lucide-react";
 import { api, requestId } from "../api/client";
-import { Art, Dialog, ErrorNotice, Field } from "./ui";
+import { Art, Dialog, DuplicateRoomNotice, ErrorNotice, Field } from "./ui";
 import { Control } from "./Devices";
 import { connectionLabel } from "./DeviceIdentification";
 import { closedPoints, containsPoint, nearestWall, outlineShape, outlineWalls, overlaps, roomShapes } from "./floorGeometry";
@@ -89,7 +89,7 @@ function ReferenceOptions({ preview, choices, change, rooms, placements }) {
 
 export function HouseLayout({
   info, devices, onChange, revision, editing, selected, onSelect, types, registry,
-  preview, placement, onPlaceTemplate, onPlaceItem, cancelPlacement, busy,
+  preview, placement, onPlaceTemplate, onPlaceItem, onEditItem, onDeleteItem, cancelPlacement, busy,
   feedback, navigation, step, renderIdentification,
   onRoomFocus, focusedRoom, onLayoutRoomsChange,
 }) {
@@ -106,10 +106,8 @@ export function HouseLayout({
   const [start, setStart] = useState(null);
   const [hover, setHover] = useState(null);
   const [wallChain, setWallChain] = useState([]);
-  const [room, setRoom] = useState("");
   const [roomName, setRoomName] = useState("");
   const [naming, setNaming] = useState(null);
-  const [chooseExistingRoom, setChooseExistingRoom] = useState(false);
   const [object, setObject] = useState(null);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -170,7 +168,6 @@ export function HouseLayout({
     setWallChain([]);
     setObject(null);
     setNaming(null);
-    setChooseExistingRoom(false);
     dragging.current = null;
   }, [editing, step]);
   useEffect(() => { if (placement) map.current?.focus(); }, [placement]);
@@ -252,7 +249,6 @@ export function HouseLayout({
       setLayout(result.data);
       setHistory({ back: [...history.back.slice(-29), layout], forward: [] });
       setView(defaultView);
-      setRoom("");
       setRoomName("");
       chooseTool("select");
       pickGeometry("", "");
@@ -303,7 +299,6 @@ export function HouseLayout({
   const item = items.find((entry) => entry.itemId === selected && (furnitureEditing || onMap(entry.itemId)));
   const itemType = types.find((type) => type.typeId === item?.typeId);
   const device = devices.find((entry) => entry.itemId === item?.itemId);
-  const roomChoices = layout.rooms.filter((entry) => !rooms.some((shape) => shape.roomId === entry.roomId));
   const defaultRoomName = "房间 " + (layout.rooms.length + 1);
   const sampleIds = new Set(Object.values(activeLayout.referenceSlots ?? {}));
   const anchoredLocks = new Set([...pairedLocks]
@@ -388,7 +383,7 @@ export function HouseLayout({
   }
 
   async function saveRoom(ids, walls) {
-    const roomId = room || requestId();
+    const roomId = requestId();
     const record = { roomId, name: roomName.trim() || defaultRoomName };
     const shape = outlineShape({ wallIds: ids }, walls);
     if (rooms.some((entry) => shape.tiles.some((tile) => entry.tiles.some((other) => overlaps(other, tile))))) {
@@ -397,12 +392,11 @@ export function HouseLayout({
     }
     if (await save({
       ...layout,
-      rooms: room ? layout.rooms : [...layout.rooms, record],
+      rooms: [...layout.rooms, record],
       walls,
       roomOutlines: [...layout.roomOutlines, { roomId, wallIds: ids }],
     }, "已绘制房间")) {
       setTool("select");
-      setRoom("");
       setRoomName("");
       setWallChain([]);
       pickGeometry("room", roomId);
@@ -660,7 +654,7 @@ export function HouseLayout({
   else if (drawing && (tool === "door" || tool === "window")) mapHint = "点击墙体放置门窗";
   return (
     <>
-      <aside className="library-rail rail" aria-label="房屋工具与家具库">
+      <aside className={editing ? "library-rail rail editor-rail" : "library-rail rail"} aria-label="房屋工具与家具库">
         {navigation}
         {drawing && (
           <section className="drawing-tools">
@@ -672,16 +666,15 @@ export function HouseLayout({
             <div className="drawing-room">
               <div>
                 <small>本次绘制的房间</small>
-                <strong>{activeRoom ? labelForRoom(activeRoom.roomId) : room ? labelForRoom(room) : roomName || defaultRoomName}</strong>
+                <strong>{activeRoom ? labelForRoom(activeRoom.roomId) : roomName || defaultRoomName}</strong>
               </div>
               <button type="button" disabled={saving} onClick={() => {
                 setError("");
-                const roomId = activeRoom?.roomId || room;
+                const roomId = activeRoom?.roomId;
                 setNaming({ roomId, name: roomId ? labelForRoom(roomId) : roomName || defaultRoomName });
               }}>编辑名称</button>
             </div>
-            {roomChoices.length > 0 && <button type="button" className="draw-existing-room"
-              onClick={() => setChooseExistingRoom(true)}>补画已有房间</button>}
+            {!naming && <DuplicateRoomNotice name={roomName || defaultRoomName} rooms={layout.rooms} />}
             <div className="map-tool-group" role="group" aria-label="房间形状">
               {Object.entries(roomShapes).map(([id, shape]) => (
                 <button key={id} type="button" draggable aria-pressed={tool === id}
@@ -920,8 +913,11 @@ export function HouseLayout({
             <div className="room-details">
               <h3>{labelForRoom(activeRoom.roomId)}</h3>
               <p>{(activeRoom.area * 0.04).toFixed(2)} 平方米</p>
+              <p className="service-meta" id="outline-removal">
+                移除轮廓会移除独有墙体及其门窗，保留房间、已布放物品和授权。
+              </p>
               <div className="service-actions">
-                <button type="button" onClick={removeGeometry}>移除绘制轮廓</button>
+                <button type="button" aria-describedby="outline-removal" onClick={removeGeometry}>移除绘制轮廓</button>
               </div>
             </div>
           </section>}
@@ -999,6 +995,12 @@ export function HouseLayout({
                 <button disabled={busy || saving}>应用大小</button>
               </form>
             )}
+            {furnitureEditing && item && onMap(item.itemId) && <div className="service-actions">
+              <button type="button" disabled={busy || saving || !itemType}
+                onClick={() => onEditItem(item, itemType)}>编辑物品</button>
+              <button type="button" className="text-danger" disabled={busy || saving}
+                onClick={() => onDeleteItem(item)}>删除物品</button>
+            </div>}
             {furnitureEditing && item?.deviceId && !item.connected && !device?.mapping && renderIdentification?.(item)}
             {!editing && device && <Control key={device.deviceId} device={device} house={house} registry={registry} hideId />}
           </section>}
@@ -1006,32 +1008,15 @@ export function HouseLayout({
       </aside>
       {naming && <Dialog title="编辑房间名称" close={() => setNaming(null)}>
         <form className="editor" onSubmit={saveRoomName}>
-          <Field label="房间名称"><input name="name" data-dialog-focus maxLength={24} required defaultValue={naming.name} /></Field>
+          <Field label="房间名称"><input name="name" data-dialog-focus maxLength={24} required value={naming.name}
+            onChange={(event) => setNaming({ ...naming, name: event.target.value })} /></Field>
+          {!naming.roomId && <DuplicateRoomNotice name={naming.name} rooms={layout.rooms} />}
           <ErrorNotice error={error} />
           <footer>
             <button type="button" onClick={() => setNaming(null)}>取消</button>
             <button className="primary" disabled={saving}>保存名称</button>
           </footer>
         </form>
-      </Dialog>}
-      {chooseExistingRoom && <Dialog title="补画已有房间" close={() => setChooseExistingRoom(false)}>
-        <div className="editor">
-          <p>选择台账中的房间后，拖入房间形状或沿墙围出轮廓。</p>
-          <ul className="room-choice-list">
-            {roomChoices.map((entry) => <li key={entry.roomId}>
-              <button type="button" onClick={() => {
-                setRoom(entry.roomId);
-                pickGeometry("", "");
-                setChooseExistingRoom(false);
-              }}>{entry.name}</button>
-            </li>)}
-          </ul>
-          <footer><button type="button" onClick={() => {
-            setRoom("");
-            pickGeometry("", "");
-            setChooseExistingRoom(false);
-          }}>用新房间</button></footer>
-        </div>
       </Dialog>}
       {confirmClear && <Dialog title="清空户型" close={() => setConfirmClear(false)}>
         <div className="editor">

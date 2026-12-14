@@ -1,0 +1,88 @@
+@startuml f3-claim
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam ParticipantBackgroundColor #E5EEF2
+skinparam ParticipantBorderColor #456378
+skinparam ArrowColor #456378
+hide footbox
+participant "现场模拟网关" as G
+actor "首绑账号" as A
+participant "FastAPI 服务" as S
+database "SQLite" as DB
+G -> S: 上线后请求现场码
+S -> DB: 保存摘要与过期时间
+S --> G: 返回现场码
+A -> S: 提交房屋名、现场码、requestId
+S -> DB: 开启写事务，查同账号请求
+alt 已有成功记录
+  S --> A: 按当前成员资格返回原屋
+else 有效现场码且网关空闲
+  S -> DB: 消费码、建屋、绑定、登记管理员
+  S -> DB: 保存请求结果并选中当前房屋
+  DB --> S: 提交
+  S --> A: 返回新屋和管理员身份
+else 错码、过期、离线或已绑定
+  S -> DB: 回滚
+  S --> A: 返回 409，页面保留输入
+end
+@enduml
+
+@startuml f3-data
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 18
+skinparam shadowing false
+skinparam linetype polyline
+skinparam nodesep 45
+skinparam ranksep 38
+skinparam classBackgroundColor #E5EEF2
+skinparam classBorderColor #456378
+skinparam ArrowColor #456378
+hide circle
+hide empty members
+class "账号" as A
+class "成员关系" as M
+class "房屋" as H
+class "网关" as G
+class "房间与房间轮廓" as R
+class "墙段" as W
+class "门窗开口" as O
+class "物品台账" as F
+A -right- M
+M -right- H
+H -right- G : 当前绑定
+H -down- R
+H -down- W
+R -right- W : 轮廓引用
+W -down- O
+R -down- F
+O -- F : 门锁引用
+@enduml
+
+@startuml f3-import
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 17
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam ParticipantBackgroundColor #E5EEF2
+skinparam ParticipantBorderColor #456378
+skinparam ArrowColor #456378
+hide footbox
+participant "户型编辑页" as A
+participant "FastAPI 服务" as S
+database "目标屋 SQLite" as DB
+A -> S: 提交 house-layout v1 文件
+S -> S: 核对格式和列表
+S -> DB: 开启写事务，复核权限和空白屋
+S -> DB: 写入房间，导入内嵌台账
+S -> DB: 校验墙、门窗、布放和门锁
+alt 全部成功
+  DB --> S: 提交，返回已保存户型
+  S --> A: 刷新图与台账
+else 阶段内任一写入或引用校验失败
+  S -> DB: 回滚本次写入
+  S --> A: 显示冲突或无效引用
+end
+@enduml
+

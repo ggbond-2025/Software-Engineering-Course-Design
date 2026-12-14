@@ -1,13 +1,13 @@
-"""在一个事务中核验、调度和记录单设备、场景及采样触发的操作。"""
+"""核验设备、权限和路由，负责命令下发、回执和有效采样。"""
 
 import hashlib
 import json
 import time
 
-from backend.models import control_store as store
-from backend.models.validation import Problem, check, fields, number
-from backend.services.policy import threshold_matches
-from backend.services import priority, journal
+from backend.models import guardian_store
+from backend.models import control_store as store, journal_store, control_rules as priority
+from backend.models.control_rules import allowed
+from backend.models.validation import Problem, check, fields, number, values_ok
 
 SAMPLE_METRICS = {
     "temperature": ("温度", "℃", -60, 80),
@@ -15,6 +15,8 @@ SAMPLE_METRICS = {
     "humidity": ("相对湿度", "%", 0, 100),
     "lux": ("照度", "lx", 0, 200000),
 }
+DEVICE_REJECTION_REASON = "设备拒绝命令"
+MISMATCH_REASON = "设备回报与请求值不一致"
 
 
 def listed(route):
@@ -55,51 +57,11 @@ def check_configuration_device(db, house, device, field="deviceId", room=None, r
     check(issue is None, field, issue or "", 409)
 
 
-def allowed(db, row, user):
-    house = row["houseId"]
-    role = store.role(db, house, user)
-    if not role:
-        return {}
-    caps = store.capabilities(db, row)
-    if role == "admin" or store.has_device_grant(db, row, user):
-        return caps
-    if (
-        row["icon"] == "lamp"
-        and row["roomId"]
-        and row["roomId"] == store.living_room(db, house)
-    ):
-        return {k: v for k, v in caps.items() if k in ("power", "brightness")}
-    return {}
-
-
 def can_run(db, house, user, scene):
     role = store.role(db, house, user)
     return role == "admin" or bool(
         role and store.has_scene_grant(db, house, user, scene)
     )
-
-
-def values_ok(caps, values, writable):
-    check(isinstance(values, dict) and values, "values", "设备参数不能为空")
-    for key, value in values.items():
-        cap = caps.get(key)
-        check(
-            cap and (not writable or cap["access"] == "readWrite"),
-            key,
-            "无此能力权限",
-            403,
-        )
-        kind = cap["valueType"]
-        valid = (
-            kind == "boolean"
-            and type(value) is bool
-            or kind == "number"
-            and type(value) in (int, float)
-            and cap["min"] <= value <= cap["max"]
-            or kind == "enum"
-            and value in cap["options"]
-        )
-        check(valid, key, "设备参数超出范围")
 
 
 def check_settings(caps, settings):
@@ -113,6 +75,20 @@ def check_settings(caps, settings):
             )
     else:
         values_ok(caps, settings, True)
+
+
+def command_result(command):
+    result = {"id": command["id"], "status": command["status"]}
+    if command["status"] == "failed":
+        result["reason"] = DEVICE_REJECTION_REASON
+    elif command["status"] == "mismatch":
+        result["reason"] = MISMATCH_REASON
+    if command["confirmedValues"]:
+        actual = json.loads(command["confirmedValues"])
+        result["values"] = json.loads(command["data"])
+        result["confirmedValues"] = {key: actual[key] for key in result["values"] if key in actual}
+        result["confirmedAt"] = command["confirmedAt"]
+    return result
 
 
 def dispatch(db, house, user, device, rid, values, retry=False, source="manual"):
@@ -139,7 +115,7 @@ def dispatch(db, house, user, device, rid, values, retry=False, source="manual")
             )
             store.retry_command(db, prior["id"], time.time())
             return {"id": prior["id"], "status": "pending"}
-        return {"id": prior["id"], "status": prior["status"]}
+        return command_result(prior)
     route = store.route(db, house, device)
     check(ready(route), "connection", "等待本次连接的设备快照，零下发", 409)
     key = store.save_command(db, house, user, device, rid, route, values, time.time(), source)
@@ -156,7 +132,7 @@ def check_scene_targets(db, house, user, plan):
               "onlyIfVacant", "该动作仅适用于照明设备")
 
 
-def check_scene_condition(db, house, trigger):
+def scene_sensor(db, house, trigger):
     route = store.route(db, house, trigger["deviceId"])
     required_room = trigger.get("roomId")
     if (not ready(route) or not route["placed"] or not route["roomId"] or not route["enabled"]
@@ -164,62 +140,22 @@ def check_scene_condition(db, house, trigger):
         problem = Problem("trigger", "条件来源已失效，需核对房间、连接及本次快照", 409)
         problem.detail["code"] = "sensor_unavailable"
         raise problem
-    value = store.sensor_reading(db, route, trigger["metric"])
-    if value is None:
-        problem = Problem("trigger", "条件设备缺少本次连接的有效读数", 409)
-        problem.detail["code"] = "sensor_reading_missing"
-        raise problem
-    direction = "below" if "below" in trigger else "above"
-    threshold = trigger[direction]
-    if not threshold_matches(value, direction, threshold):
-        metric, unit, _, _ = SAMPLE_METRICS[trigger["metric"]]
-        comparator = "低于" if direction == "below" else "高于"
-        message = f"条件未满足：{metric} {value:g} {unit}，须{comparator} {threshold:g} {unit}"
-        problem = Problem("trigger", message, 409)
-        problem.detail["code"] = "condition_not_met"
-        raise problem
+    return route
 
 
-def submit_scene_actions(db, house, plan, run, source, scene):
-    for action in plan:
-        key = store.schedule_action(
-            db, run, action, store.route(db, house, action["deviceId"])
-        )
-        # 离家期间被拦截的场景，其延时动作也不能在归家后补发。
-        reason = priority.away_conflict(db, house, action['deviceId'], 'scene-' + source, scene)
-        if reason:
-            store.action_status(db, key, 'skipped', reason=reason)
-    advance(db)
-    return {"id": run}
-
-
-def valid_room_samples(db, house, room):
-    for sample in store.room_samples(
-        db, house, room, time.time() - store.GATEWAY_LEASE
-    ):
+def valid_room_samples(db, house, room, since, now):
+    for sample in store.room_samples(db, house, room, since, now):
         children = json.loads(sample["inventory"] or "[]")
         if not any(c["childId"] == sample["childId"] for c in children):
             continue
         yield sample
 
 
-def room_readings(db, house, room):
-    readings = {}
-    for sample in valid_room_samples(db, house, room):
-        for key, value in json.loads(sample["data"]).items():
-            if key not in readings:
-                readings[key] = value
-        if len(readings) == len(SAMPLE_METRICS) + 1:
-            break
-    return readings
-
-
-def execute_due(db, action):
+def check_due_target(db, action, settings):
     house, user, device = action["houseId"], action["username"], action["deviceId"]
     check(can_run(db, house, user, action["sceneId"]), "role", "场景权限已撤回", 403)
     row = device_row(db, house, device)
     check(not row["removedAt"], "deviceId", "设备已移除", 409)
-    settings = json.loads(action["data"])
     check_settings(allowed(db, row, user), settings)
     reason = priority.conflict(db, house, device, 'scene-' + (action['runSource'] or 'legacy'), action['sceneId'])
     if reason:
@@ -240,32 +176,7 @@ def execute_due(db, action):
         "绑定、设备映射或快照已失效",
         409,
     )
-    if action["onlyIfVacant"]:
-        occupation = room_readings(db, house, row["roomId"]).get("occupancy")
-        if occupation != "vacant":
-            reason = "房间有人" if occupation == "present" else "房间占用未知"
-            store.action_status(db, action["id"], "skipped", reason=reason)
-            return
-    reason = action["reason"]
-    if "climate" in settings:
-        settings = settings["values"]
-        if settings is None:
-            store.action_status(db, action["id"], "skipped", reason=reason)
-            return
-    command = dispatch(db, house, user, device, action["id"], settings,
-                       source="scene-" + (action["runSource"] or "legacy"))
-    store.action_status(db, action["id"], command["status"], command["id"], reason)
-
-
-def advance(db):
-    now = time.time()
-    store.expire_commands(db, now)
-    for action in store.due_actions(db, now):
-        try:
-            execute_due(db, action)
-        except Problem as error:
-            store.action_status(db, action["id"], "denied", reason=str(error))
-    store.refresh_actions(db, now)
+    return row
 
 
 def check_scoped_scene_source(db, house, definition):
@@ -292,8 +203,7 @@ def deliver(db, gid, epoch):
         try:
             if cmd['source'] == 'guard':
                 trip = priority.active_trip(db, house)
-                check(trip and db.execute('SELECT 1 FROM guard_events WHERE inspectionId=? AND commandId=?',
-                                          (trip['id'], cmd['id'])).fetchone(), 'guard', '本轮离家已结束', 409)
+                check(trip and guardian_store.trip_command(db, trip['id'], cmd['id']), 'guard', '本轮离家已结束', 409)
             reason = priority.conflict(db, house, device, cmd['source'], cmd['sceneId'], now)
             check(not reason, 'priority', reason or '', 409)
             if cmd["sceneId"]:
@@ -319,11 +229,9 @@ def deliver(db, gid, epoch):
             )
             values_ok(allowed(db, row, user), values, True)
         except Problem as error:
-            # 已送达的命令继续等待回执或超时。禁止重发不会抹去首次下发。
-            if cmd["status"] == "pending":
-                store.command_status(db, cmd["id"], "denied")
-                store.command_failure(db, cmd["id"], str(error))
-                journal.record(db, house, user, 'automation', str(error), 'denied', device, cmd['id'])
+            store.command_status(db, cmd["id"], "denied")
+            store.command_failure(db, cmd["id"], str(error))
+            journal_store.record(db, house, user, 'automation', str(error), 'denied', device, cmd['id'])
             continue
         store.command_status(db, cmd["id"], "sent")
         result.append(
@@ -363,7 +271,7 @@ def accept_report(db, gid, payload):
             "原命令已经失效",
             409,
         )
-        store.command_failure(db, payload.get("commandId"), "设备拒绝命令")
+        store.command_failure(db, payload.get("commandId"), DEVICE_REJECTION_REASON)
         store.refresh_actions(db, now)
         return {"accepted": True}
     check(source in ("snapshot", "physical", "receipt"), "source", "未知回报来源")
@@ -377,12 +285,25 @@ def accept_report(db, gid, payload):
     check(set(filtered) == set(caps), "values", "快照缺少设备能力")
     values_ok(caps, filtered, False)
     if source == "receipt":
+        command = store.command_receipt(db, payload.get("commandId"))
         check(
-            store.receive_command(db, route, payload.get("commandId"), "ok", now, filtered),
+            command and command["binding"] == route["binding"] and command["mapping"] == route["id"]
+            and command["connection"] == route["connection"],
             "commandId",
             "回执没有匹配原请求",
             409,
         )
+        if command["confirmedValues"]:
+            # 重复回执不再写状态，即使重传使用了更新的版本号。
+            check(json.loads(command["confirmedValues"]) == filtered, "commandId", "该命令已有其他回执", 409)
+            return {"accepted": True}
+        requested = json.loads(command["data"])
+        matches = all(filtered.get(key) == value for key, value in requested.items())
+        status = "ok" if matches else "mismatch"
+        check(store.receive_command(db, route, command["id"], status, now, filtered),
+              "commandId", "原命令已经失效", 409)
+        if not matches:
+            store.command_failure(db, command["id"], MISMATCH_REASON)
     if route["verified"] != route["connection"] or seq > route["lastSeq"]:
         state_source = "physical_snapshot" if source == "snapshot" and payload.get("physicalSinceSnapshot") is True else source
         store.save_state(db, route, seq, now, state_source, filtered,

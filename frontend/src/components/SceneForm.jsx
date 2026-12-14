@@ -159,9 +159,7 @@ export function SceneForm({ scene, devices, rooms = [], registry, save, close })
       const output = { deviceId: action.deviceId, delay: Number(action.delay ?? 0) };
       if (action.climate) {
         output.climate = { season: action.climate.season };
-        for (const key of ["outdoor", "fixedTarget"]) {
-          if (action.climate[key] != null) output.climate[key] = Number(action.climate[key]);
-        }
+        if (action.climate.fixedTarget != null) output.climate.fixedTarget = Number(action.climate.fixedTarget);
         return output;
       }
       const capabilities = devices.find((device) => device.deviceId === action.deviceId)?.capabilities;
@@ -231,20 +229,20 @@ export function SceneForm({ scene, devices, rooms = [], registry, save, close })
                 按房间温湿度调温
               </label>
             )}
-            {action.climate ? <div className="three">
+            {action.climate ? <div className="form-grid">
               <Field label="季节">
                 <select value={action.climate.season} onChange={(event) => changeClimate(index, "season", event.target.value)}>
                   {seasons.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
               </Field>
-              <Field label="室外温度（℃）">
-                <input type="number" step="any" value={action.climate.outdoor ?? ""}
-                  onChange={(event) => changeClimate(index, "outdoor", event.target.value)} />
-              </Field>
-              <Field label="固定目标（℃，留空自动计算）">
+              <Field label="固定目标（℃，选填）">
                 <input type="number" step="any" value={action.climate.fixedTarget ?? ""}
                   onChange={(event) => changeClimate(index, "fixedTarget", event.target.value)} />
               </Field>
+              <p className="service-meta">
+                室外温度取自运行时的现场采样。固定目标留空时自动计算。
+                {action.climate.outdoor != null && "旧场景中填写的室外温度已停用，再次保存时会移除。"}
+              </p>
             </div> : writable(device).map(([key, capability]) => {
               const label = registry?.[key]?.label ?? key;
               const selected = Object.hasOwn(action.values, key);

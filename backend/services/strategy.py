@@ -3,9 +3,10 @@
 import json
 import time
 
-from backend.services import control, policy, journal
 from backend.models import control_store as store
 from backend.models.validation import Problem, check, fields, number, string
+from backend.models import control_rules as priority
+from backend.services import control, environment, policy, journal
 
 
 def single(db, house, user, device, values, request_id, retry=False, source="manual"):
@@ -69,6 +70,25 @@ def save_scene(db, house, user, payload, scene_id=None):
     return {"id": key}
 
 
+def check_scene_condition(db, house, trigger, now):
+    route = control.scene_sensor(db, house, trigger)
+    max_age = environment.configuration(db, house, route["roomId"])["sampleSeconds"]
+    value = store.sensor_reading(db, route, trigger["metric"], now - max_age, now)
+    if value is None:
+        problem = Problem("trigger", "条件设备缺少本次连接的有效读数", 409)
+        problem.detail["code"] = "sensor_reading_missing"
+        raise problem
+    direction = "below" if "below" in trigger else "above"
+    threshold = trigger[direction]
+    if not policy.threshold_matches(value, direction, threshold):
+        metric, unit, _, _ = control.SAMPLE_METRICS[trigger["metric"]]
+        comparator = "低于" if direction == "below" else "高于"
+        message = f"条件未满足：{metric} {value:g} {unit}，须{comparator} {threshold:g} {unit}"
+        problem = Problem("trigger", message, 409)
+        problem.detail["code"] = "condition_not_met"
+        raise problem
+
+
 def run_scene(db, house, user, scene_id, source="manual", once_actions=None):
     scene = store.active_scene(db, house, scene_id)
     check(scene, "scene", "找不到场景", 404)
@@ -89,7 +109,7 @@ def run_scene(db, house, user, scene_id, source="manual", once_actions=None):
             for action in plan
         }
         if trigger:
-            control.check_scene_condition(db, house, trigger)
+            check_scene_condition(db, house, trigger, now)
     except Problem as error:
         reason = dict(error.detail)
         reason.setdefault("code", "target_preflight_failed")
@@ -100,18 +120,56 @@ def run_scene(db, house, user, scene_id, source="manual", once_actions=None):
                 reason["message"] = "场景条件未通过"
         error.detail = dict(reason, runId=run)
         return error
-    for action in plan:
-        settings = action["settings"]
-        if "climate" in settings:
-            device = control.device_row(db, house, action["deviceId"])
-            readings = control.room_readings(db, house, device["roomId"])
-            state = store.last_state(db, house, action["deviceId"])
-            power = json.loads(state["state"]).get("power", False) if state else False
-            settings["values"], action["reason"] = policy.climate_decision(
-                settings["climate"], readings, power
-            )
     run = store.start_run(db, scene_id, house, user, source, now, definition)
-    return control.submit_scene_actions(db, house, plan, run, source, scene_id)
+    for action in plan:
+        device = action["deviceId"]
+        key = store.schedule_action(db, run, action, store.route(db, house, device))
+        # 离家期间被拦截的延时动作不能在归家后补发。
+        reason = priority.away_conflict(db, house, device, "scene-" + source, scene_id)
+        if reason:
+            store.action_status(db, key, "skipped", reason=reason)
+    advance(db)
+    return {"id": run}
+
+
+def execute_due(db, action, now):
+    settings = json.loads(action["data"])
+    row = control.check_due_target(db, action, settings)
+    if row is None:
+        return
+    house, user, device = action["houseId"], action["username"], action["deviceId"]
+    reason = action["reason"]
+    if action["onlyIfVacant"] or "climate" in settings:
+        room = row["roomId"]
+        max_age = environment.configuration(db, house, room)["sampleSeconds"]
+        readings, _, _ = environment.room_conditions(db, house, room, now, max_age, vacant_seconds=0)
+        if action["onlyIfVacant"] and readings.get("occupancy") != "vacant":
+            reason = "房间有人" if readings.get("occupancy") == "present" else "房间占用未知"
+            store.action_status(db, action["id"], "skipped", reason=reason)
+            return
+        if "climate" in settings:
+            state = store.last_state(db, house, device)
+            power = json.loads(state["state"]).get("power", False) if state else False
+            values, reason = policy.climate_decision(settings["climate"], readings, power)
+            store.climate_values(db, action["id"], dict(settings, values=values))
+            if values is None:
+                store.action_status(db, action["id"], "skipped", reason=reason)
+                return
+            settings = values
+    command = control.dispatch(db, house, user, device, action["id"], settings,
+                               source="scene-" + (action["runSource"] or "legacy"))
+    store.action_status(db, action["id"], command["status"], command["id"], reason)
+
+
+def advance(db):
+    now = time.time()
+    store.expire_commands(db, now)
+    for action in store.due_actions(db, now):
+        try:
+            execute_due(db, action, now)
+        except Problem as error:
+            store.action_status(db, action["id"], "denied", reason=str(error))
+    store.refresh_actions(db, now)
 
 
 def handle_sample(db, gateway, payload):

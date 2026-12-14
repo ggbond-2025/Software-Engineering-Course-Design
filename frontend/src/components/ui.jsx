@@ -60,6 +60,13 @@ export function Field({ label, children }) {
   );
 }
 
+export function DuplicateRoomNotice({ name, rooms }) {
+  if (!rooms.some((room) => room.name === name.trim())) return null;
+  return <p role="status" className="service-meta">
+    已有同名房间「{name.trim()}」。新房间的编号不同，不会继承原房间的设备和授权。
+  </p>;
+}
+
 export function ErrorNotice({ error, reveal = false }) {
   const ref = useRef(null);
   useEffect(() => {
