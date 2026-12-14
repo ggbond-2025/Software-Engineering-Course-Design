@@ -1,0 +1,27 @@
+@startuml E1-room
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 155
+skinparam shadowing false
+skinparam sequenceParticipantBackgroundColor #E2EFEB
+skinparam sequenceParticipantBorderColor #326456
+skinparam sequenceArrowColor #28594D
+hide footbox
+participant "模拟网关" as G
+participant "采样接收" as C
+database "SQLite" as D
+participant "房间策略" as E
+participant "设备控制" as A
+G -> C : 报送子设备、连接、序号与读数
+C -> D : 校验映射，按当前台账确定房间并去重
+E -> D : 取有效读数、占用变化与目标确认值
+D --> E : 采样时间、绑定、预约及接管状态
+alt 预约、离家限制或手动接管
+ E -> D : 记录原因，保持目标状态
+else 需要改变设备属性
+ E -> A : 只提交有变化的属性
+ A -> D : 核实现权、路由和本连接快照
+ A -> G : 通过当前映射下发命令
+ G --> A : 回传命令编号、版本与实值
+ A -> D : 保存回执和比对结果，关联环境决策
+end
+@enduml
