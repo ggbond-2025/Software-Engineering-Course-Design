@@ -8,7 +8,9 @@ const commandLabels = {
   denied: "已拦截", failed: "设备拒绝执行", timeout: "超时未确认",
 };
 
-export function Assistant({ house, devices, registry, onSelect }) {
+import { SpatialMap } from "./SpatialMap";
+
+export function Assistant({ house, devices, registry, onSelect, go }) {
   const [target, setTarget] = useState("");
   const [pending, setPending] = useState(null);
   const [preferences, setPreferences] = useState(null);
@@ -124,12 +126,13 @@ export function Assistant({ house, devices, registry, onSelect }) {
   }
 
   return <section className="service-card">
-    <h2>家庭管家</h2>
+    <div className="house-actions"><button onClick={()=>go('journal')}>查看家中动态</button><button onClick={()=>go('plans')}>接下来的计划</button><button onClick={()=>go('alerts')}>查看提醒原因</button></div>
+    <h2>设备查询与控制</h2>
     <form className="equipment-form" onSubmit={submit}>
       <Field label="管家目标">
         <select value={selected?.deviceId ?? ""} onChange={(event) => setTarget(event.target.value)}>
           <option value="">选择设备</option>
-          {devices.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.name}</option>)}
+          {devices.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.name}{device.note && " · " + device.note}</option>)}
         </select>
       </Field>
       <Field label="管家指令"><input name="instruction" placeholder="例如：查询亮度" required /></Field>
@@ -138,6 +141,7 @@ export function Assistant({ house, devices, registry, onSelect }) {
     <button type="button" onClick={() => { setTarget(""); setPending(null); setNotice(""); setError(""); }}>开始新对话</button>
     <ErrorNotice error={error} />
     {notice && <p role="status">{notice}</p>}
+    {selected && <SpatialMap title="当前目标" compact entries={[{id:target,deviceId:target,name:selected.name,text:selected.online?'在线':'状态待核实'}]}/>}
     <details className="equipment-disclosure" onToggle={(event) => expand(event.currentTarget.open)}>
       <summary>我的亮度偏好</summary>
       {preferences?.length === 0 && <p>暂无可调光设备</p>}

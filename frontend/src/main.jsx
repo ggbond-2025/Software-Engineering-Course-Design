@@ -11,12 +11,6 @@ import "./style.css";
 function App() {
   const [info, setInfo] = useState(undefined);
   const [error, setError] = useState("");
-  const [access, setAccess] = useState(false);
-  const [landingPage, setLandingPage] = useState("layout");
-  function applySession(next) {
-    if (!next || next.houseId !== info?.houseId) setLandingPage("layout");
-    setInfo(next);
-  }
   useEffect(() => {
     if (!info) return;
     let active = true;
@@ -40,7 +34,7 @@ function App() {
     };
   }, [info?.username]);
   useEffect(() => {
-    const ended = () => applySession(null);
+    const ended = () => setInfo(null);
     window.addEventListener("session-ended", ended);
     api("session")
       .then(setInfo)
@@ -56,28 +50,12 @@ function App() {
         {error && <button onClick={() => location.reload()}>重试</button>}
       </main>
     );
-  if (info && (access || !info.houseId))
-    return (
-      <HouseAccess
-        key={info.username + "/" + info.houseId}
-        info={info}
-        onSession={(next, claimed) => {
-          if (claimed) setAccess(true);
-          applySession(next);
-        }}
-        close={(page = "layout") => {
-          setLandingPage(page);
-          setAccess(false);
-        }}
-      />
-    );
+  if (info && !info.houseId) return <HouseAccess info={info} onSession={setInfo} />;
   return info ? (
     <Workspace
       key={info.username + "/" + info.houseId + "/" + info.role}
       info={info}
-      landingPage={landingPage}
-      onSession={applySession}
-      openAccount={() => setAccess(true)}
+      onSession={setInfo}
     />
   ) : (
     <Login onLogin={setInfo} />

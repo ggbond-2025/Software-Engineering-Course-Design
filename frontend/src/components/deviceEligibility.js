@@ -5,7 +5,7 @@ export function eligibleDevice(device) {
 export function candidateLabel(device, rooms = []) {
   const room = rooms.find((entry) => entry.roomId === device.roomId);
   const status = !device.online ? "离线" : !device.ready ? "待核实" : null;
-  return [device.name, room?.name, status].filter(Boolean).join(" · ");
+  return [device.name, room?.name, device.note, status].filter(Boolean).join(" · ");
 }
 
 export function unavailableDeviceReason(device, roomId = null) {

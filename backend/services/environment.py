@@ -5,7 +5,7 @@ import json
 from backend.core.database import new_id
 from backend.models import control_store as store
 from backend.models.validation import Problem, check, fields, number
-from backend.services import control, policy
+from backend.services import control, policy, priority
 
 DEFAULTS = {
     "lights": [], "climate": [], "fans": [], "luxBelow": 100,
@@ -121,7 +121,10 @@ def evaluate(db, rule_row, now):
                 continue
             confirmed = json.loads(state["state"])
             manual_at = store.last_manual_control(db, route, now - rule["takeoverSeconds"])
-            if manual_at is not None:
+            conflict = priority.conflict(db, house, target, 'environment', now=now)
+            if conflict:
+                desired, reason = {}, conflict
+            elif manual_at is not None:
                 desired, reason = {}, "设备处于手动接管期"
             else:
                 desired, reason = decide(group, rule, confirmed, readings, vacant_long_enough)

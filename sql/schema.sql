@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS furniture (
     x INTEGER NOT NULL CHECK(x>=0), y INTEGER NOT NULL CHECK(y>=0), angle REAL NOT NULL,
     placed INTEGER NOT NULL CHECK(placed IN (0,1)), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
     removedAt TEXT, iconScale INTEGER NOT NULL DEFAULT 100 CHECK(iconScale BETWEEN 50 AND 200),
-    roomRevision INTEGER NOT NULL DEFAULT 0,
+    roomRevision INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
     PRIMARY KEY(houseId,itemId),
     FOREIGN KEY(houseId,typeId) REFERENCES furniture_types, FOREIGN KEY(houseId,roomId) REFERENCES rooms
 );
@@ -59,7 +59,7 @@ CREATE INDEX IF NOT EXISTS commands_by_device ON commands(houseId,deviceId,creat
 CREATE TABLE IF NOT EXISTS scenes (id TEXT PRIMARY KEY, houseId TEXT NOT NULL, name TEXT NOT NULL, actions TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS scene_runs (id TEXT PRIMARY KEY, sceneId TEXT NOT NULL REFERENCES scenes, houseId TEXT NOT NULL, username TEXT NOT NULL, source TEXT, created REAL, definition TEXT, rejection TEXT, firstStatus TEXT, firstFinishedAt REAL);
 CREATE INDEX IF NOT EXISTS scene_runs_history ON scene_runs(houseId,sceneId);
-CREATE TABLE IF NOT EXISTS scene_actions (id TEXT PRIMARY KEY, runId TEXT NOT NULL REFERENCES scene_runs, deviceId TEXT NOT NULL, data TEXT NOT NULL, binding TEXT, mapping TEXT, due REAL NOT NULL, commandId TEXT, status TEXT NOT NULL, reason TEXT, failure TEXT, timeoutAt REAL, onlyIfVacant INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS scene_actions (id TEXT PRIMARY KEY, runId TEXT NOT NULL REFERENCES scene_runs, deviceId TEXT NOT NULL, data TEXT NOT NULL, binding TEXT, mapping TEXT, due REAL NOT NULL, commandId TEXT, status TEXT NOT NULL, reason TEXT, failure TEXT, timeoutAt REAL, resultAt REAL, onlyIfVacant INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS backups (id TEXT PRIMARY KEY, houseId TEXT NOT NULL REFERENCES houses, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS samples (id INTEGER PRIMARY KEY, houseId TEXT NOT NULL, roomId TEXT, deviceId TEXT, mapping TEXT NOT NULL, connection TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, at REAL, roomRevision INTEGER NOT NULL DEFAULT 0, UNIQUE(mapping,connection,seq));
 CREATE TABLE IF NOT EXISTS living_rooms (houseId TEXT PRIMARY KEY REFERENCES houses,roomId TEXT NOT NULL);
@@ -83,3 +83,48 @@ CREATE TABLE IF NOT EXISTS guard_reminders (houseId TEXT NOT NULL,username TEXT 
 CREATE TABLE IF NOT EXISTS guard_reminder_settings (houseId TEXT NOT NULL,username TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(houseId,username));
 CREATE TABLE IF NOT EXISTS guard_observed (sourceId TEXT NOT NULL,status TEXT NOT NULL,PRIMARY KEY(sourceId,status));
 CREATE TABLE IF NOT EXISTS scene_advice_reviews (houseId TEXT NOT NULL,sceneId TEXT NOT NULL,evidence TEXT NOT NULL,decision TEXT NOT NULL,until REAL,PRIMARY KEY(houseId,sceneId,evidence));
+
+CREATE TABLE IF NOT EXISTS household_events (
+    id INTEGER PRIMARY KEY, houseId TEXT NOT NULL REFERENCES houses, at REAL NOT NULL,
+    username TEXT, category TEXT NOT NULL, detail TEXT NOT NULL, status TEXT NOT NULL,
+    deviceId TEXT, link TEXT
+);
+CREATE INDEX IF NOT EXISTS household_events_time ON household_events(houseId,at);
+CREATE INDEX IF NOT EXISTS household_command_time ON commands(houseId,created);
+CREATE INDEX IF NOT EXISTS household_state_time ON state_logs(houseId,deviceId,at);
+CREATE TABLE IF NOT EXISTS learned_reviews (
+    houseId TEXT NOT NULL REFERENCES houses, fingerprint TEXT NOT NULL, decision TEXT NOT NULL,
+    at REAL NOT NULL, sceneId TEXT, PRIMARY KEY(houseId,fingerprint)
+);
+CREATE TABLE IF NOT EXISTS household_plans (
+    id TEXT PRIMARY KEY, houseId TEXT NOT NULL REFERENCES houses, username TEXT NOT NULL,
+    kind TEXT NOT NULL, target TEXT NOT NULL, start REAL NOT NULL, end REAL,
+    weekdays TEXT NOT NULL, due REAL, original REAL, pausedUntil REAL, revision INTEGER DEFAULT 1,
+    onceActions TEXT, mapping TEXT, requestParams TEXT
+);
+CREATE INDEX IF NOT EXISTS plans_due ON household_plans(due);
+CREATE INDEX IF NOT EXISTS plans_house ON household_plans(houseId,kind,target);
+CREATE TABLE IF NOT EXISTS plan_occurrences (
+    planId TEXT NOT NULL, scheduled REAL NOT NULL, at REAL NOT NULL, status TEXT NOT NULL,
+    detail TEXT NOT NULL, link TEXT, PRIMARY KEY(planId,scheduled)
+);
+CREATE TABLE IF NOT EXISTS guard_choices (
+    inspectionId TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, username TEXT NOT NULL,
+    PRIMARY KEY(inspectionId,kind,target)
+);
+CREATE TABLE IF NOT EXISTS guard_trips (
+    id TEXT PRIMARY KEY REFERENCES guard_inspections, expected REAL, ended REAL
+);
+CREATE INDEX IF NOT EXISTS household_scene_actions ON scene_actions(runId,status);
+
+CREATE TABLE IF NOT EXISTS simulator_stations (
+    gatewayId TEXT PRIMARY KEY REFERENCES gateways(id), hostId TEXT NOT NULL REFERENCES gateways(id)
+);
+CREATE TABLE IF NOT EXISTS simulator_targets (
+    mapping TEXT PRIMARY KEY REFERENCES mappings(id) ON DELETE CASCADE, pending INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS briefing_reads (
+    houseId TEXT NOT NULL, username TEXT NOT NULL, seenAt REAL NOT NULL,
+    PRIMARY KEY (houseId, username)
+);

@@ -132,13 +132,14 @@ def initialize():
                 "source": "TEXT", "created": "REAL", "definition": "TEXT",
                 "rejection": "TEXT", "firstStatus": "TEXT", "firstFinishedAt": "REAL",
             },
-            "scene_actions": {"reason": "TEXT", "failure": "TEXT", "timeoutAt": "REAL",
+            "household_plans": {"requestParams": "TEXT"},
+            "scene_actions": {"reason": "TEXT", "failure": "TEXT", "timeoutAt": "REAL", "resultAt": "REAL",
                               "onlyIfVacant": "INTEGER NOT NULL DEFAULT 0"},
             "triggers": {"direction": "TEXT NOT NULL DEFAULT 'above'", "roomId": "TEXT"},
             "state_logs": {"commandId": "TEXT"},
             "commands": {"source": "TEXT", "confirmedAt": "REAL", "confirmedValues": "TEXT", "timedOutAt": "REAL"},
             "scenes": {"version": "INTEGER NOT NULL DEFAULT 1"},
-            "furniture": {"roomRevision": "INTEGER NOT NULL DEFAULT 0"},
+            "furniture": {"roomRevision": "INTEGER NOT NULL DEFAULT 0", "note": "TEXT NOT NULL DEFAULT ''"},
             "samples": {"roomRevision": "INTEGER NOT NULL DEFAULT 0"},
         }.items():
             columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}

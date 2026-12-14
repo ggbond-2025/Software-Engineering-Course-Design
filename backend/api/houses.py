@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request, Response
 from backend.api.auth import account, select_house, session
 from backend.core.database import new_id, transaction
 from backend.models.validation import Problem, check, fields, identifier, string
-from backend.services import reference_layout
+from backend.services import reference_layout, journal
 
 router = APIRouter(prefix="/api")
 LAYOUT_FIELDS = (
@@ -90,6 +90,7 @@ def invite(house: str, payload: dict, request: Request):
             "INSERT INTO invitations VALUES (?,?,?,?,'pending')",
             (inv, house, target, int(time.time()) + 86400),
         )
+        journal.record(db, house, session(db, request)['username'], 'management', '发出邀请 · ' + target)
         return {"id": inv}
 
 
@@ -121,6 +122,7 @@ def accept(inv: str, request: Request):
             )
             if result.rowcount:
                 audit(db, house, "membership", actor, "member")
+                journal.record(db, house, actor, 'management', '加入家庭')
             db.execute("UPDATE invitations SET status='accepted' WHERE id=?", (inv,))
         return select_house(db, request, actor, house)
 
@@ -139,7 +141,7 @@ def remove_member(house: str, target: str, request: Request):
 
 def update_member(house, target, role, request):
     with transaction(True) as db:
-        managed(db, request, house)
+        actor = managed(db, request, house)['username']
         row = db.execute(
             "SELECT role FROM memberships WHERE houseId=? AND username=?",
             (house, target),
@@ -174,6 +176,10 @@ def update_member(house, target, role, request):
             )
             audit(db, house, "clear-grants", target, None)
         audit(db, house, "membership", target, role)
+        journal.record(db, house, actor, 'management', '成员变更 · ' + target + ' · ' +
+                       {'admin': '管理员', 'member': '普通成员', None: '移除'}[role])
+        if role is None:
+            db.execute('UPDATE household_plans SET due=NULL WHERE houseId=? AND username=?', (house, target))
     return Response(status_code=204)
 
 
@@ -262,7 +268,8 @@ def preview_reference_layout(house: str, request: Request, response: Response):
         slots = stored_layout(db, house).get("referenceSlots", {})
         result = reference_layout.preview(db, house, reference_layout.load_sample(), current["placements"], slots)
         response.headers["ETag"] = layout_etag(current)
-        return dict(result, validationToken=layout_etag(result))
+        from backend.api.gateways import simulation_host
+        return dict(result, validationToken=layout_etag(result), simulator=bool(simulation_host(db, house)))
 
 
 @router.post("/houses/{house}/layout/reference")

@@ -17,7 +17,7 @@ from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 from backend.core.database import ROOT, initialize
 from backend.services.policy import climate_decision
-from gateway.simulator import Station
+from gateway.simulator import Station, StationPool
 
 
 class ControlPaths(unittest.TestCase):
@@ -91,6 +91,29 @@ class ControlPaths(unittest.TestCase):
             self.assertEqual(response.status, expected, (path, body))
             return json.loads(body) if body else None
 
+    def test_item_notes_are_searchable_and_only_change_the_selected_record(self):
+        _, lamp = self.add('lamp')
+        _, other = self.add('lamp')
+        key = lamp['itemId']
+        route = 'furniture/' + key
+        old = next(r for r in self.api('GET', 'furniture')['items'] if r['itemId'] == key)
+        change = {'previous': {'name': old['name'], 'note': ''}, 'name': '阅读灯', 'note': '  窗边 A1  '}
+        self.api('PATCH', route, change, client=self.member, expected=403)
+        self.api('PATCH', route, dict(change, note='a'*81), expected=422)
+        self.api('PATCH', route, change)
+        self.api('PATCH', route, dict(change, note='different'), expected=409)
+        match, = self.api('GET', 'furniture?keyword=a1', client=self.member)['items']
+        self.assertEqual(match, dict(old, name='阅读灯', note='窗边 A1'))
+        self.assertEqual({d['deviceId']: d['note'] for d in self.api('GET', 'devices')},
+                         {lamp['deviceId']: '窗边 A1', other['deviceId']: ''})
+        fields = {k: match[k] for k in ('name', 'roomId', 'x', 'y', 'angle', 'placed', 'enabled')}
+        self.assertEqual(self.api('PUT', route, fields)['note'], '窗边 A1')
+        exported = self.api('GET', 'furniture/export')
+        self.api('PATCH', route, {'previous': {'name': '阅读灯', 'note': '窗边 A1'}, 'name': '阅读灯', 'note': ''})
+        self.assertFalse(self.api('GET', 'furniture?keyword=a1')['items'])
+        self.api('POST', 'furniture/import', exported)
+        self.assertEqual(self.api('GET', 'furniture?keyword=a1')['items'], [match])
+
     def test_scene_definition_update_preserves_identity_and_checks_permissions(self):
         _, lamp = self.add("lamp")
         definition = {
@@ -101,6 +124,9 @@ class ControlPaths(unittest.TestCase):
         scene = self.api("POST", "scenes", definition)["id"]
         route = "scenes/" + scene
         self.assertEqual(self.api("GET", route), dict(definition, id=scene))
+        self.assertEqual(self.api('GET', route + '/targets')['actions'], definition['actions'])
+        self.api('GET', route + '/targets', expected=403, client=self.member)
+        self.assertEqual(self.api('GET', route + '/runs'), [])
         updated = dict(definition, name="晚间阅读", trigger=None)
         updated["actions"] = [{"deviceId": lamp["deviceId"], "values": {"brightness": 35}}]
         self.api("PUT", route, updated, expected=403, client=self.member)
@@ -763,6 +789,253 @@ class ControlPaths(unittest.TestCase):
         self.api("GET", "assistant/devices/" + device, expected=403, client=self.member)
         self.api("POST", preference, {"action": "apply"}, expected=403, client=self.member)
         self.assertEqual(child["deliveries"], before + 1)
+
+    def test_simulated_layout_and_independent_house(self):
+        self.station = Station(self.station.path, self.base, host=True)
+        pool = StationPool(self.station)
+        pool.tick()
+        path = 'house/gateway/simulate'
+        self.api('POST', path, {}, expected=403, client=self.member)
+        ref = self.base + '/api/houses/home/layout/reference'
+        with self.admin.open(ref) as response:
+            body = {'validationToken': json.load(response)['validationToken']}
+            tag = response.headers['ETag']
+        with self.admin.open(Request(ref, json.dumps(body).encode(), {'If-Match': tag, 'Content-Type': 'application/json'})) as response:
+            self.assertEqual(response.status, 200)
+        count = len(self.api('GET', 'devices'))
+        self.assertGreater(count, 10)
+        self.assertEqual(self.api('POST', path, {})['added'], count)
+        self.assertEqual(self.api('POST', path, {})['added'], 0)
+        pool.tick()
+        devices = self.api('GET', 'devices')
+        self.assertTrue(all(d['ready'] for d in devices), self.station.error)
+        light = next(d for d in devices if d['icon'] == 'floorLamp')
+        self.command(light, 'home-on', {'power': True})
+        pool.tick()
+        self.assertTrue(self.station.child(light['childId'])['values']['power'])
+        self.api('PUT', 'session/house', {'houseId': 'copy'})
+        self.api('POST', 'furniture', {'name': '副本灯', 'typeId': 'floorLamp', 'placed': True,
+                                      'x': 5, 'y': 5, 'roomId': None}, expected=201)
+        gid = self.api('POST', path, {})['gatewayId']
+        self.assertNotEqual(gid, self.station.data['id'])
+        pool.tick()
+        pool.tick()
+        copy, = self.api('GET', 'devices')
+        self.assertTrue(copy['ready'], pool.stations[gid].error)
+        self.assertNotEqual(copy['childId'], light['childId'])
+        self.command(copy, 'copy-on', {'power': True})
+        pool.tick()
+        self.assertTrue(pool.stations[gid].child(copy['childId'])['values']['power'])
+        self.station = Station(self.station.path, self.base, host=True)
+        pool = StationPool(self.station)
+        pool.tick()
+        pool.tick()
+        self.assertTrue(self.api('GET', 'devices')[0]['ready'])
+        self.command(copy, 'copy-off', {'power': False})
+        pool.tick()
+        self.assertFalse(pool.stations[gid].child(copy['childId'])['values']['power'])
+        self.assertTrue(self.station.child(light['childId'])['values']['power'])
+        self.api('PUT', 'session/house', {'houseId': 'home'})
+        self.station.act({'action': 'delete', 'childId': light['childId']})
+        pool.tick()
+        self.assertEqual(self.api('POST', path, {})['skipped'], 1)
+        self.assertEqual(self.api('POST', path, {'replaceOffline': [light['mapping']]})['replaced'], 1)
+        pool.tick()
+        updated = next(d for d in self.api('GET', 'devices') if d['deviceId'] == light['deviceId'])
+        self.assertTrue(updated['ready'])
+        self.assertNotEqual(updated['mapping'], light['mapping'])
+        self.assertEqual(len(self.station.data['children']), count)
+
+    def test_local_gateway_ignores_unavailable_system_proxy(self):
+        with patch('urllib.request.getproxies', return_value={'http': 'http://127.0.0.1:1'}), \
+                patch('urllib.request.proxy_bypass', return_value=False):
+            self.station = Station(self.station.path, self.base)
+            spare = Station(self.station.path.with_name('proxy-test.json'), self.base)
+            spare.act({'action': 'code'})
+            self.assertTrue(spare.connection)
+            self.assertTrue(spare.code)
+            self.station.tick()
+            self.assertTrue(self.station.connection)
+            child, device = self.add('lamp')
+            self.command(device, 'direct-with-proxy', {'power': True})
+            self.wait_station(lambda: child['values']['power'])
+            self.assertEqual(child['deliveries'], 1)
+
+    def test_briefing_cutoff_is_per_member_and_never_moves_backwards(self):
+        first = self.api('GET', 'house/briefing')
+        _, lamp = self.add('lamp')
+        self.command(lamp, 'reading', {'brightness': 43})
+        mark = 'house/briefing/read'
+        self.api('POST', mark, {'asOf': first['asOf']})
+        second = self.api('GET', 'house/briefing')
+        self.assertTrue(any(row['category'] == 'command' for row in second['items']))
+        self.api('POST', mark, {'asOf': second['asOf']})
+        self.api('POST', mark, {'asOf': first['asOf']})
+        self.assertEqual(self.api('GET', 'house/briefing')['since'], second['asOf'])
+        self.assertTrue(self.api('GET', 'house/briefing', client=self.member)['first'])
+        self.assertEqual(self.api('GET', 'house/journal?source=environment')['items'], [])
+        self.api('GET', 'house/environment-map', expected=403, client=self.member)
+        self.assertIn('kids', self.api('GET', 'house/environment-map'))
+
+    def test_discovery_journal_and_review(self):
+        _, lamp = self.add('lamp')
+        _, tv = self.add('tv')
+        for day in range(3):
+            for name, device, values in [('tv', tv, {'power': True}), ('lamp', lamp, {'brightness': 30})]:
+                command = self.command(device, name + str(day), values)['id']
+                self.wait_station(lambda: self.query('SELECT status FROM commands WHERE id=?', (command,)) == [('ok',)])
+                with closing(sqlite3.connect(self.database)) as db:
+                    db.execute('UPDATE commands SET created=created-?,confirmedAt=confirmedAt-? WHERE id=?',
+                               (day * 86400, day * 86400, command))
+                    db.commit()
+        self.api('GET', 'house/learning', expected=403, client=self.member)
+        item, = self.api('GET', 'house/learning')
+        self.assertEqual(item['count'], 3)
+        self.assertEqual(item['actions'][0]['deviceId'], tv['deviceId'])
+        route = 'house/learning/' + item['id']
+        self.api('POST', route, {'decision': 'save', 'scene': {'name': '晚间观影', 'actions': item['actions']}})
+        self.api('POST', route, {'decision': 'save'}, expected=409)
+        self.assertEqual(self.api('GET', 'house/learning'), [])
+        logs = self.api('GET', 'house/journal?category=command&actor=admin&room=kids&status=ok')['items']
+        self.assertEqual(len(logs), 6)
+        self.assertEqual(self.api('GET', 'house/journal', client=self.member)['items'], [])
+        self.assertTrue(any(row['category'] == 'assistant' for row in self.api('GET', 'house/journal')['items']))
+
+    def test_guard_removing_target_retires_reminder_and_rejects_stale_actions(self):
+        child, lamp = self.add('lamp')
+        _, lock = self.add('smartLock')
+        _, offline = self.add('tv', snapshot=False)
+        self.station.act({'action': 'press', 'childId': child['childId']})
+        device = lamp['deviceId']
+        self.api('PUT', 'guard/config', {'devices': [device, offline['deviceId']], 'entryId': lock['deviceId']})
+        for client in (self.member, self.admin):
+            self.api('POST', 'guard/presence', {'status': 'away'}, client=client)
+        token = self.api('GET', 'guard')['confirmation']
+        self.api('POST', 'guard/confirmation', {'approved': True, 'token': token})
+        events = {e['kind']: e for e in self.api('GET', 'guard')['events']}
+        self.assertEqual(set(events), {'running', 'unknown', 'unlocked'})
+        self.assertTrue(events['running']['canHandle'])
+        self.api('PUT', 'guard/config', {'devices': []})
+        history = self.api('GET', 'guard')['events']
+        self.assertEqual({e['id'] for e in history}, {e['id'] for e in events.values()})
+        for event in history:
+            self.assertTrue(event['archived'])
+            self.assertFalse(event['current'] or event['reminded'] or event['canHandle'])
+        for kind in ('running', 'unlocked'):
+            self.api('POST', 'guard/events/' + events[kind]['id'] + '/handle', {}, expected=409)
+        self.api('POST', 'guard/choices', {'token': token, 'target': device, 'kind': 'device', 'keep': True}, expected=409)
+        self.assertEqual(self.query('SELECT COUNT(*) FROM commands'), [(0,)])
+
+    def test_adjust_checks_other_plans_and_single_timer_both_ways(self):
+        _, lamp = self.add('lamp')
+        actions = [{'deviceId': lamp['deviceId'], 'values': {'power': True}}]
+        scene = self.scene(actions)
+        path = 'house/plans'
+        start = int(time.time()) + 300
+        first = self.api('POST', path, dict(kind='scene', target=scene, start=start))['id']
+        other = dict(kind='scene', target=scene, start=start+60)
+        self.api('POST', path, other)
+        self.api('POST', path, other, expected=409)
+        self.api('POST', path, dict(kind='scene', target=self.scene(actions), start=start))
+        timer = dict(name='单次定时', actions=actions, scheduledAt=start)
+        self.api('PUT', 'scenes/' + scene, timer, expected=409)
+        self.api('PUT', 'scenes/' + scene, dict(timer, scheduledAt=start+120))
+        plan = next(p for p in self.api('GET', path)['items'] if p['id'] == first)
+        change = dict(action='adjust', revision=1, selected=[0], version=plan['version'])
+        for due in (start+60, start+120):
+            self.api('PATCH', path + '/' + first, dict(change, due=due), expected=409)
+        self.assertEqual(self.query('SELECT due,revision FROM household_plans WHERE id=?', (first,)), [(start, 1)])
+        self.api('PATCH', path + '/' + first, dict(change, due=start))
+
+    def test_retried_plan_checks_original_request_even_after_extension(self):
+        _, lamp = self.add('lamp')
+        path = 'house/plans'
+        body = dict(kind='countdown', target=lamp['deviceId'], requestId='same-request', seconds=60)
+        original = self.api('POST', path, body)
+        self.assertEqual(self.api('POST', path, body), original)
+        self.api('POST', path, dict(body, seconds=600), expected=409)
+        plan, = self.api('GET', path)['items']
+        self.assertAlmostEqual(plan['due'] - plan['start'], 60)
+        self.api('PATCH', path + '/' + original['id'], dict(action='extend', revision=1, seconds=540))
+        self.assertEqual(self.api('POST', path, body), original)
+        self.api('POST', path, dict(body, seconds=600), expected=409)
+        updated, = self.api('GET', path)['items']
+        self.assertAlmostEqual(updated['due'] - plan['start'], 600)
+
+    def test_recurring_schedule_and_restore_do_not_replay(self):
+        light, lamp = self.add('lamp')
+        screen, tv = self.add('tv')
+        scene = self.scene([{'deviceId': dev['deviceId'], 'values': {'power': True}} for dev in (lamp, tv)])
+        path = 'house/plans'
+        original = time.time() + 120
+        key = self.api('POST', path, {'kind': 'scene', 'target': scene, 'start': original, 'weekdays': list(range(7))})['id']
+        item = path + '/' + key
+        self.api('PATCH', item, {'revision': 1, 'action': 'pause', 'until': original + 300})
+        self.api('PATCH', item, {'revision': 2, 'action': 'resume'})
+        version = self.api('GET', path)['items'][0]['version']
+        self.api('PATCH', item, {'revision': 3, 'action': 'adjust', 'version': version,
+                                 'due': time.time() + 1.5, 'selected': [0]})
+        backup = self.api('POST', 'house/backups', {})['id']
+        self.wait_station(lambda: light['values']['power'])
+        self.assertEqual((light['deliveries'], screen['deliveries']), (1, 0))
+        self.api('PATCH', item, {'revision': 5, 'action': 'early'})
+        self.wait_station(lambda: screen['values']['power'])
+        self.api('PATCH', item, {'revision': 6, 'action': 'cancel'})
+        for _ in range(2):
+            self.api('POST', 'house/backups/' + backup + '/restore', {})
+            plan, = self.api('GET', path)['items']
+            self.assertAlmostEqual(plan['due'], original + 2 * 86400, delta=.001)
+            self.assertEqual(len(plan['selection']), 2)
+            self.assertEqual(self.query('SELECT count(*) FROM plan_occurrences'), [(2,)])
+
+    def test_plans_reservation_countdown_and_away(self):
+        child, lamp = self.add('lamp')
+        device = lamp['deviceId']
+        scene = self.scene([{'deviceId': device, 'values': {'power': True}}])
+        self.api('PUT', 'guard/config', {'devices': [device]})
+        self.api('POST', 'guard/presence', {'status': 'away'}, client=self.member)
+        self.api('POST', 'guard/presence', {'status': 'away'})
+        token = self.api('GET', 'guard')['confirmation']
+        self.api('POST', 'guard/confirmation', {'approved': True, 'token': token})
+        plans = 'house/plans'
+        payload = {'kind': 'scene', 'target': scene, 'weekdays': list(range(7)), 'start': time.time() + 60}
+        self.api('POST', plans, payload, expected=403, client=self.member)
+        key = self.api('POST', plans, payload)['id']
+        path = plans + '/' + key
+        self.api('PATCH', path, {'revision': 1, 'action': 'early'})
+        self.api('PATCH', path, {'revision': 1, 'action': 'early'}, expected=409)
+        self.assertIn('离家守护', self.query('SELECT reason FROM scene_actions')[0][0])
+        self.assertAlmostEqual(self.api('GET', plans)['items'][0]['due'], payload['start'] + 86400, delta=.001)
+        delayed = self.scene([{'deviceId': device, 'values': {'power': False}, 'delay': 120}])
+        extra = self.api('POST', plans, {'kind': 'scene', 'target': delayed, 'start': time.time() + 60})['id']
+        before = time.time()
+        self.api('PATCH', plans + '/' + extra, {'revision': 1, 'action': 'early'})
+        self.assertEqual(self.query('SELECT status FROM scene_actions ORDER BY rowid DESC LIMIT 1'), [('skipped',)])
+        until = time.time()
+        rows = self.api('GET', f'house/journal?category=scene&status=skipped&since={before}&until={until}')['items']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['sceneId'], delayed)
+        self.assertEqual(self.api('GET', 'scene-runs/' + rows[0]['runId'])['id'], rows[0]['runId'])
+        self.assertIn('离家守护', rows[0]['detail'])
+        self.assertGreater(self.query('SELECT due FROM scene_actions ORDER BY rowid DESC LIMIT 1')[0][0], until+100)
+        self.api('POST', 'guard/choices', {'token': token, 'kind': 'scene', 'target': scene, 'keep': True})
+        self.api('PATCH', path, {'revision': 2, 'action': 'early'})
+        self.wait_station(lambda: child['values']['power'])
+        self.wait_station(lambda: any(e['kind'] == 'running' for e in self.api('GET', 'guard')['events']))
+        self.api('POST', 'guard/choices', {'token': token, 'kind': 'device', 'target': device, 'keep': True})
+        self.assertEqual(self.api('GET', 'guard')['kept'], [device])
+        self.api('POST', 'guard/presence', {'status': 'home'}, client=self.member)
+        self.assertIsNone(self.api('GET', 'guard')['trip'])
+        self.api('POST', 'guard/choices', {'token': token, 'kind': 'device', 'target': device, 'keep': True}, expected=409)
+        booking = {'kind': 'reserve', 'target': device, 'end': time.time()+300}
+        reserve = self.api('POST', plans, booking)['id']
+        self.api('POST', plans, booking, expected=409)
+        self.api('PATCH', path, {'revision': 3, 'action': 'early'})
+        self.assertIn('预约', self.query('SELECT reason FROM scene_actions ORDER BY rowid DESC LIMIT 1')[0][0])
+        self.api('PATCH', plans + '/' + reserve, {'revision': 1, 'action': 'cancel'})
+        self.api('POST', plans, {'kind': 'countdown', 'target': device, 'seconds': 1})
+        self.wait_station(lambda: not child['values']['power'])
+        self.assertEqual(self.query("SELECT count(*) FROM commands WHERE source='countdown'"), [(1,)])
 
     def test_guard_confirmation_and_original_receipt(self):
         front, lock = self.add("smartLock")

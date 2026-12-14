@@ -1,0 +1,107 @@
+test_adjust_checks_other_plans_and_single_timer_both_ways (test_control_paths.ControlPaths.test_adjust_checks_other_plans_and_single_timer_both_ways) ... ok
+test_basic_devices_support_independent_site_operations_and_history (test_control_paths.ControlPaths.test_basic_devices_support_independent_site_operations_and_history) ... ok
+test_block_reject_timeout_and_confirmed_state (test_control_paths.ControlPaths.test_block_reject_timeout_and_confirmed_state) ... ok
+test_briefing_cutoff_is_per_member_and_never_moves_backwards (test_control_paths.ControlPaths.test_briefing_cutoff_is_per_member_and_never_moves_backwards) ... ok
+test_child_sleep_controls_only_authorized_targets (test_control_paths.ControlPaths.test_child_sleep_controls_only_authorized_targets) ... ok
+test_delayed_scene_rechecks_member_access (test_control_paths.ControlPaths.test_delayed_scene_rechecks_member_access) ... ok
+test_discovery_journal_and_review (test_control_paths.ControlPaths.test_discovery_journal_and_review) ... ok
+test_guard_confirmation_and_original_receipt (test_control_paths.ControlPaths.test_guard_confirmation_and_original_receipt) ... ok
+test_guard_removing_target_retires_reminder_and_rejects_stale_actions (test_control_paths.ControlPaths.test_guard_removing_target_retires_reminder_and_rejects_stale_actions) ... ok
+test_item_notes_are_searchable_and_only_change_the_selected_record (test_control_paths.ControlPaths.test_item_notes_are_searchable_and_only_change_the_selected_record) ... ok
+test_local_gateway_ignores_unavailable_system_proxy (test_control_paths.ControlPaths.test_local_gateway_ignores_unavailable_system_proxy) ... ok
+test_low_light_sensor_condition_and_humidity_priority (test_control_paths.ControlPaths.test_low_light_sensor_condition_and_humidity_priority) ... ok
+test_manual_scene_requires_reading_from_its_current_sensor (test_control_paths.ControlPaths.test_manual_scene_requires_reading_from_its_current_sensor) ... ok
+test_new_configuration_requires_placed_and_mapped_devices (test_control_paths.ControlPaths.test_new_configuration_requires_placed_and_mapped_devices) ... ok
+test_old_sample_after_same_connection_remap (test_control_paths.ControlPaths.test_old_sample_after_same_connection_remap) ... ok
+test_personal_leave_uses_room_occupation (test_control_paths.ControlPaths.test_personal_leave_uses_room_occupation) ... ok
+test_plans_reservation_countdown_and_away (test_control_paths.ControlPaths.test_plans_reservation_countdown_and_away) ... ok
+test_preferences_use_only_personal_successful_receipts_and_keep_previous_on_failure (test_control_paths.ControlPaths.test_preferences_use_only_personal_successful_receipts_and_keep_previous_on_failure) ... ok
+test_recurring_schedule_and_restore_do_not_replay (test_control_paths.ControlPaths.test_recurring_schedule_and_restore_do_not_replay) ... ok
+test_retried_plan_checks_original_request_even_after_extension (test_control_paths.ControlPaths.test_retried_plan_checks_original_request_even_after_extension) ... ok
+test_room_adaptation_uses_device_takeover_and_contiguous_vacancy (test_control_paths.ControlPaths.test_room_adaptation_uses_device_takeover_and_contiguous_vacancy) ... ok
+test_room_climate_merges_latest_values_from_valid_sources (test_control_paths.ControlPaths.test_room_climate_merges_latest_values_from_valid_sources) ... ok
+test_room_climate_uses_confirmed_sensor_and_keeps_independent_action (test_control_paths.ControlPaths.test_room_climate_uses_confirmed_sensor_and_keeps_independent_action) ... ok
+test_room_policy_does_not_follow_a_relocated_source_or_target (test_control_paths.ControlPaths.test_room_policy_does_not_follow_a_relocated_source_or_target) ... ok
+test_same_room_replacement_invalidates_old_samples_not_unchanged_geometry (test_control_paths.ControlPaths.test_same_room_replacement_invalidates_old_samples_not_unchanged_geometry) ... ok
+test_sample_source_room_and_automatic_trigger (test_control_paths.ControlPaths.test_sample_source_room_and_automatic_trigger) ... ok
+test_scene_advice_keeps_each_target_and_latest_change_per_round (test_control_paths.ControlPaths.test_scene_advice_keeps_each_target_and_latest_change_per_round) ... ok
+test_scene_definition_update_preserves_identity_and_checks_permissions (test_control_paths.ControlPaths.test_scene_definition_update_preserves_identity_and_checks_permissions) ... ok
+test_scene_outcome_retains_first_timeout_and_definition (test_control_paths.ControlPaths.test_scene_outcome_retains_first_timeout_and_definition) ... ok
+test_scene_total_outcomes_skip_disabled_and_ignore_replaced_gateway (test_control_paths.ControlPaths.test_scene_total_outcomes_skip_disabled_and_ignore_replaced_gateway) ... ok
+test_schedule_uses_setter_and_only_runs_once (test_control_paths.ControlPaths.test_schedule_uses_setter_and_only_runs_once) ... ok
+test_simulated_layout_and_independent_house (test_control_paths.ControlPaths.test_simulated_layout_and_independent_house) ... ok
+test_climate_targets_stopping_band_and_missing_readings (test_control_paths.PolicyAndMigration.test_climate_targets_stopping_band_and_missing_readings) ... ok
+test_old_database_preserves_unknown_room (test_control_paths.PolicyAndMigration.test_old_database_preserves_unknown_room) ... ok
+test_discovery_waits_for_missing_or_ambiguous_template (test_gateway.ClaimTests.test_discovery_waits_for_missing_or_ambiguous_template) ... ok
+test_expired_wrong_and_offline (test_gateway.ClaimTests.test_expired_wrong_and_offline) ... ok
+test_failed_claim_is_atomic (test_gateway.ClaimTests.test_failed_claim_is_atomic) ... ok
+test_invitation_lifecycle (test_gateway.ClaimTests.test_invitation_lifecycle) ... ok
+test_pending_read_and_ledger_project_active_binding (test_gateway.ClaimTests.test_pending_read_and_ledger_project_active_binding) ... ok
+test_remap_from_missing_child_checks_expected_target_mapping (test_gateway.ClaimTests.test_remap_from_missing_child_checks_expected_target_mapping) ... ok
+test_delete_while_offline_preserves_other_devices_after_restart (test_gateway.StationTests.test_delete_while_offline_preserves_other_devices_after_restart) ... ok
+test_appendix_c_imports_the_exported_desk (test_ledger.LedgerTests.test_appendix_c_imports_the_exported_desk) ... ok
+test_catalog_and_capability_rules (test_ledger.LedgerTests.test_catalog_and_capability_rules) ... ok
+test_database_write_failure_is_atomic (test_ledger.LedgerTests.test_database_write_failure_is_atomic) ... ok
+test_missing_refs_and_duplicate_ids_roll_back (test_ledger.LedgerTests.test_missing_refs_and_duplicate_ids_roll_back) ... ok
+test_placement_soft_delete_and_unrelated_rows (test_ledger.LedgerTests.test_placement_soft_delete_and_unrelated_rows) ... ok
+test_unique_equivalent_refs_and_ambiguity (test_ledger.LedgerTests.test_unique_equivalent_refs_and_ambiguity) ... ok
+test_clear_undo_and_deleted_sample_do_not_duplicate_objects (test_reference_layout.ReferenceLayoutTests.test_clear_undo_and_deleted_sample_do_not_duplicate_objects) ... ok
+test_connected_reuse_requires_current_explicit_unique_choice (test_reference_layout.ReferenceLayoutTests.test_connected_reuse_requires_current_explicit_unique_choice) ... ok
+test_deleted_reused_slot_does_not_reactivate_previous_placeholder (test_reference_layout.ReferenceLayoutTests.test_deleted_reused_slot_does_not_reactivate_previous_placeholder) ... ok
+test_full_reference_layout_roundtrip_without_gateway_state (test_reference_layout.ReferenceLayoutTests.test_full_reference_layout_roundtrip_without_gateway_state) ... ok
+test_missing_template_and_storage_failure_roll_back (test_reference_layout.ReferenceLayoutTests.test_missing_template_and_storage_failure_roll_back) ... ok
+Ran 52 tests in 171.340s
+OK
+
+tests/browser.mjs
+PASS 首次联调与进程重启
+PASS 模板字段校验与配置扩展
+PASS 同模板隔离、停启和重启持久化
+PASS 独立与组合筛选、全屋导出
+PASS 交换、引用映射、重导与整批回滚
+PASS 错误输入、成员权限与跨屋隔离
+PASS 原屋删除与副本移交
+PASS Demo 操作路径与正式台账
+PASS 户型右栏使用中文能力名称并隐藏编号
+PASS 四步房屋编辑、画布操作与并发保存
+PASS 参考户型完整入账、重复导入及日常与编辑分离
+PASS 同名设备的核对、改名、备注检索和手机位置视图
+PASS 大房间局部居中、全屋缩放和重叠设备选择
+
+tests/gateway-live.mjs
+F3 正式应用通过：三个独立 Cookie、空屋重登、现场首绑、两级升任、旧页自动退出、并发首绑及重试、并发降级。首轮台账保留 3 条原编号。
+台账指认通过：识别未接入物品，选择待指认电器，原物品编号保留并显示已启用。
+A01/A02 两门两锁通过：布局导入新屋，分别指认、发送快照、点门查看原编号，逐把上锁和解锁。
+网关删除通过：自定义确认、键盘取消、失败重试、刷新持久化，保留原台账和历史。
+F4/F5/E4 正式应用通过：两灯独立，原请求去重，现场回报，重连等待，换机沿用编号，延时项拒绝，旧备份保留撤权及解绑。
+
+tests/climate-live.mjs
+正式页面温控通过：现场 32 ℃ / 75%，室外 35 ℃，运行后灯与空调各执行一次，空调确认制冷 26 ℃。
+正式双页四台清单同步、成员场景授权同步、22/28/29 ℃ 对应 0/0/1 条下发、刷新回查与 30/60/80% 亮度历史通过。
+正式 A06 浏览器通过：查询、追问、重开对话，现场煮饭、最后一位成员确认、入户锁回执核实。
+正式场景和现场页通过：设备明确拒绝、超时未确认分别显示，未增加空调实际执行次数。
+房间环境策略通过：显示最新湿度，保存触发条件，现场采样执行关灯，并停止自动触发。
+网关现场面板通过：移除测试入口，取消删除保留设备，确认后只移除选中灯，应用保留台账和历史并拒绝控制该灯。
+
+[ '客厅落地灯 · 客厅', '客厅吸顶灯 · 客厅' ]
+read + reload / scene history / delayed execution / two map assignments passed
+
+
+scene 0
+phone 0
+edit 0
+家庭管家 0
+家庭守护 0
+巡检与提醒 0
+守护规则 0
+家庭记录 0
+设置中心 0
+成员与权限 0
+网关管理 0
+数据备份 0
+智能生活 0
+家庭计划 0
+环境策略 0
+场景学习 0
+我的家 0
+设备接入 0

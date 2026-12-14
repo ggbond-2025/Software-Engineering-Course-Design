@@ -163,6 +163,11 @@ def template(raw):
 EDITABLE = ("name", "roomId", "x", "y", "angle", "placed", "enabled")
 
 
+def item_note(value):
+    check(isinstance(value, str) and len(value) <= 80, 'note', '请填写不超过 80 字的备注')
+    return value.strip()
+
+
 def item_values(raw, defaults=False):
     name = string(raw.get("name"), "name")
     room = raw.get("roomId")
@@ -180,6 +185,7 @@ def item_values(raw, defaults=False):
     enabled = boolean(raw.get("enabled", True if defaults else None), "enabled")
     return {
         "name": name,
+        **({"note": item_note(raw["note"])} if "note" in raw else {}),
         "roomId": room,
         "x": int(raw["x"]),
         "y": int(raw["y"]),

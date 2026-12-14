@@ -8,7 +8,8 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request as HttpRequest
-from urllib.request import urlopen
+from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, build_opener, urlopen
 from uuid import uuid4
 
 from backend.models.validation import CATALOG, REGISTRY, Problem
@@ -24,15 +25,21 @@ def apply_values(child, values):
 
 
 class Station:
-    def __init__(self, path, backend):
+    def __init__(self, path, backend, *, host=False, gateway_id=None):
         self.path = path
+        self.host = host
+        self.station_ids = []
+        self.house_name = None
         self.backend = backend.rstrip("/")
+        # 本机模拟网关与后端直接通信，避免系统代理把回环请求转发到不可用的端口。
+        self.open = (build_opener(ProxyHandler({})).open
+                     if urlsplit(self.backend).hostname in ('127.0.0.1', 'localhost', '::1') else urlopen)
         self.lock = threading.RLock()
         path.parent.mkdir(parents=True, exist_ok=True)
         self.data = (
             json.loads(path.read_text(encoding="utf-8"))
             if path.exists()
-            else {"id": str(uuid4()), "children": []}
+            else {"id": gateway_id or str(uuid4()), "children": []}
         )
         self.save()
         self.key = gateway_key(self.data["id"])
@@ -58,7 +65,7 @@ class Station:
             {"Content-Type": "application/json", "X-Gateway-Key": self.key},
         )
         try:
-            with urlopen(request, timeout=3) as response:
+            with self.open(request, timeout=3) as response:
                 return json.load(response)
         except HTTPError as e:
             detail = json.load(e)
@@ -84,18 +91,34 @@ class Station:
         if not self.online:
             return
         if not self.connection:
-            self.connection = self.send("connect")["connection"]
+            self.connection = self.send("connect", simulationHost=self.host)["connection"]
             self.code = None
             self.inventory_pending = True
         if self.inventory_pending:
             self.inventory()
-        batch = self.send("poll")
+        batch = self.send("poll", simulationHost=self.host)
+        self.house_name = batch.get("houseName")
+        self.station_ids = batch.get("stations", [])
         self.routes = {r["childId"]: r for r in batch["routes"]}
         self.rooms = batch.get("rooms", {})
         if not batch.get("codeActive"):
             self.code = None
-        if batch.get("wantInventory"):
+        known = {c["childId"]: c for c in self.data["children"]}
+        for spec in batch.get("provision", []):
+            if spec["childId"] not in known:
+                self.add_child(spec["type"], spec["childId"], spec["name"])
+                known[spec["childId"]] = self.data["children"][-1]
+        if batch.get("provision"):
+            self.save()
+            self.inventory_pending = True
+        if self.inventory_pending or batch.get("wantInventory"):
             self.inventory()
+        for key in batch.get("snapshots", []):
+            child = known.get(key) if key in self.routes else None
+            if child and child["online"]:
+                child["seq"] += 1
+                self.save()
+                self.report(child, "snapshot")
         for cmd in batch["commands"]:
             child = self.child(cmd["childId"])
             if (
@@ -146,6 +169,45 @@ class Station:
                 return child
         raise ValueError("找不到子设备")
 
+    def add_child(self, kind, child_id=None, name=None):
+        template = next(
+            (t for t in CATALOG if t["id"] == kind and t["keys"]), None
+        )
+        if not template:
+            raise ValueError("请选择电器类型")
+        names = {child["name"] for child in self.data["children"]}
+        number = len(self.data["children"]) + 1
+        while f"{template['name']} {number}" in names:
+            number += 1
+        values = {}
+        for k in template["keys"]:
+            cap = REGISTRY[k]
+            if cap["valueType"] == "boolean":
+                values[k] = False
+            elif cap["valueType"] == "enum":
+                values[k] = cap["options"][0]
+            else:
+                values[k] = cap["min"]
+        self.data["children"].append(
+            dict(
+                childId=child_id or str(uuid4()),
+                type=kind,
+                name=name or f"{template['name']} {number}",
+                online=True,
+                values=values,
+                seq=0,
+                deliveries=0,
+                executions=0,
+                receipts={},
+            )
+        )
+
+    def report(self, child, source):
+        self.send("report", **self.routes[child["childId"]], seq=child["seq"], values=child["values"], source=source,
+                  **({"physicalSinceSnapshot": True} if source == "snapshot" and child.get("physicalPending") else {}))
+        if child.pop("physicalPending", False):
+            self.save()
+
     def act(self, payload):
         action = payload.get("action")
         if action == "disconnect":
@@ -168,37 +230,7 @@ class Station:
             self.save()
         elif action == "add":
             kind = payload.get("type", "lamp")
-            template = next(
-                (t for t in CATALOG if t["id"] == kind and t["keys"]), None
-            )
-            if not template:
-                raise ValueError("请选择电器类型")
-            names = {child["name"] for child in self.data["children"]}
-            number = len(self.data["children"]) + 1
-            while f"{template['name']} {number}" in names:
-                number += 1
-            values = {}
-            for k in template["keys"]:
-                cap = REGISTRY[k]
-                if cap["valueType"] == "boolean":
-                    values[k] = False
-                elif cap["valueType"] == "enum":
-                    values[k] = cap["options"][0]
-                else:
-                    values[k] = cap["min"]
-            self.data["children"].append(
-                dict(
-                    childId=str(uuid4()),
-                    type=kind,
-                    name=f"{template['name']} {number}",
-                    online=True,
-                    values=values,
-                    seq=0,
-                    deliveries=0,
-                    executions=0,
-                    receipts={},
-                )
-            )
+            self.add_child(kind)
             self.save()
             if self.online:
                 self.tick()
@@ -282,25 +314,52 @@ class Station:
                     values=payload.get("values", {"temperature": 26}),
                 )
             else:
-                self.send(
-                    "report",
-                    **target,
-                    seq=child["seq"],
-                    values=child["values"],
-                    source="snapshot" if action == "snapshot" else "physical",
-                    **({"physicalSinceSnapshot": True} if action == "snapshot" and child.get("physicalPending") else {}),
-                )
-                if child.pop("physicalPending", False):
-                    self.save()
+                self.report(child, "snapshot" if action == "snapshot" else "physical")
         else:
             raise ValueError("未知操作")
 
 
-def application(station):
+class StationPool:
+    """同一现场面板下每台网关独立保存设备和连接，切换页面不会改变后台轮询。"""
+
+    def __init__(self, primary):
+        self.primary = primary
+        self.stations = {primary.data["id"]: primary}
+        self.lock = threading.Lock()
+
+    def ensure(self, gid):
+        if not gid.startswith("sim-") or not gid.replace("-", "").isalnum():
+            raise ValueError("无效的模拟网关编号")
+        with self.lock:
+            if gid not in self.stations:
+                self.stations[gid] = Station(self.primary.path.with_name(gid + ".json"), self.primary.backend,
+                                             gateway_id=gid)
+            return self.stations[gid]
+
+    def tick(self):
+        for station in list(self.stations.values()):
+            with station.lock:
+                try:
+                    station.tick()
+                    for gid in station.station_ids:
+                        self.ensure(gid)
+                except (OSError, ValueError) as e:
+                    station.error = str(e)
+
+
+def application(station, pool=None):
     from fastapi import FastAPI, HTTPException, Request
     from fastapi.responses import FileResponse, HTMLResponse
 
+    pool = pool or StationPool(station)
     app = FastAPI()
+
+    def select(gid):
+        if gid is None:
+            return pool.primary
+        if not isinstance(gid, str) or gid not in pool.stations:
+            raise HTTPException(404, "找不到这台模拟网关，请刷新")
+        return pool.stations[gid]
 
     @app.get("/", response_class=HTMLResponse)
     def panel():
@@ -314,10 +373,14 @@ def application(station):
         return FileResponse(directory / name, media_type="text/css")
 
     @app.get("/status")
-    def status():
+    def status(gateway: str | None = None):
+        station = select(gateway)
         with station.lock:
             return dict(
                 id=station.data["id"],
+                houseName=station.house_name,
+                canCreate=pool.primary.host,
+                stations=[{"id": s.data["id"], "houseName": s.house_name} for s in list(pool.stations.values())],
                 children=[dict(child, room=station.rooms.get(child["childId"]))
                           for child in station.data["children"]],
                 online=station.online,
@@ -335,8 +398,16 @@ def application(station):
         origin = request.headers.get("origin")
         if origin and origin != str(request.base_url).rstrip("/"):
             raise HTTPException(403)
+        station = select(payload.get("gateway"))
         with station.lock:
             try:
+                if payload.get("action") == "new-station":
+                    with pool.primary.lock:
+                        gid = pool.primary.send("spare")["id"]
+                    spare = pool.ensure(gid)
+                    with spare.lock:
+                        spare.act({"action": "code"})
+                    return {"ok": True, "id": gid}
                 station.act(payload)
             except (ValueError, OSError) as e:
                 raise HTTPException(409, str(e)) from e
@@ -362,20 +433,17 @@ def main():
     )
     if not args.station.replace("-", "").replace("_", "").isalnum():
         parser.error("invalid station name")
-    station = Station(folder / (args.station + ".json"), args.backend)
+    station = Station(folder / (args.station + ".json"), args.backend, host=args.station == "home")
+    pool = StationPool(station)
 
     def work():
         while True:
-            with station.lock:
-                try:
-                    station.tick()
-                except (OSError, ValueError) as e:
-                    station.error = str(e)
+            pool.tick()
             time.sleep(0.5)
 
     threading.Thread(target=work, daemon=True).start()
     uvicorn.run(
-        application(station), host=args.host, port=args.port, access_log=False
+        application(station, pool), host=args.host, port=args.port, access_log=False
     )
 
 

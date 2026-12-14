@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { api, requestId } from "../api/client";
 import { ErrorNotice, Field } from "../components/ui";
 
-export function HouseAccess({ info, onSession, close }) {
+export function HouseAccess({ info, onSession, section }) {
   const [inbox, setInbox] = useState([]);
   const [team, setTeam] = useState({ members: [], invitations: [] });
   const [gateway, setGateway] = useState(null);
@@ -18,9 +18,9 @@ export function HouseAccess({ info, onSession, close }) {
     async function load() {
       try {
         const [invitations, members, station] = await Promise.all([
-          api("invitations"),
-          manage ? api(base + "/members", { house }) : null,
-          house ? api("house/gateway", { house }) : null,
+          section === "settings" ? [] : api("invitations"),
+          manage && section === "members" ? api(base + "/members", { house }) : null,
+          section === "settings" ? api("house/gateway", { house }) : null,
         ]);
         if (active) {
           setInbox(invitations);
@@ -37,7 +37,7 @@ export function HouseAccess({ info, onSession, close }) {
       active = false;
       clearInterval(timer);
     };
-  }, [house, manage, revision]);
+  }, [house, manage, revision, section]);
   async function act(task) {
     if (busy) return;
     setBusy(true);
@@ -63,14 +63,8 @@ export function HouseAccess({ info, onSession, close }) {
   const send = (path, method, body) => api(path, { house, method, body });
   const label = info.houses.find((h) => h.houseId === house)?.name;
   return (
-    <main className="access-page service-shell">
-      <nav className="service-nav" aria-label="家庭管理">
-        <span className="service-link" aria-current="page">家庭账户</span>
-        {house && <>
-          <button onClick={() => close()}>进入房屋</button>
-          <button onClick={() => close("equipment")}>设备与网关</button>
-        </>}
-      </nav>
+    <div className="access-page service-shell">
+      {!section && <>
       <header className="service-title">
         <h1>家庭账户</h1>
         <p>
@@ -88,8 +82,10 @@ export function HouseAccess({ info, onSession, close }) {
           退出登录
         </button>
       </header>
+      </>}
       <ErrorNotice error={error} />
       <fieldset disabled={busy}>
+        {section!=="members" && <>
         <section>
           <h2>接入新房屋</h2>
           <form
@@ -103,7 +99,6 @@ export function HouseAccess({ info, onSession, close }) {
                     ...values,
                     requestId: claimRequest.current.id,
                   }),
-                  true,
                 );
                 claimRequest.current = null;
               })
@@ -145,6 +140,8 @@ export function HouseAccess({ info, onSession, close }) {
             </p>
           )}
         </section>
+        </>}
+        {section!=="settings" && <>
         <section>
           <h2>收到的邀请</h2>
           {inbox.length ? (
@@ -227,7 +224,8 @@ export function HouseAccess({ info, onSession, close }) {
             ))}
           </section>
         )}
-        {manage && (
+        </>}
+        {section!=="members" && manage && (
           <section>
             <h2>户型房间</h2>
             {info.rooms.map((r) => (
@@ -254,6 +252,6 @@ export function HouseAccess({ info, onSession, close }) {
           </section>
         )}
       </fieldset>
-    </main>
+    </div>
   );
 }

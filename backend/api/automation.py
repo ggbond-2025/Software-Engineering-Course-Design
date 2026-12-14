@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 
+from backend.services import journal, planning
 from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
@@ -112,6 +113,7 @@ def grant(payload: dict, request: Request):
         db.execute(
             "INSERT INTO grants VALUES (?,?,?,?,?)", (key, house, user, kind, target)
         )
+        journal.record(db, house, session(db, request)['username'], 'management', '授权 · ' + user + ' · ' + target)
         audit(db, house, "grant", key, [user, kind, target])
         return {"id": key}
 
@@ -128,6 +130,7 @@ def revoke_grant(key: str, request: Request):
             "找不到授权",
             404,
         )
+        journal.record(db, house, session(db, request)['username'], 'management', '撤销授权 · ' + key)
         audit(db, house, "grant", key, None)
     return Response(status_code=204)
 
@@ -137,6 +140,20 @@ def create_scene(payload: dict, request: Request):
     with transaction(True) as db:
         info = session(db, request, True)
         return strategy.save_scene(db, info["houseId"], info["username"], payload)
+
+
+@router.get("/api/scenes/{sceneId}/targets")
+def scene_targets(sceneId: str, request: Request):
+    with transaction() as db:
+        info = session(db, request)
+        house = info['houseId']
+        scene = store.active_scene(db, house, sceneId)
+        check(scene and can_run(db, house, info['username'], sceneId), 'scene', '无权查看场景', 403)
+        actions = json.loads(scene['actions'])
+        visible = [a for a in actions if target_visible(
+            db, info, store.find_device(db, house, a['deviceId']),
+            a['values'] if 'values' in a else {'climate': a.get('climate')})]
+        return {'actions': visible, 'restricted': len(actions) != len(visible)}
 
 
 @router.get("/api/scenes/{sceneId}")
@@ -172,6 +189,21 @@ def run_scene(sceneId: str, request: Request):
         if isinstance(outcome, Problem):
             return JSONResponse(outcome.detail, status_code=outcome.status)
         return outcome
+
+
+@router.get("/api/house/environment-map")
+def environment_map(request: Request):
+    with transaction() as db:
+        house = session(db, request, True)['houseId']
+        result = {}
+        now = time.time()
+        for row in db.execute('SELECT roomId FROM rooms WHERE houseId=?', (house,)):
+            room = row['roomId']
+            rules = room_rules.configuration(db, house, room)
+            readings, _, _ = room_rules.room_conditions(
+                db, house, room, now, rules['sampleSeconds'], rules['vacantSeconds'])
+            result[room] = readings
+        return result
 
 
 @router.get("/api/house/rooms/{room}/environment")
@@ -306,6 +338,8 @@ def run_result(db, info, row):
                           "timeout": "已下发，未在时限内收到回执"}.get(status)
         entry = {key: action[key] for key in ("id", "deviceId", "status", "timeoutAt", "commandId")
                  if action[key] is not None}
+        if status == "waiting":
+            entry["due"] = action["due"]
         entry["name"] = names.get(action["deviceId"], device["name"] if device else action["deviceId"])
         entry["values"] = settings.get("values") if "climate" in settings else settings
         if action["confirmedAt"] is not None and action["confirmedValues"]:
@@ -397,6 +431,9 @@ def backup(request: Request):
                 "SELECT t.* FROM scene_timers t JOIN scenes s ON s.id=t.sceneId WHERE s.houseId=?",
                 (house,),
             )],
+            "plans": [dict(r) for r in db.execute(
+                "SELECT * FROM household_plans WHERE houseId=? AND kind='scene' AND due IS NOT NULL", (house,)
+            )],
             "roomRules": [dict(r) for r in db.execute("SELECT * FROM room_rules WHERE houseId=?", (house,))],
         }
         db.execute("INSERT INTO backups VALUES (?,?,?)", (key, house, json.dumps(data)))
@@ -459,7 +496,7 @@ def restore(key: str, request: Request):
                 "UPDATE furniture SET removedAt=NULL,iconScale=? WHERE houseId=? AND itemId=?",
                 (scales.get(item, 100), house, item),
             )
-            update_item(db, house, item, row)
+            update_item(db, house, item, {"note": "", **row})
             live.add(item)
         room_ids = {r["roomId"] for r in data["layout"]["rooms"]}
         for r in db.execute(
@@ -521,8 +558,8 @@ def restore(key: str, request: Request):
             "INSERT OR REPLACE INTO layouts VALUES (?,?)", (house, json.dumps(layout))
         )
         db.execute(
-            "UPDATE scene_actions SET status='denied' WHERE status='waiting' AND runId IN (SELECT id FROM scene_runs WHERE houseId=?)",
-            (house,),
+            "UPDATE scene_actions SET status='denied',resultAt=? WHERE status='waiting' AND runId IN (SELECT id FROM scene_runs WHERE houseId=?)",
+            (time.time(), house),
         )
         db.execute(
             "UPDATE commands SET status='denied' WHERE houseId=? AND status='pending'",
@@ -539,6 +576,8 @@ def restore(key: str, request: Request):
                 "UPDATE scenes SET name=?,actions=?,version=version+1 WHERE id=? AND houseId=?",
                 (scene["name"], scene["actions"], scene["id"], house),
             )
+        planning.restore_schedules(db, house, data)
+        journal.record(db, house, session(db, request)['username'], 'management', '恢复同屋备份')
         return {"restored": True}
 
 

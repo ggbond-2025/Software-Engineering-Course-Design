@@ -122,14 +122,9 @@ try {
   await a.getByLabel("房屋名称").fill("验收新屋");
   await a.getByLabel("现场配对码").fill(await pairing(site));
   await a.getByText("首绑并建屋").click();
-  if (await a.getByText("家庭账户与成员").isVisible())
-    await a.getByText("家庭账户与成员").click();
-  await until(async () => {
-    if (await a.getByText("家庭账户与成员").isVisible())
-      await a.getByText("家庭账户与成员").click();
-    return a.getByText("发送邀请").isVisible();
-  });
+  await a.getByRole("button", { name: "设置中心", exact: true }).click();
   await a.getByText("0 台电器", { exact: true }).waitFor();
+  await a.getByRole("button", { name: "成员与权限", exact: true }).click();
   const house = (await api(a, "GET", "session")).houseId;
   for (const [p, name] of [
     [b, "乙"],
@@ -145,7 +140,9 @@ try {
     .filter({ hasText: "乙" })
     .getByText("升为管理员")
     .click();
-  await b.getByText("家庭账户与成员").click();
+  await b.locator('.side-bottom').getByText('管理员', {exact:true}).waitFor();
+  await b.getByRole("button", { name: "设置中心", exact: true }).click();
+  await b.getByRole("button", { name: "成员与权限", exact: true }).click();
   await b
     .locator(".member")
     .filter({ hasText: "丙" })
@@ -153,6 +150,7 @@ try {
     .click();
   await until(async () => (await api(c, "GET", "session")).role === "admin");
   const seed = await account("admin", false, "HomeAdmin123");
+  await seed.getByRole("button", { name: "我的家", exact: true }).click();
   await seed.getByRole("heading", { name: "房屋平面图" }).waitFor();
   const ledger = await api(seed, "GET", "furniture/export");
   await api(
@@ -180,6 +178,7 @@ try {
   );
   const removed = await c.context().newPage();
   await removed.goto(base);
+  await removed.getByRole("button", { name: "我的家", exact: true }).click();
   await removed.getByRole("heading", { name: "房屋平面图" }).waitFor();
   await a
     .locator(".member")
@@ -298,6 +297,7 @@ async function verifyF4({
   const firstChild = (await state(site)).children[0];
   const identifyPage = await a.context().newPage();
   await identifyPage.goto(base);
+  await identifyPage.getByRole("button", { name: "我的家", exact: true }).click();
   await identifyPage.getByRole("button", { name: "物品台账", exact: true }).click();
   const manualRow = identifyPage.getByRole("row").filter({ hasText: manual.name });
   await manualRow.getByText("未接入", { exact: true }).waitFor();
@@ -377,13 +377,12 @@ async function verifyF4({
   );
   await devicePage.goto(base);
   await mapPage.goto(base);
-  await devicePage
-    .getByRole("button", { name: "设备与网关", exact: true })
-    .click();
+  await devicePage.getByRole("button", { name: "我的家", exact: true }).click();
+  await devicePage.getByRole("button", { name: "设备接入", exact: true }).click();
   await devicePage
     .getByRole("button", { name: new RegExp(one.name + ".*已核实.*最后确认开") })
     .click();
-  await mapPage.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await mapPage.getByRole("button", { name: "我的家", exact: true }).click();
   await mapPage.getByText(/每格 0.20 米/).waitFor();
   await mapPage
     .locator("svg.plan-map text")
@@ -406,6 +405,8 @@ async function verifyF4({
   await receipt.waitFor();
   assert.doesNotMatch(await receipt.innerText(), /\b(?:receipt|power|true)\b/);
   await mapControl.getByRole("button", { name: "收起历史" }).click();
+  // A previous ON receipt is already in history. Wait for the map command itself.
+  await until(async () => (await state(site)).children[0].executions === 3);
   const delivered = (await state(site)).children[0].executions;
   assert.ok(
     pushed.some((rows) =>
@@ -526,9 +527,11 @@ async function verifyF4({
   }
   const remapPage = await a.context().newPage();
   await remapPage.goto(base);
-  await remapPage.getByRole("button", { name: "编辑房屋", exact: true }).click();
+  await remapPage.getByRole("button", { name: "我的家", exact: true }).click();
+  await remapPage.getByRole("button", { name: "编辑户型", exact: true }).click();
   await remapPage.getByRole("button", { name: "物品台账", exact: true }).click();
-  const originalLedgerRow = remapPage.getByRole("row").filter({ hasText: two.itemId });
+  const originalLedgerRow = remapPage.getByRole("row").filter({ hasText: "设备尾号 " + two.deviceId.slice(-6) });
+  assert.equal(await originalLedgerRow.locator(".ledger-id").getAttribute("title"), two.deviceId);
   await originalLedgerRow.getByRole("button", { name: "编辑", exact: true }).click();
   const editor = remapPage.getByRole("dialog", { name: "编辑物品", exact: true });
   await editor.getByLabel("改指现场电器").selectOption(spare.childId);
@@ -583,9 +586,7 @@ async function verifyF4({
   );
   const assistant = await b.context().newPage();
   await assistant.goto(base);
-  await assistant
-    .getByRole("button", { name: "设备与网关", exact: true })
-    .click();
+  await assistant.getByRole("button", { name: "问管家", exact: true }).click();
   await assistant.getByLabel("管家目标").selectOption(two.deviceId);
   await assistant.getByLabel("管家指令").fill("关闭");
   await assistant.getByRole("button", { name: "执行指令" }).click();
@@ -721,7 +722,8 @@ async function verifyF4({
   const copyPath = "houses/" + memberHome.houseId + "/layout";
   const exportPage = await a.context().newPage();
   await exportPage.goto(base);
-  await exportPage.getByRole("button", { name: "编辑房屋", exact: true }).click();
+  await exportPage.getByRole("button", { name: "我的家", exact: true }).click();
+  await exportPage.getByRole("button", { name: "编辑户型", exact: true }).click();
   const gotFile = exportPage.waitForEvent("download");
   await exportPage.getByRole("button", { name: "导出完整布局" }).click();
   const layoutFile = await (await gotFile).path();
@@ -749,7 +751,8 @@ async function verifyF4({
     0,
   );
   await b.goto(base);
-  await b.getByRole("button", { name: "编辑房屋", exact: true }).click();
+  await b.getByRole("button", { name: "我的家", exact: true }).click();
+  await b.getByRole("button", { name: "编辑户型", exact: true }).click();
   const submitted = b.waitForResponse((response) =>
     response.url() === base + "/api/" + copyPath + "/import" && response.request().method() === "POST"
   );
@@ -776,7 +779,7 @@ async function verifyF4({
     await link(independent, child.childId);
   }
   await b.reload();
-  await b.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await b.getByRole("button", { name: "我的家", exact: true }).click();
   const canvas = b.locator("svg.plan-map");
   for (const [index, lock] of [lockA, lockB].entries()) {
     const point = await canvas.evaluate((el, x) => {

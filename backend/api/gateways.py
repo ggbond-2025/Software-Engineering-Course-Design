@@ -43,7 +43,7 @@ def connected(db, gid, payload, request):
 
 
 @router.post("/gateway/{gid}/connect")
-def connect(gid: str, request: Request):
+def connect(gid: str, request: Request, payload: dict | None = None):
     authenticate(gid, request)
     with transaction(True) as db:
         epoch = new_id("connection")
@@ -53,6 +53,8 @@ def connect(gid: str, request: Request):
             codeHash=NULL,expires=NULL,inventory=NULL""",
             (gid, epoch, time.time()),
         )
+        if payload and payload.get("simulationHost") is True:
+            db.execute("INSERT OR IGNORE INTO simulator_stations VALUES (?,?)", (gid, gid))
         return {"connection": epoch}
 
 
@@ -68,13 +70,29 @@ def poll(gid: str, payload: dict, request: Request):
             dict(childId=r["childId"], mapping=r["id"], binding=r["binding"], sampleToken=sample_token(r))
             for r in mapped
         ]
-        return {
+        home = db.execute("""SELECT h.name FROM bindings b JOIN houses h USING(houseId)
+                             WHERE b.gatewayId=? AND b.active=1""", (gid,)).fetchone()
+        result = {
+            "houseName": home[0] if home else None,
             "codeActive": bool(gateway["codeHash"] and gateway["expires"]>time.time()),
             "wantInventory": gateway["inventory"] is None,
             "routes": routes,
             "rooms": {r["childId"]: r["roomName"] for r in mapped if r["roomName"] and not r["removedAt"]},
             "commands": deliver(db, gid, payload["connection"]),
         }
+        if payload.get("simulationHost") is True:
+            result["stations"] = [r[0] for r in db.execute(
+                "SELECT gatewayId FROM simulator_stations WHERE hostId=? AND gatewayId<>?", (gid, gid))]
+        targets = {r["mapping"]: r for r in db.execute("""SELECT st.*,f.name,t.icon FROM simulator_targets st
+            JOIN mappings m ON st.mapping=m.id JOIN bindings b ON m.binding=b.id
+            JOIN devices d ON d.houseId=b.houseId AND d.deviceId=m.deviceId
+            JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId JOIN furniture_types t ON t.houseId=f.houseId AND t.typeId=f.typeId
+            WHERE b.gatewayId=? AND b.active=1 AND f.removedAt IS NULL""", (gid,))}
+        result["provision"] = [dict(childId=r["childId"], name=targets[r["id"]]["name"], type=targets[r["id"]]["icon"])
+                               for r in mapped if r["id"] in targets and targets[r["id"]]["pending"]]
+        result["snapshots"] = [r["childId"] for r in mapped if r["id"] in targets and r["verified"] != r["connection"]
+                               and not r["removedAt"]]
+        return result
 
 
 @router.post("/gateway/{gid}/disconnect")
@@ -116,6 +134,8 @@ def inventory(gid: str, payload: dict, request: Request):
                     db.execute(
                         "UPDATE mappings SET verified=NULL WHERE id=?", (m["id"],)
                     )
+                else:
+                    db.execute("UPDATE simulator_targets SET pending=0 WHERE mapping=? AND pending=1", (m["id"],))
             scan(db, b["houseId"])
         return {"count": len(children)}
 
@@ -129,7 +149,7 @@ def code(gid: str, payload: dict, request: Request):
                 "SELECT 1 FROM bindings WHERE gatewayId=? AND active=1", (gid,)
             ).fetchone(),
             "gateway",
-            "网关已绑定",
+            "网关已绑定。请为其他房屋新建独立网关，或在应用中接入模拟电器。",
             409,
         )
         while True:
@@ -198,6 +218,30 @@ def claim(payload: dict, request: Request):
         return select_house(db, request, user, house)
 
 
+def simulation_host(db, house):
+    # 已绑定的住宅只允许使用自己的模拟器，不能改动其他网关。
+    return db.execute("""SELECT s.hostId FROM simulator_stations s JOIN gateways g ON g.id=s.hostId
+        LEFT JOIN bindings b ON b.houseId=? AND b.active=1
+        WHERE s.gatewayId=COALESCE(b.gatewayId,s.hostId) AND g.seen>? ORDER BY g.seen DESC LIMIT 1""",
+        (house, time.time() - LEASE)).fetchone()
+
+
+def new_station(db, host):
+    gid = new_id("sim")
+    db.execute("INSERT INTO gateways(id,connection,seen) VALUES (?, 'pending', 0)", (gid,))
+    db.execute("INSERT INTO simulator_stations VALUES (?,?)", (gid, host))
+    return gid
+
+
+@router.post("/gateway/{gid}/spare")
+def spare(gid: str, payload: dict, request: Request):
+    with transaction(True) as db:
+        connected(db, gid, payload, request)
+        check(db.execute("SELECT 1 FROM simulator_stations WHERE gatewayId=? AND hostId=?", (gid, gid)).fetchone(),
+              "gateway", "请使用本机模拟网关", 409)
+        return {"id": new_station(db, gid)}
+
+
 @router.get("/house/gateway")
 def status(request: Request):
     with transaction() as db:
@@ -207,11 +251,13 @@ def status(request: Request):
             ON g.id=b.gatewayId WHERE b.houseId=? AND b.active=1""",
             (house,),
         ).fetchone()
+        simulator = bool(simulation_host(db, house))
         if not row:
-            return {"binding": None}
+            return {"binding": None, "simulator": simulator}
         online = row["seen"] > time.time() - LEASE
         return {
             "binding": row["id"],
+            "simulator": simulator,
             "gatewayId": row["gatewayId"],
             "online": online,
             "count": len(json.loads(row["inventory"]))

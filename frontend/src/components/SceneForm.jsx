@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { SpatialMap } from "./SpatialMap";
 import { Dialog, ErrorNotice, Field } from "./ui";
 import { candidateLabel, eligibleDevice, unavailableDeviceReason } from "./deviceEligibility";
 
@@ -57,6 +58,7 @@ function ActionValue({ label, capability, value, change }) {
 export function SceneForm({ scene, devices, rooms = [], registry, save, close }) {
   const [name, setName] = useState(scene.name ?? "");
   const [actions, setActions] = useState(scene.actions ?? [{ deviceId: "", values: {}, delay: 0 }]);
+  const [slot, setSlot] = useState(0);
   const keys = useRef(actions.map((_, index) => index));
   const nextKey = useRef(actions.length);
   const [triggerDevice, setTriggerDevice] = useState(scene.trigger?.deviceId ?? "");
@@ -74,6 +76,7 @@ export function SceneForm({ scene, devices, rooms = [], registry, save, close })
     if (!selected) return;
     const plan = presets[selected].map((action) => ({ ...action, deviceId: "", delay: 0 }));
     keys.current = plan.map(() => nextKey.current++);
+    setSlot(0);
     setName(selected);
     setActions(plan);
   }
@@ -109,12 +112,20 @@ export function SceneForm({ scene, devices, rooms = [], registry, save, close })
       revise(index, { deviceId: action.deviceId, delay: action.delay, values: first ? { [first[0]]: settingDefault(first[1]) } : {} });
     }
   }
+  const pickIndex = Math.min(slot, actions.length - 1);
+  const candidates = suitableDevices(actions[pickIndex]).map(device => {
+    const positions = actions.flatMap((a,i)=>a.deviceId===device.deviceId ? [i+1] : []);
+    return { id: device.deviceId, deviceId: device.deviceId, name: device.name,
+      text: positions.length ? '动作 ' + positions.join('、') : '选为动作 ' + (pickIndex+1) };
+  });
   function addAction() {
+    setSlot(actions.length);
     keys.current.push(nextKey.current++);
     setActions([...actions, { deviceId: "", delay: 0, values: {} }]);
   }
   function removeAction(index) {
     keys.current.splice(index, 1);
+    setSlot(current => current > index ? current - 1 : Math.min(current, actions.length - 2));
     setActions(actions.filter((_, position) => index !== position));
   }
   function changeValue(index, key, value) {
@@ -189,13 +200,21 @@ export function SceneForm({ scene, devices, rooms = [], registry, save, close })
             {Object.keys(presets).map((label) => <option key={label}>{label}</option>)}
           </select>
         </Field>}
+        {candidates.length>0 && <div className="scene-picker">
+          <label>在图上选择设备　<select aria-label="选择要配置的动作" value={pickIndex} onChange={e=>setSlot(Number(e.target.value))}>
+            {actions.map((a,i)=><option key={keys.current[i]} value={i}>动作 {i+1} · {devices.find(d=>d.deviceId===a.deviceId)?.name ?? '未选择'}</option>)}
+          </select></label>
+          <SpatialMap key={keys.current[pickIndex]} title={'为动作 ' + (pickIndex+1) + ' 选择设备'} entries={candidates} focus={actions[pickIndex].deviceId}
+            onPick={row=>{ if (!busy) selectDevice(pickIndex,row.id); }} />
+        </div>}
         {actions.map((action, index) => {
           const device = controllable.find((entry) => entry.deviceId === action.deviceId);
           return <fieldset className="scene-action" key={keys.current[index]}>
             <legend>动作 {index + 1}</legend>
+            <button type="button" className="map-assign" onClick={e=>{setSlot(index); e.currentTarget.form.querySelector(".scene-picker")?.scrollIntoView({block:"center"});}}>从户型选择</button>
             <div className="form-grid">
               <Field label="目标设备">
-                <select required value={action.deviceId} onChange={(event) => selectDevice(index, event.target.value)}>
+                <select required value={action.deviceId} onChange={(event) => { setSlot(index); selectDevice(index, event.target.value); }}>
                   <option value="">选择设备</option>
                   {deviceOptions(suitableDevices(action), action.deviceId)}
                 </select>

@@ -3,16 +3,16 @@ import time
 
 from fastapi import APIRouter, Request, Response
 
-from backend.services import assistant, control, strategy
+from backend.services import assistant, control, strategy, journal
 from backend.models import control_store as store
 from backend.api.auth import session
 from backend.services.control import allowed, device_row, listed, ready
 from backend.models.control_store import DEVICE, ROUTE, route
 from backend.core.database import new_id, transaction
-from backend.api.gateways import LEASE, bind, connected, consume
+from backend.api.gateways import LEASE, bind, connected, consume, new_station, simulation_host
 from backend.api.houses import audit
 from backend.services.ledger import insert_item
-from backend.models.validation import check, identifier
+from backend.models.validation import CATALOG, check, identifier
 
 router = APIRouter(prefix="/api")
 
@@ -38,6 +38,7 @@ def view(db, house, user):
                 deviceId=row["deviceId"],
                 itemId=row["itemId"],
                 name=row["name"],
+                note=row["note"],
                 icon=row["icon"],
                 roomId=row["roomId"],
                 placed=bool(row["placed"]),
@@ -129,7 +130,7 @@ def candidates(db, b, child):
         (b["houseId"], child["type"], b["id"]),
     )
     return types, [
-        dict(deviceId=r["deviceId"], name=r["name"], roomId=r["roomId"]) for r in rows
+        dict(deviceId=r["deviceId"], name=r["name"], note=r["note"], roomId=r["roomId"]) for r in rows
     ]
 
 
@@ -217,6 +218,54 @@ def sync(request: Request):
         return scan(db, session(db, request, True)["houseId"])
 
 
+@router.post("/house/gateway/simulate")
+def simulate(payload: dict, request: Request):
+    with transaction(True) as db:
+        info = session(db, request, True)
+        house = info["houseId"]
+        replace = payload.get("replaceOffline", [])
+        check(isinstance(replace, list) and all(isinstance(key, str) for key in replace), "mapping", "请选择要替换的离线设备")
+        host = simulation_host(db, house)
+        check(host, "gateway", "本屋没有可用的模拟网关，请用 start.cmd 启动后重试", 409)
+        b = binding(db, house)
+        if not b:
+            bind(db, house, new_station(db, host[0]))
+            b = binding(db, house)
+        else:
+            check(b["seen"] > time.time() - LEASE and b["inventory"] is not None,
+                  "gateway", "网关正在连接，请稍后再试", 409)
+        available = {item["id"]: set(item["keys"]) for item in CATALOG if item["keys"]}
+        online = {child["childId"] for child in json.loads(b["inventory"] or "[]")}
+        added = replaced = skipped = 0
+        for row in store.visible_device_rows(db, house).fetchall():
+            if not row["placed"] or not row["enabled"]:
+                continue
+            device = row["deviceId"]
+            if row["icon"] not in available or not set(store.capabilities(db, row)) <= available[row["icon"]]:
+                skipped += 1
+                continue
+            mapped = route(db, house, device)
+            if mapped and mapped["childId"] not in online:
+                if db.execute("SELECT 1 FROM simulator_targets WHERE mapping=? AND pending=1", (mapped["id"],)).fetchone():
+                    continue
+                if mapped["id"] not in replace:
+                    skipped += 1
+                    continue
+                # 仅替换本屋已明确离线的映射。旧指令不能转发到新设备。
+                db.execute("DELETE FROM mappings WHERE id=?", (mapped["id"],))
+                audit(db, house, "mapping", mapped["id"], None)
+                replaced += 1
+                mapped = None
+            if not mapped:
+                attach(db, b, {"childId": new_id("sim-device")}, device, None)
+                added += 1
+            key = mapped["id"] if mapped else route(db, house, device)["id"]
+            db.execute("INSERT OR IGNORE INTO simulator_targets VALUES (?,?)", (key, int(not mapped)))
+        message = f"接入模拟电器：新增 {added} 台，其中替换离线关联 {replaced} 台，跳过 {skipped} 台"
+        journal.record(db, house, info["username"], "management", message)
+        return {"added": added, "skipped": skipped, "replaced": replaced, "gatewayId": b["gatewayId"]}
+
+
 @router.post("/house/gateway/map")
 def identify(payload: dict, request: Request):
     with transaction(True) as db:
@@ -266,7 +315,9 @@ def identify(payload: dict, request: Request):
             "DELETE FROM deleted_children WHERE houseId=? AND gatewayId=? AND childId=?",
             key,
         )
-        return {"deviceId": attach(db, b, child, dev, type_id)}
+        device = attach(db, b, child, dev, type_id)
+        journal.record(db, house, session(db, request)['username'], 'management', '指认设备', device=device)
+        return {'deviceId': device}
 
 
 @router.post("/house/gateway/remap")
@@ -330,6 +381,7 @@ def remap(payload: dict, request: Request):
         db.execute("DELETE FROM mappings WHERE id=?", (old["id"],))
         audit(db, house, "mapping", old["id"], None)
         attach(db, b, child, dev, None)
+        journal.record(db, house, session(db, request)['username'], 'management', '重新指认设备', device=dev)
         return {"deviceId": dev}
 
 
@@ -363,7 +415,9 @@ def detach(db, house):
 @router.delete("/house/gateway")
 def unbind(request: Request):
     with transaction(True) as db:
-        detach(db, session(db, request, True)["houseId"])
+        info = session(db, request, True)
+        detach(db, info['houseId'])
+        journal.record(db, info['houseId'], info['username'], 'management', '解绑网关')
     return Response(status_code=204)
 
 
@@ -374,4 +428,5 @@ def replace(payload: dict, request: Request):
         gid = consume(db, payload)
         detach(db, house)
         bind(db, house, gid)
+        journal.record(db, house, session(db, request)['username'], 'management', '绑定替换网关')
         return scan(db, house)

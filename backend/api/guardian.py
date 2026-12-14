@@ -33,7 +33,8 @@ def presence(payload: dict, request: Request):
 def confirm(payload: dict, request: Request):
     with transaction(True) as db:
         info = session(db, request)
-        return guardian.confirm(db, info["houseId"], info["username"], payload.get("token"), payload.get("approved"))
+        return guardian.confirm(db, info["houseId"], info["username"], payload.get("token"), payload.get("approved"),
+                                payload.get('expected'), payload.get('scenes'))
 
 
 @router.post("/events/{key}/handle")
@@ -63,3 +64,11 @@ def review(key: str, payload: dict, request: Request):
     with transaction(True) as db:
         info = session(db, request, True)
         return scene_advice.review(db, info["houseId"], info["username"], key, payload)
+
+
+@router.post('/choices')
+def choice(payload: dict, request: Request):
+    with transaction(True) as db:
+        info = session(db, request)
+        return guardian.choose(db, info['houseId'], info['username'], payload.get('token'), payload.get('kind'),
+                               payload.get('target'), payload.get('keep'))

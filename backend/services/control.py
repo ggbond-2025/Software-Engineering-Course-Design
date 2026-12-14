@@ -7,6 +7,7 @@ import time
 from backend.models import control_store as store
 from backend.models.validation import Problem, check, fields, number
 from backend.services.policy import threshold_matches
+from backend.services import priority, journal
 
 SAMPLE_METRICS = {
     "temperature": ("温度", "℃", -60, 80),
@@ -179,11 +180,15 @@ def check_scene_condition(db, house, trigger):
         raise problem
 
 
-def submit_scene_actions(db, house, plan, run):
+def submit_scene_actions(db, house, plan, run, source, scene):
     for action in plan:
-        store.schedule_action(
+        key = store.schedule_action(
             db, run, action, store.route(db, house, action["deviceId"])
         )
+        # 离家期间被拦截的场景，其延时动作也不能在归家后补发。
+        reason = priority.away_conflict(db, house, action['deviceId'], 'scene-' + source, scene)
+        if reason:
+            store.action_status(db, key, 'skipped', reason=reason)
     advance(db)
     return {"id": run}
 
@@ -216,6 +221,10 @@ def execute_due(db, action):
     check(not row["removedAt"], "deviceId", "设备已移除", 409)
     settings = json.loads(action["data"])
     check_settings(allowed(db, row, user), settings)
+    reason = priority.conflict(db, house, device, 'scene-' + (action['runSource'] or 'legacy'), action['sceneId'])
+    if reason:
+        store.action_status(db, action['id'], 'skipped', reason=reason)
+        return
     if not row["enabled"]:
         store.action_status(db, action["id"], "skipped", reason="设备已停用")
         return
@@ -281,6 +290,12 @@ def deliver(db, gid, epoch):
         values = json.loads(cmd["data"])
         row = device_row(db, house, device)
         try:
+            if cmd['source'] == 'guard':
+                trip = priority.active_trip(db, house)
+                check(trip and db.execute('SELECT 1 FROM guard_events WHERE inspectionId=? AND commandId=?',
+                                          (trip['id'], cmd['id'])).fetchone(), 'guard', '本轮离家已结束', 409)
+            reason = priority.conflict(db, house, device, cmd['source'], cmd['sceneId'], now)
+            check(not reason, 'priority', reason or '', 409)
             if cmd["sceneId"]:
                 check(
                     can_run(db, house, user, cmd["sceneId"]),
@@ -308,6 +323,7 @@ def deliver(db, gid, epoch):
             if cmd["status"] == "pending":
                 store.command_status(db, cmd["id"], "denied")
                 store.command_failure(db, cmd["id"], str(error))
+                journal.record(db, house, user, 'automation', str(error), 'denied', device, cmd['id'])
             continue
         store.command_status(db, cmd["id"], "sent")
         result.append(

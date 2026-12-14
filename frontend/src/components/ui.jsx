@@ -60,14 +60,14 @@ export function Field({ label, children }) {
   );
 }
 
-export function ErrorNotice({ error }) {
+export function ErrorNotice({ error, reveal = false }) {
   const ref = useRef(null);
   useEffect(() => {
-    if (error && ref.current?.closest("dialog")) {
-      ref.current.scrollIntoView({ block: "nearest" });
+    if (error && ref.current && (reveal || ref.current.closest("dialog"))) {
+      ref.current.scrollIntoView({ block: reveal ? "center" : "nearest" });
       ref.current.focus({ preventScroll: true });
     }
-  }, [error]);
+  }, [error, reveal]);
   if (!error) return null;
   return (
     <div className="error" role="alert" tabIndex={-1} ref={ref}>
