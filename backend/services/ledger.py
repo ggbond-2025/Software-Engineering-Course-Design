@@ -101,7 +101,7 @@ def import_file(db, house, payload):
     seen_devices = set()
     for index, row in enumerate(rows, 1):
         try:
-            fields(row, (*EDITABLE, "typeId", "itemId", "deviceId"), "items")
+            fields(row, (*EDITABLE, "note", "typeId", "itemId", "deviceId"), "items")
             check(
                 all(k in row for k in (*EDITABLE, "deviceId")),
                 "items",

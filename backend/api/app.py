@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.api import automation, devices, gateways, guardian, houses
+from backend.api import automation, devices, gateways, guardian, houses, household
 from backend.api.auth import router, session
 from backend.core.database import (
     ROOT,
@@ -29,11 +29,12 @@ from backend.models.validation import (
     Problem,
     check,
     fields,
+    item_note,
     item_values,
     string,
     template,
 )
-from backend.services import environment, strategy
+from backend.services import environment, strategy, journal, planning
 from backend.services import guardian as guard
 from backend.services.ledger import export_file, import_file
 
@@ -51,6 +52,7 @@ async def lifespan(app):
             now = time.time()
             with transaction(True) as db:
                 strategy.run_timers(db, previous, now)
+                planning.advance(db, previous, now)
                 strategy.advance(db)
                 environment.advance(db, now)
                 if now >= next_scan:
@@ -75,6 +77,7 @@ app.include_router(gateways.router)
 app.include_router(devices.router)
 app.include_router(automation.router)
 app.include_router(guardian.router)
+app.include_router(household.router)
 
 
 @app.exception_handler(Problem)
@@ -149,7 +152,7 @@ def list_items(
 def add_item(payload: dict, request: Request):
     with transaction(True) as db:
         house = session(db, request, True)["houseId"]
-        fields(payload, (*EDITABLE, "typeId"), "item")
+        fields(payload, (*EDITABLE, "note", "typeId"), "item")
         key = string(payload.get("typeId"), "typeId")
         kind = ledger_store.active_type(db, house, key)
         check(kind is not None, "typeId", "当前房屋找不到该模板")
@@ -158,6 +161,7 @@ def add_item(payload: dict, request: Request):
         item_id = new_id("i")
         device = new_id("d") if kind[0] == "device" else None
         insert_item(db, house, key, item_id, device, values)
+        journal.record(db, house, session(db, request)['username'], 'management', '登记物品 · ' + values['name'], device=device)
         return items(db, house, item_id=item_id)[0]
 
 
@@ -173,11 +177,32 @@ def edit_item(item_id: str, payload: dict, request: Request):
     with transaction(True) as db:
         house = session(db, request, True)["houseId"]
         check(items(db, house, item_id=item_id), "itemId", "当前房屋找不到该物品", 404)
-        fields(payload, EDITABLE, "item")
+        fields(payload, (*EDITABLE, "note"), "item")
         check(all(k in payload for k in EDITABLE), "item", "请提交完整的可编辑资料")
         values = item_values(payload)
         validate_room(db, house, values)
         update_item(db, house, item_id, values)
+        journal.record(db, house, session(db, request)['username'], 'management', '修改物品 · ' + values['name'])
+        return items(db, house, item_id=item_id)[0]
+
+
+@app.patch("/api/furniture/{item_id}")
+def rename_item(item_id: str, payload: dict, request: Request):
+    with transaction(True) as db:
+        info = session(db, request, True)
+        house = info['houseId']
+        fields(payload, ('name', 'note', 'previous'), 'item')
+        name = string(payload.get('name'), 'name')
+        note = item_note(payload.get('note'))
+        rows = items(db, house, item_id=item_id)
+        check(rows, 'itemId', '当前房屋找不到该物品', 404)
+        item = rows[0]
+        previous = {'name': item['name'], 'note': item.get('note', '')}
+        if previous != {'name': name, 'note': note}:
+            check(previous == payload.get('previous'), 'name', '名称或备注已变更，请取消编辑后核对最新内容', 409)
+            ledger_store.rename_item(db, house, item_id, name, note)
+            detail = '修改备注 · ' + name if name == item['name'] else '重命名 · ' + item['name'] + ' → ' + name
+            journal.record(db, house, info['username'], 'management', detail, device=item['deviceId'])
         return items(db, house, item_id=item_id)[0]
 
 
@@ -188,6 +213,7 @@ def remove_item(item_id: str, request: Request):
         devices.forget(db, house, item_id)
         result = ledger_store.remove_item(db, house, item_id)
         check(result.rowcount == 1, "itemId", "当前房屋找不到该物品", 404)
+        journal.record(db, house, session(db, request)['username'], 'management', '删除物品 · ' + item_id)
         return Response(status_code=204)
 
 

@@ -5,6 +5,7 @@ import time
 
 from backend.models import access_store, environment_store
 from backend.models import control_store as store
+from backend.models.ledger_store import rooms_by_id
 from backend.models.validation import Problem, check
 from backend.services import environment as room_rules
 from backend.services import policy
@@ -149,6 +150,8 @@ def run_result(db, info, row):
             reason += "，" + policy.climate_range_text(settings["climate"]["season"])
         if reason:
             entry["reason"] = reason
+        if status == "waiting":
+            entry["due"] = action["due"]
         actions.append(entry)
     if definition and not admin:
         permitted = [
@@ -200,3 +203,25 @@ def target_visible(db, info, device, settings):
     except Problem:
         return False
     return True
+
+
+def scene_targets(db, info, scene_id):
+    house = info['houseId']
+    scene = store.active_scene(db, house, scene_id)
+    check(scene and can_run(db, house, info['username'], scene_id), 'scene', '无权查看场景', 403)
+    actions = json.loads(scene['actions'])
+    visible = [a for a in actions if target_visible(
+        db, info, store.find_device(db, house, a['deviceId']),
+        a['values'] if 'values' in a else {'climate': a.get('climate')})]
+    return {'actions': visible, 'restricted': len(actions) != len(visible)}
+
+
+def environment_map(db, house):
+    result = {}
+    now = time.time()
+    for room in rooms_by_id(db, house):
+        rules = room_rules.configuration(db, house, room)
+        readings, _, _ = room_rules.room_conditions(
+            db, house, room, now, rules['sampleSeconds'], rules['vacantSeconds'])
+        result[room] = readings
+    return result

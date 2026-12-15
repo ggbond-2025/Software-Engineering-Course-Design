@@ -128,13 +128,7 @@ try {
   const originalCode = await pairing(site);
   await a.getByLabel("现场配对码").fill(originalCode);
   await a.getByText("首绑并建屋").click();
-  if (await a.getByText("家庭账户与成员").isVisible())
-    await a.getByText("家庭账户与成员").click();
-  await until(async () => {
-    if (await a.getByText("家庭账户与成员").isVisible())
-      await a.getByText("家庭账户与成员").click();
-    return a.getByText("发送邀请").isVisible();
-  });
+  await a.getByRole("button", { name: "设置中心", exact: true }).click();
   await a.getByText("0 台电器", { exact: true }).waitFor();
   const house = (await api(a, "GET", "session")).houseId;
   const unauthorizedClaim = await visitor.request.post(base + "/api/houses/claim", {
@@ -153,7 +147,7 @@ try {
   await rename.waitFor({ state: "hidden" });
   await a.getByRole("button", { name: "F3 验收住宅", exact: true }).waitFor();
   await a.reload();
-  await a.getByRole("button", { name: "家庭账户与成员" }).click();
+  await a.getByRole("button", { name: "设置中心" }).click();
   await a.getByRole("button", { name: "F3 验收住宅", exact: true }).waitFor();
   const renamed = await api(a, "GET", "session");
   assert.equal(renamed.houseId, house);
@@ -163,6 +157,7 @@ try {
   assert.equal(invalidName.status(), 422);
   const otherHouse = await a.request.patch(base + "/api/houses/home", { data: { name: "无权改名" } });
   assert.equal(otherHouse.status(), 403);
+  await a.getByRole("button", { name: "成员与权限", exact: true }).click();
   for (const [p, name] of [
     [b, "乙"],
     [c, "丙"],
@@ -181,7 +176,9 @@ try {
     .filter({ hasText: "乙" })
     .getByText("升为管理员")
     .click();
-  await b.getByText("家庭账户与成员").click();
+  await b.locator('.side-bottom').getByText('管理员', {exact:true}).waitFor();
+  await b.getByRole("button", { name: "设置中心", exact: true }).click();
+  await b.getByRole("button", { name: "成员与权限", exact: true }).click();
   await b
     .locator(".member")
     .filter({ hasText: "访客" })
@@ -194,6 +191,7 @@ try {
   assert.equal((await c.request.put(base + "/api/houses/" + house + "/layout", { data: {} })).status(), 403);
   console.log("A01 首绑与邀请通过：四个独立账号，三人以成员入屋，第二位管理员能升降访客，孩子不能写户型。");
   const seed = await account("admin", false, "HomeAdmin123");
+  await seed.getByRole("button", { name: "我的家", exact: true }).click();
   await seed.getByRole("heading", { name: "房屋平面图" }).waitFor();
   const ledger = await api(seed, "GET", "furniture/export");
   assert.doesNotMatch(JSON.stringify(ledger), /"(?:pairingCode|codeHash|gatewayId|bindingId|mappings|invitations|token|passwordHash)"\s*:/u);
@@ -267,6 +265,7 @@ try {
   assert.deepEqual(await api(c, "GET", "houses/" + house + "/layout", undefined, house), originalLayout);
   const removed = await c.context().newPage();
   await removed.goto(base);
+  await removed.getByRole("button", { name: "我的家", exact: true }).click();
   await removed.getByRole("heading", { name: "房屋平面图" }).waitFor();
   await a.locator(".member").filter({ hasText: "丙" }).getByText("移除成员").click();
   await removed.getByRole("heading", { name: "家庭账户", exact: true }).waitFor();
@@ -368,6 +367,7 @@ async function verifyF4({
   const firstChild = (await state(site)).children[0];
   const identifyPage = await a.context().newPage();
   await identifyPage.goto(base);
+  await identifyPage.getByRole("button", { name: "我的家", exact: true }).click();
   await identifyPage.getByRole("button", { name: "物品台账", exact: true }).click();
   const manualRow = identifyPage.getByRole("row").filter({ hasText: manual.name });
   await manualRow.getByText("未接入", { exact: true }).waitFor();
@@ -447,13 +447,12 @@ async function verifyF4({
   );
   await devicePage.goto(base);
   await mapPage.goto(base);
-  await devicePage
-    .getByRole("button", { name: "设备与网关", exact: true })
-    .click();
+  await devicePage.getByRole("button", { name: "我的家", exact: true }).click();
+  await devicePage.getByRole("button", { name: "设备接入", exact: true }).click();
   await devicePage
     .getByRole("button", { name: new RegExp(one.name + ".*已核实.*最后确认开") })
     .click();
-  await mapPage.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await mapPage.getByRole("button", { name: "我的家", exact: true }).click();
   await mapPage.getByText(/每格 0.20 米/).waitFor();
   await mapPage
     .locator("svg.plan-map text")
@@ -476,6 +475,8 @@ async function verifyF4({
   await receipt.waitFor();
   assert.doesNotMatch(await receipt.innerText(), /\b(?:receipt|power|true)\b/);
   await mapControl.getByRole("button", { name: "收起历史" }).click();
+  // A previous ON receipt is already in history. Wait for the map command itself.
+  await until(async () => (await state(site)).children[0].executions === 3);
   const delivered = (await state(site)).children[0].executions;
   assert.ok(
     pushed.some((rows) =>
@@ -596,9 +597,11 @@ async function verifyF4({
   }
   const remapPage = await a.context().newPage();
   await remapPage.goto(base);
-  await remapPage.getByRole("button", { name: "编辑房屋", exact: true }).click();
+  await remapPage.getByRole("button", { name: "我的家", exact: true }).click();
+  await remapPage.getByRole("button", { name: "编辑户型", exact: true }).click();
   await remapPage.getByRole("button", { name: "物品台账", exact: true }).click();
-  const originalLedgerRow = remapPage.getByRole("row").filter({ hasText: two.itemId });
+  const originalLedgerRow = remapPage.getByRole("row").filter({ hasText: "设备尾号 " + two.deviceId.slice(-6) });
+  assert.equal(await originalLedgerRow.locator(".ledger-id").getAttribute("title"), two.deviceId);
   await originalLedgerRow.getByRole("button", { name: "编辑", exact: true }).click();
   const editor = remapPage.getByRole("dialog", { name: "编辑物品", exact: true });
   await editor.getByLabel("改指现场电器").selectOption(spare.childId);
@@ -653,9 +656,7 @@ async function verifyF4({
   );
   const assistant = await b.context().newPage();
   await assistant.goto(base);
-  await assistant
-    .getByRole("button", { name: "设备与网关", exact: true })
-    .click();
+  await assistant.getByRole("button", { name: "问管家", exact: true }).click();
   await assistant.getByLabel("管家目标").selectOption(two.deviceId);
   await assistant.getByLabel("管家指令").fill("关闭");
   await assistant.getByRole("button", { name: "执行指令" }).click();
@@ -791,7 +792,8 @@ async function verifyF4({
   const copyPath = "houses/" + memberHome.houseId + "/layout";
   const exportPage = await a.context().newPage();
   await exportPage.goto(base);
-  await exportPage.getByRole("button", { name: "编辑房屋", exact: true }).click();
+  await exportPage.getByRole("button", { name: "我的家", exact: true }).click();
+  await exportPage.getByRole("button", { name: "编辑户型", exact: true }).click();
   const gotFile = exportPage.waitForEvent("download");
   await exportPage.getByRole("button", { name: "导出完整布局" }).click();
   const layoutFile = await (await gotFile).path();
@@ -820,7 +822,8 @@ async function verifyF4({
     0,
   );
   await b.goto(base);
-  await b.getByRole("button", { name: "编辑房屋", exact: true }).click();
+  await b.getByRole("button", { name: "我的家", exact: true }).click();
+  await b.getByRole("button", { name: "编辑户型", exact: true }).click();
   const submitted = b.waitForResponse((response) =>
     response.url() === base + "/api/" + copyPath + "/import" && response.request().method() === "POST"
   );
@@ -847,7 +850,7 @@ async function verifyF4({
     await link(independent, child.childId);
   }
   await b.reload();
-  await b.getByRole("button", { name: "房屋户型", exact: true }).click();
+  await b.getByRole("button", { name: "我的家", exact: true }).click();
   const canvas = b.locator("svg.plan-map");
   for (const [index, lock] of [lockA, lockB].entries()) {
     const point = await canvas.evaluate((el, x) => {
@@ -902,7 +905,9 @@ async function verifyF4({
   const tvPanel = await a.context().newPage();
   const tvFloor = await a.context().newPage();
   await Promise.all([tvPanel.goto(base), tvFloor.goto(base)]);
-  await tvPanel.getByRole("button", { name: "设备与网关", exact: true }).click();
+  await tvPanel.getByRole("button", { name: "我的家", exact: true }).click();
+  await tvPanel.getByRole("button", { name: "设备接入", exact: true }).click();
+  await tvFloor.getByRole("button", { name: "我的家", exact: true }).click();
   const tvEquipmentRow = tvPanel.getByRole("group", { name: "选择设备" }).getByRole("button")
     .filter({ has: tvPanel.getByText(tv.name, { exact: true }) });
   await tvEquipmentRow.click();

@@ -5,6 +5,8 @@ import { observeVisible } from "../stores/useDevices";
 import { candidateLabel, eligibleDevice, unavailableDeviceReason } from "./deviceEligibility";
 import { mismatchMessage } from "./deviceFeedback";
 
+import { SpatialMap } from "./SpatialMap";
+
 const metrics = [
   ["temperature", "室温", "℃"],
   ["outdoor", "室外温度", "℃"],
@@ -94,6 +96,17 @@ export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [revision, refresh] = useState(0);
+  const [overview, setOverview] = useState({});
+  useEffect(()=>{
+    let active = true;
+    const stop = observeVisible(async ()=>{
+      try {
+        const readings = await api("house/environment-map", {house});
+        if(active) setOverview({readings});
+      } catch(e) { if(active) setOverview({error:e.message}); }
+    },10000);
+    return ()=>{ active=false; stop(); };
+  },[house,revision]);
   const roomDevices = devices.filter((entry) => entry.roomId === roomId);
   const local = roomDevices.filter((entry) => eligibleDevice(entry) && entry.enabled);
   const targets = local.filter((entry) => writable(entry, action === "climate" ? ["power", "acMode", "roomTemperature"] : ["power"]));
@@ -147,6 +160,12 @@ export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom
       {notice && <p role="status" className="notice">{notice}</p>}
       {roomId ? <>
         <section className="service-card">
+          <ErrorNotice error={overview.error}/>
+          {overview.readings && <SpatialMap title="各房间环境" roomMode focus={roomId} onPick={row=>onRoomFocus(row.id)} entries={rooms.map(r=>{
+            const values = (r.roomId===roomId && reading ? reading.readings : overview.readings[r.roomId]) || {};
+            const text = metrics.filter(([k])=>values[k]!=null).map(([k,label,unit])=>label+' '+values[k]+unit).join(' · ');
+            return {id:r.roomId,roomId:r.roomId,name:r.name,text:text || '暂无读数'};
+          })}/>}
           <h2>规则与读数</h2>
           <Field label="房间"><select aria-label="房间" value={roomId} onChange={(event) => onRoomFocus(event.target.value)}>
             {rooms.map((room) => <option key={room.roomId} value={room.roomId}>{room.name}</option>)}

@@ -6,7 +6,7 @@ from backend.core.database import new_id
 from backend.models import access_store as store
 from backend.models import control_store
 from backend.models.validation import Problem, check, fields
-from backend.services import control
+from backend.services import control, journal
 
 
 def target_name(db, house, kind, target):
@@ -69,6 +69,7 @@ def change_grant(db, info, payload=None, key=None):
         key = new_id("grant")
         store.add_grant(db, key, house, user, kind, target)
     store.audit(db, house, "grant", key, event, operator)
+    journal.record(db, house, operator, 'management', ('撤销授权 · ' if revoking else '授权 · ') + user + ' · ' + target)
     return {"id": key}
 
 

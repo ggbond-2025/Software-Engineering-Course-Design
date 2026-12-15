@@ -312,6 +312,31 @@ function TypePicker({ types, selected, select }) {
   </div>;
 }
 
+function NoteField({ value, change }) {
+  return <Field label="备注（选填）">
+    <input value={value ?? ""} maxLength={80} placeholder="例如：靠阳台，沙发右手边" onChange={(e) => change(e.target.value)} />
+  </Field>;
+}
+
+export function RenameForm({ item, spec, room, save, close }) {
+  const [name, setName] = useState(item.name);
+  const [note, setNote] = useState(item.note ?? "");
+  const { error, busy, submit } = useSave(save);
+  return <form className="editor" onSubmit={(event) => submit(event, {
+    name, note, previous: { name: item.name, note: item.note ?? "" },
+  })}>
+    <div className="item-summary">
+      <Art model id={spec.images[0]} />
+      <div><strong>{item.name}</strong><small>{room} · {item.placed ? `坐标 (${item.x}, ${item.y})` : "待布放"} · 尾号 {(item.deviceId || item.itemId).slice(-6)}</small></div>
+    </div>
+    <Field label="物品名称"><input data-dialog-focus required value={name} onChange={(e) => setName(e.target.value)} /></Field>
+    <NoteField value={note} change={setNote} />
+    <ErrorNotice error={error} />
+    <footer><button type="button" disabled={busy} onClick={close}>取消</button>
+      <button className="primary" disabled={busy || !name.trim()}>保存名称和备注</button></footer>
+  </form>;
+}
+
 export function ItemForm({ item, spec, types, rooms, registry, save, close, identification }) {
   const [typeId, setTypeId] = useState(spec?.typeId || types[0]?.typeId || "");
   const selected = spec || types.find((type) => type.typeId === typeId);
@@ -323,6 +348,7 @@ export function ItemForm({ item, spec, types, rooms, registry, save, close, iden
   function write(e) {
     const payload = {
       name: form.name,
+      note: form.note ?? "",
       roomId: form.roomId || null,
       x: decimal(form.x),
       y: decimal(form.y),
@@ -360,6 +386,7 @@ export function ItemForm({ item, spec, types, rooms, registry, save, close, iden
           </select>
         </Field>
       </div>
+      <NoteField value={form.note} change={(value) => change("note", value)} />
       <div className="three">
         {[
           ["x", "横坐标"],

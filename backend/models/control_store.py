@@ -1,13 +1,14 @@
 """控制链路使用调用方的同一事务读取台账、权限与映射，保存命令、回执和采样。"""
 
 import json
+import time
 
 from backend.core.database import new_id
 
 GATEWAY_LEASE = 15
 COMMAND_TIMEOUT = 8
 
-DEVICE = """SELECT d.houseId,d.deviceId,f.itemId,f.name,f.roomId,f.typeId,f.placed,f.enabled,f.removedAt,t.icon
+DEVICE = """SELECT d.houseId,d.deviceId,f.itemId,f.name,f.note,f.roomId,f.typeId,f.placed,f.enabled,f.removedAt,t.icon
  FROM devices d JOIN furniture f USING(houseId,itemId) JOIN furniture_types t USING(houseId,typeId)"""
 ROUTE = """SELECT m.*,b.houseId,b.gatewayId,g.connection,g.seen,g.inventory,
  f.roomId,f.roomRevision,f.placed,f.enabled,f.removedAt,room.name AS roomName FROM mappings m
@@ -290,6 +291,11 @@ def due_timers(db, after, now):
     ).fetchall()
 
 
+def scene_plan_at(db, house, scene, due, exclude=None):
+    return db.execute("""SELECT 1 FROM household_plans WHERE houseId=? AND kind='scene'
+        AND target=? AND due=? AND id IS NOT ?""", (house, scene, due, exclude)).fetchone()
+
+
 def claim_timer(db, timer):
     return db.execute("INSERT OR IGNORE INTO scene_timer_fires VALUES (?,?)",
                       (timer["sceneId"], timer["scheduledAt"])).rowcount
@@ -307,11 +313,12 @@ def start_run(db, scene, house, user, source, now, definition, rejection=None):
 
 
 def schedule_action(db, run, action, route):
+    key = new_id("action")
     db.execute(
         """INSERT INTO scene_actions(id,runId,deviceId,data,binding,mapping,due,status,reason,onlyIfVacant)
         VALUES (?,?,?,?,?,?,?,'waiting',?,?)""",
         (
-            new_id("action"),
+            key,
             run,
             action["deviceId"],
             json.dumps(action["settings"]),
@@ -322,6 +329,7 @@ def schedule_action(db, run, action, route):
             action.get("onlyIfVacant", False),
         ),
     )
+    return key
 
 
 def due_actions(db, now):
@@ -335,8 +343,8 @@ def due_actions(db, now):
 
 def action_status(db, action, status, command=None, reason=None):
     db.execute(
-        "UPDATE scene_actions SET status=?,commandId=?,reason=? WHERE id=?",
-        (status, command, reason, action),
+        "UPDATE scene_actions SET status=?,commandId=?,reason=?,resultAt=? WHERE id=?",
+        (status, command, reason, None if status in ('pending', 'sent') else time.time(), action),
     )
 
 
@@ -350,10 +358,11 @@ def command_failure(db, command, message):
 
 def refresh_actions(db, now):
     db.execute("""UPDATE scene_actions SET status=c.status,
+        resultAt=CASE WHEN c.status='sent' THEN NULL ELSE ? END,
         timeoutAt=CASE WHEN c.status='timeout' THEN COALESCE(timeoutAt,?) ELSE timeoutAt END
         FROM commands c WHERE c.id=scene_actions.commandId
         AND scene_actions.status IN ('pending','sent','timeout')
-        AND scene_actions.status<>c.status""", (now,))
+        AND scene_actions.status<>c.status""", (now, now))
     db.execute("""WITH outcomes AS (
         SELECT a.runId,
             CASE WHEN SUM(a.status='ok')=COUNT(*) THEN 'success'
@@ -438,7 +447,7 @@ def find_run(db, house, run):
 
 def run_actions(db, run):
     return db.execute(
-        """SELECT a.id,a.deviceId,a.data,a.status,a.reason,a.failure,a.timeoutAt,a.commandId,
+        """SELECT a.id,a.deviceId,a.data,a.due,a.status,a.reason,a.failure,a.timeoutAt,a.commandId,
         c.confirmedAt,c.confirmedValues FROM scene_actions a LEFT JOIN commands c ON c.id=a.commandId
         WHERE a.runId=? ORDER BY a.rowid""",
         (run,),

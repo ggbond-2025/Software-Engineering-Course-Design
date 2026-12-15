@@ -1,0 +1,30 @@
+test_dependencies_and_queries (tests.test_layers.LayerTests.test_dependencies_and_queries) ... ok
+test_appendix_c_imports_the_exported_desk (tests.test_ledger.LedgerTests.test_appendix_c_imports_the_exported_desk) ... ok
+test_catalog_and_capability_rules (tests.test_ledger.LedgerTests.test_catalog_and_capability_rules) ... ok
+test_database_write_failure_is_atomic (tests.test_ledger.LedgerTests.test_database_write_failure_is_atomic) ... ok
+test_missing_refs_and_duplicate_ids_roll_back (tests.test_ledger.LedgerTests.test_missing_refs_and_duplicate_ids_roll_back) ... ok
+test_placement_soft_delete_and_unrelated_rows (tests.test_ledger.LedgerTests.test_placement_soft_delete_and_unrelated_rows) ... ok
+test_unique_equivalent_refs_and_ambiguity (tests.test_ledger.LedgerTests.test_unique_equivalent_refs_and_ambiguity) ... ok
+test_clear_undo_and_deleted_sample_do_not_duplicate_objects (tests.test_reference_layout.ReferenceLayoutTests.test_clear_undo_and_deleted_sample_do_not_duplicate_objects) ... ok
+test_connected_reuse_requires_current_explicit_unique_choice (tests.test_reference_layout.ReferenceLayoutTests.test_connected_reuse_requires_current_explicit_unique_choice) ... ok
+test_deleted_reused_slot_does_not_reactivate_previous_placeholder (tests.test_reference_layout.ReferenceLayoutTests.test_deleted_reused_slot_does_not_reactivate_previous_placeholder) ... ok
+test_full_reference_layout_roundtrip_without_gateway_state (tests.test_reference_layout.ReferenceLayoutTests.test_full_reference_layout_roundtrip_without_gateway_state) ... ok
+test_layout_exchange_identifies_bad_references_and_rolls_back (tests.test_reference_layout.ReferenceLayoutTests.test_layout_exchange_identifies_bad_references_and_rolls_back) ... ok
+test_missing_template_and_storage_failure_roll_back (tests.test_reference_layout.ReferenceLayoutTests.test_missing_template_and_storage_failure_roll_back) ... ok
+test_discovery_waits_for_missing_or_ambiguous_template (tests.test_gateway.ClaimTests.test_discovery_waits_for_missing_or_ambiguous_template) ... ok
+test_expired_wrong_and_offline (tests.test_gateway.ClaimTests.test_expired_wrong_and_offline) ... ok
+test_failed_claim_is_atomic (tests.test_gateway.ClaimTests.test_failed_claim_is_atomic) ... ok
+test_invitation_lifecycle (tests.test_gateway.ClaimTests.test_invitation_lifecycle) ... ok
+test_pending_read_and_ledger_project_active_binding (tests.test_gateway.ClaimTests.test_pending_read_and_ledger_project_active_binding) ... ok
+test_remap_from_missing_child_checks_expected_target_mapping (tests.test_gateway.ClaimTests.test_remap_from_missing_child_checks_expected_target_mapping) ... ok
+test_delete_while_offline_preserves_other_devices_after_restart (tests.test_gateway.StationTests.test_delete_while_offline_preserves_other_devices_after_restart) ... ok
+test_item_notes_are_searchable_and_only_change_the_selected_record (tests.test_control_paths.ControlPaths.test_item_notes_are_searchable_and_only_change_the_selected_record) ... ok
+test_block_reject_timeout_and_confirmed_state (tests.test_control_paths.ControlPaths.test_block_reject_timeout_and_confirmed_state) ... ok
+test_mismatch_keeps_actual_state_without_retry_or_replaying_a_receipt (tests.test_control_paths.ControlPaths.test_mismatch_keeps_actual_state_without_retry_or_replaying_a_receipt) ... ok
+test_basic_devices_support_independent_site_operations_and_history (tests.test_control_paths.ControlPaths.test_basic_devices_support_independent_site_operations_and_history) ... ok
+test_simulated_layout_and_independent_house (tests.test_control_paths.ControlPaths.test_simulated_layout_and_independent_house) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 62.186s
+
+OK

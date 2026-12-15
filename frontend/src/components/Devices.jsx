@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, requestId } from "../api/client";
-import { Assistant } from "./Assistant";
+import { SpatialMap } from "./SpatialMap";
 import { SceneForm } from "./SceneForm";
 import { candidateLabel, eligibleDevice } from "./deviceEligibility";
 import { capabilityLabel, capabilityValue, mismatchMessage } from "./deviceFeedback";
@@ -158,15 +158,48 @@ function SceneRun({ result, registry }) {
   </div>;
 }
 
-function SceneCard({ scene, call, edit, registry, useScene }) {
+function ActionMap({ actions, registry, devices, running, created }) {
+  const [now, tick] = useState(Date.now()/1000);
+  const waiting = actions.some(a => a.status === 'waiting');
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(()=>tick(Date.now()/1000), 1000);
+    return () => clearInterval(timer);
+  },[waiting]);
+  const entries = actions.map((a,i)=>{
+    const device = devices.find(d=>d.deviceId===a.deviceId);
+    const describe = values => Object.entries(values ?? {}).map(([key,value])=>
+      capabilityLabel(registry,key)+' '+capabilityValue(value,registry?.[key]?.unit)).join('，');
+    const target = describe(a.values) || (a.climate ? '按温度策略调节' : '按场景设置');
+    const last = Object.fromEntries(Object.keys(a.values ?? {}).filter(k=>device?.values?.[k]!=null).map(k=>[k,device.values[k]]));
+    const status = a.status === 'waiting' && a.due > now ? '等待 '+Math.ceil(a.due-now)+' 秒' : actionStatus[a.status];
+    const short = running ? status : (a.delay ? a.delay+' 秒后 · ' : '') + target;
+    const details = [target, running ? status : a.delay ? '延时 '+a.delay+' 秒' : '立即执行', a.reason,
+      a.confirmedAt ? '本次回执 '+describe(a.confirmedValues) : describe(last) && '上次确认 '+describe(last)];
+    return {id:a.id ?? i, deviceId:a.deviceId, name:a.name ?? device?.name, short,
+      text: details.filter(Boolean).join(' · '), ok:a.status==='ok', warn:['timeout','denied','failed','skipped'].includes(a.status)};
+  });
+  return <SpatialMap title={running ? '本轮执行 · '+reportTime(created) : '场景动作 · 尚未执行'} entries={entries} />;
+}
+
+function SceneCard({ scene, call, edit, registry, devices, expanded, expand, initialRun }) {
+  const [targets,setTargets] = useState(null);
+  useEffect(()=>{
+    if (!expanded) return;
+    let alive = true;
+    setTargets(null);
+    call('scenes/'+scene.id+'/targets').then(data=>{if(alive) setTargets(data);})
+      .catch(e=>{if(alive)setError(e.message);});
+    return ()=>{alive=false;};
+  },[expanded,scene.id,call]);
   const [history, setHistory] = useState(null);
   const [historyOpen, showHistory] = useState(false);
-  const [run, setRun] = useState(null);
+  const [run, setRun] = useState(initialRun ?? null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!run && !historyOpen) return;
+    if (!expanded || (!run && !historyOpen)) return;
     let active = true;
     const stop = observeVisible(async () => {
       try {
@@ -186,8 +219,9 @@ function SceneCard({ scene, call, edit, registry, useScene }) {
       }
     }, historyOpen ? 2000 : 800);
     return () => { active = false; stop(); };
-  }, [run, historyOpen, scene.id, call]);
+  }, [run, historyOpen, scene.id, call, expanded]);
   async function start() {
+    expand();
     setError("");
     setBusy(true);
     setResult(null);
@@ -203,21 +237,25 @@ function SceneCard({ scene, call, edit, registry, useScene }) {
   }
   return <article className="scene-card">
     <div className="scene-list-actions">
-      {useScene ? <button aria-disabled={busy} onClick={() => { if (!busy) start(); }}>运行{scene.name}</button>
-        : <strong>{scene.name}</strong>}
+      <button className="scene-name" aria-expanded={expanded} onClick={()=>{ setRun(null); setResult(null); showHistory(false); expand(!expanded || !!run); }}>{scene.name}</button>
+      <button className="primary" disabled={busy || result?.status==='running'} onClick={start}>运行{scene.name}</button>
       {edit && <button aria-label={"编辑场景 " + scene.name} onClick={edit}>编辑</button>}
-      {useScene && <button aria-expanded={historyOpen} aria-label={"运行历史 " + scene.name}
-        onClick={() => showHistory(!historyOpen)}>运行历史</button>}
+      <button aria-expanded={expanded && historyOpen} aria-label={"运行历史 " + scene.name}
+        onClick={() => {expand();showHistory(!expanded || !historyOpen);}}>运行历史</button>
     </div>
     <ErrorNotice error={error} />
-    {historyOpen && <div className="scene-history">
+    {expanded && !run && !busy && targets && <>
+      {targets.restricted && <p>仅显示有权查看的设备动作。</p>}
+      <ActionMap actions={targets.actions} registry={registry} devices={devices} />
+    </>}
+    {expanded && historyOpen && <div className="scene-history">
       {history?.length === 0 && <p>暂无运行记录</p>}
       {history?.map((item) => <button key={item.id} aria-pressed={run === item.id}
         onClick={() => { setResult(item); setRun(item.id); setError(""); }}>
         {reportTime(item.created)} · {runStatus[item.status]} · {item.id.slice(-6)}
       </button>)}
     </div>}
-    {result && <SceneRun result={result} registry={registry} />}
+    {expanded && result && <><ActionMap key={result.id} running created={result.created} actions={result.actions} registry={registry} devices={devices} /><SceneRun result={result} registry={registry} /></>}
   </article>;
 }
 
@@ -310,6 +348,7 @@ export function Control({ device, house, registry, hideId = false }) {
   return (
     <section className="control">
       <h3>{device.name}</h3>
+      {!hideId && device.note && <p className="ledger-note">{device.note}</p>}
       {!hideId && <small>{device.deviceId}</small>}
       <p>
         {connectionStatus(device)}{" "}
@@ -382,11 +421,18 @@ export function Control({ device, house, registry, hideId = false }) {
   );
 }
 
-export function Equipment({ info, devices, onChange, registry, rooms = [], pendingCount = 0, openLedger, view = "equipment" }) {
+export function Equipment({ info, devices, onChange, registry, rooms = [], pendingCount = 0, openLedger, view = "equipment", go, focusedDevice, initialScene, initialRun }) {
   const house = info.houseId,
     manage = info.role === "admin";
-  const full = view === "equipment";
+  const equipment = view === 'equipment';
+  const gatewayPage = view === 'gateway';
+  const scenesPage = view === 'scenes';
+  const [expanded, expand] = useState(initialScene);
   const availableDevices = devices.filter(eligibleDevice);
+  const placed = devices.filter((d) => d.enabled && d.placed);
+  const [simulating, setSimulating] = useState(false);
+  const [replaceOffline, setReplaceOffline] = useState(false);
+  const offline = placed.filter((d) => d.mapping && !d.online);
   const [gateway, setGateway] = useState(null),
     [members, setMembers] = useState([]),
     [grants, setGrants] = useState([]);
@@ -394,7 +440,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
     [copies, setCopies] = useState([]);
   const [archived, setArchived] = useState(null);
   const [sceneEditor, setSceneEditor] = useState(null);
-  const [selected, select] = useState(null),
+  const [selected, select] = useState(focusedDevice ?? null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const call = useCallback(
@@ -402,15 +448,15 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
     [house],
   );
   const refresh = useCallback(async (includeManagement = true, active = () => true) => {
-    const [g, s] = await Promise.all([full ? call("house/gateway") : null, call("scenes")]);
+    const [g, s] = await Promise.all([equipment || gatewayPage ? call("house/gateway") : null, scenesPage || view === "members" ? call("scenes") : []]);
     if (!active()) return;
     setGateway(g);
     setScenes(s);
-    if (includeManagement && manage) {
+    if (includeManagement && manage && ["members", "backup"].includes(view)) {
       const [team, access, backups] = await Promise.all([
         call("houses/" + house + "/members"),
         call("house/grants"),
-        full ? call("house/backups") : [],
+        view === "backup" ? call("house/backups") : [],
       ]);
       if (active()) {
         setMembers(team.members);
@@ -418,7 +464,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
         setCopies(backups);
       }
     }
-  }, [call, house, manage, full]);
+  }, [call, house, manage, view, equipment, gatewayPage, scenesPage]);
   useEffect(() => {
     let active = true;
     let first = true;
@@ -454,9 +500,22 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
   }
   const options = devices.map((d) => (
     <option key={d.deviceId} value={d.deviceId}>
-      {d.name} · {d.deviceId.slice(-6)}
+      {[d.name, info.rooms.find((room) => room.roomId === d.roomId)?.name, d.note, d.deviceId.slice(-6)].filter(Boolean).join(" · ")}
     </option>
   ));
+  async function simulate() {
+    if (simulating) return;
+    setSimulating(true);
+    try {
+      await act(async () => {
+        const result = await call("house/gateway/simulate", "POST", {
+          replaceOffline: gateway?.online && replaceOffline ? offline.map((d) => d.mapping) : [],
+        });
+        setReplaceOffline(false);
+        setNotice(`本次新增 ${result.added} 台模拟电器，跳过 ${result.skipped} 台。设备状态会自动更新。`);
+      });
+    } finally { setSimulating(false); }
+  }
   async function sync() {
     const r = await call("house/gateway/sync", "POST");
     setNotice(r.synced ? "已同步本次清单" : "清单待同步");
@@ -473,6 +532,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
     const id = sceneEditor.id;
     await call(id ? "scenes/" + id : "scenes", id ? "PUT" : "POST", definition);
     setSceneEditor(null);
+    expand(null);
     setNotice("已保存场景「" + definition.name + "」");
     try {
       await refresh();
@@ -493,7 +553,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
     return (grant.kind === "device" ? devices.find((device) => device.deviceId === grant.target)?.name
       : info.rooms.find((room) => room.roomId === grant.target)?.name) ?? "目标已不可用";
   }
-  const memberAuthorization = manage && !full && (
+  const memberAuthorization = manage && view === "members" && (
     <section className="service-card">
       <h2>成员授权</h2>
       <form
@@ -544,31 +604,42 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
     </section>
   );
   return (
-    <div className={full ? "access-page equipment equipment-full" : "access-page equipment equipment-embedded"}>
-      <header className="service-title">
-        <h1>{full ? "设备与网关" : "场景与授权"}</h1>
-        {full && <p>{info.houses.find((row) => row.houseId === house)?.name} · {manage ? "管理员" : "普通成员"}</p>}
-      </header>
+    <div className="access-page equipment equipment-full">
       <ErrorNotice error={error} />
       <p role="status">{notice}</p>
-      {full && manage && (
+      {(equipment || gatewayPage) && manage && (
         <section className="service-card">
           <div className="equipment-card-head">
             <div>
               <h2>本屋网关</h2>
               <p className="service-meta">
                 {gateway?.binding
-                  ? gateway.count === null
+                  ? !gateway.online ? "正在等待网关连接" : gateway.count === null
                     ? "清单待同步"
-                    : gateway.count + " 台电器"
+                    : gateway.count + " 台电器 · 网关尾号 " + gateway.gatewayId.slice(-6)
                   : gateway ? "尚未绑定" : "正在读取网关…"}
               </p>
             </div>
             {gateway?.binding && <button className="primary" onClick={() => act(sync)}>同步清单</button>}
           </div>
-          {pendingCount > 0 && <button onClick={openLedger}>去台账处理 {pendingCount} 台待处理设备</button>}
-          <details className="equipment-disclosure" open={!!gateway && !gateway.binding}>
+          {equipment && gateway?.simulator && <div className="simulation-setup">
+            <div>
+              <strong>户型测试 · 已就绪 {placed.filter((d) => d.ready).length} / {placed.length} 台</strong>
+              <p className="service-meta">{gateway.binding ? "沿用本屋网关，补齐户型中已启用的模拟电器，自动同步状态。" : "为本屋创建独立模拟网关并接入户型中的电器，无需配对码。"}</p>
+              {gateway.online && offline.length > 0 && <label className="scene-check">
+                <input type="checkbox" checked={replaceOffline} disabled={simulating} onChange={(e) => setReplaceOffline(e.target.checked)} />
+                也替换 {offline.length} 台离线电器的旧关联（{offline.map((d) => d.name).join("、")}）
+              </label>}
+              {!placed.length && <p className="service-meta">先在「编辑户型」布放电器，或导入参考户型。</p>}
+              {placed.some((d) => !d.roomId) && <p className="service-meta">未分房的电器可以单独开关。要测试房间环境，请先将它放入房间。</p>}
+            </div>
+            <button className="primary" disabled={simulating || !placed.length || (gateway.binding && (!gateway.online || gateway.count === null))}
+              onClick={simulate}>{simulating ? "正在接入…" : "一键接入模拟电器"}</button>
+          </div>}
+          {equipment && pendingCount > 0 && <button onClick={openLedger}>去台账处理 {pendingCount} 台待处理设备</button>}
+          {equipment ? <button onClick={()=>go("gateway")}>管理网关</button> : <details className="equipment-disclosure" open>
             <summary>{gateway?.binding ? "网关设置" : "绑定网关"}</summary>
+            <p className="service-meta">一台网关只绑定一套房。需要手动配对时，在网关现场面板选择未绑定的网关，或点击「新建网关并生成配对码」。</p>
             <form
               className="equipment-form equipment-form-single"
               onSubmit={(e) =>
@@ -593,10 +664,11 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
                 解绑网关
               </button>
             )}
-          </details>
+          </details>}
+          {gatewayPage && <button onClick={()=>go("equipment")}>接入设备</button>}
         </section>
       )}
-      {full && <section className="service-card">
+      {equipment && <section className="service-card">
         <h2>设备清单</h2>
         {devices.length === 0 ? <p className="service-meta equipment-empty">暂无可用设备</p> : (
           <div className="equipment-device-layout">
@@ -604,6 +676,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
               {devices.map((d) => (
                 <button key={d.deviceId} aria-pressed={selected === d.deviceId} onClick={() => select(d.deviceId)}>
                   <b>{d.name}</b>{" "}
+                  <small>{[info.rooms.find((room) => room.roomId === d.roomId)?.name || "未分房", d.note, "尾号 " + d.deviceId.slice(-6)].filter(Boolean).join(" · ")}</small>
                   <span>{connectionStatus(d)} · {deviceConfirmation(d, registry)}
                     {d.processing && <small>处理中</small>}
                     {d.confirmedAt && <small>{reportTime(d.confirmedAt)}</small>}
@@ -611,7 +684,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
                 </button>
               ))}
             </div>
-            {selected ? (
+            {selected && devices.some(d=>d.deviceId===selected) ? (
               <Control
                 key={selected}
                 device={devices.find((d) => d.deviceId === selected)}
@@ -649,25 +722,25 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
         )}
       </section>}
       {memberAuthorization}
-      <section className="service-card">
-        <h2>场景</h2>
+      {scenesPage && <section className="service-card">
+        <div className="row"><h2>我的场景</h2>{manage && <button onClick={()=>go("members")}>成员授权</button>}</div>
         {!scenes.length && <p className="service-meta equipment-empty">暂无已保存场景</p>}
         <div className="equipment-scene-actions">
           {scenes.map((scene) => (
-            <SceneCard key={scene.id} scene={scene} call={call} registry={registry} useScene={full}
-              edit={!full && manage ? () => openScene(scene.id) : undefined} />
+            <SceneCard key={scene.id} scene={scene} call={call} registry={registry} devices={devices}
+              expanded={scene.id===expanded} expand={(show=true)=>expand(show?scene.id:null)} initialRun={scene.id===initialScene?initialRun:null}
+              edit={manage ? () => openScene(scene.id) : undefined} />
           ))}
         </div>
-        {!full && manage && (
+        {manage && (
           <button className="scene-new" onClick={() => setSceneEditor({})}
             disabled={!availableDevices.some((device) => device.enabled && Object.values(device.capabilities).some((cap) => cap.access === "readWrite"))}>新建场景</button>
         )}
         {sceneEditor && <SceneForm scene={sceneEditor} devices={devices} rooms={rooms} registry={registry}
           save={saveScene} close={() => setSceneEditor(null)} />}
-      </section>
-      {full && <Assistant house={house} devices={devices} registry={registry} onSelect={select} />}
-      {full && manage && (
-        <details className="service-card equipment-management">
+      </section>}
+      {view==='backup' && manage && (
+        <details open className="service-card equipment-management">
           <summary>同屋业务备份</summary>
           <button onClick={() => act(() => call("house/backups", "POST"))}>
             创建备份

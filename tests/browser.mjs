@@ -94,12 +94,17 @@ async function login(accountLabel) {
   await button(accountLabel).click();
   await button("登录").click();
   await page.getByRole("navigation", { name: "住宅导航" }).waitFor();
+  assert.equal(await button("家庭管家").getAttribute("aria-current"), "page");
+  assert.equal(await page.locator('.primary-nav button').count(), 6);
+  await page.locator('.welcome').waitFor();
+  await button("我的家").click();
   assert.equal(await button("房屋户型").getAttribute("aria-current"), "page");
   assert.equal(await button("家具库").count(), 0);
 }
 async function ensureEditing() {
   await page.getByRole("navigation", { name: /住宅导航|房屋编辑步骤/ }).waitFor();
-  if (await button("编辑房屋").isVisible()) await button("编辑房屋").click();
+  if (await button("我的家").isVisible()) await button("我的家").click();
+  if (await button("编辑户型").isVisible()) await button("编辑户型").click();
   await page.getByRole("navigation", { name: "房屋编辑步骤" }).waitFor();
 }
 async function leaveEditing() {
@@ -112,6 +117,7 @@ async function goLedger({ editing = false } = {}) {
     await closeLedger();
     await ensureEditing();
   }
+  if (!await ledger().isVisible() && !await button("物品台账").isVisible()) await button("我的家").click();
   if (!await ledger().isVisible()) await button("物品台账").click();
   await page.getByRole("heading", { name: "物品台账", exact: true }).waitFor();
 }
@@ -299,7 +305,7 @@ async function checkHouseEditor() {
   const lock = await api("POST", "furniture", { name: "验收门锁", typeId: "smartLock", x: 0, y: 0 }, 201);
   await ensureEditing();
   const steps = page.getByRole("navigation", { name: "房屋编辑步骤" });
-  for (const label of ["户型与门窗", "家具库", "场景与授权", "环境策略", "静默守护"]) {
+  for (const label of ["户型与门窗", "家具库", "物品台账"]) {
     await button(label, steps).waitFor();
   }
   const map = page.locator("svg.plan-map");
@@ -366,16 +372,19 @@ async function checkHouseEditor() {
   assert.equal(await button("重置缩放").textContent(), "120%");
   await button("适应画布").click();
   await page.screenshot({ path: path.join(out, "正式房屋编辑.png") });
-  await button("环境策略", steps).click();
+  await button("完成编辑").click();
+  await button("智能生活").click();
+  await button("环境策略").click();
   const roomPicker = page.getByLabel("房间", { exact: true });
   await roomPicker.locator('option[value="' + left.roomId + '"]').waitFor({ state: "attached" });
-  await click(13, 12);
+  await page.locator('.spatial-list button').filter({hasText:'验收书房'}).click();
   assert.equal(await roomPicker.inputValue(), left.roomId);
   await page.getByRole("heading", { name: "规则与读数" }).waitFor();
-  await button("场景与授权", steps).click();
+  await button("我的场景").click();
+  await button("成员授权").click();
   await page.getByRole("heading", { name: "成员授权" }).waitFor();
-  await button("完成编辑").click();
   await page.reload();
+  await button("我的家").click();
   await map.getByText("验收书房", { exact: true }).waitFor();
   assert.deepEqual(await api("GET", route), resized);
   const previous = await page.request.get(base + "/api/" + route);
@@ -415,7 +424,7 @@ async function checkCanvasItem() {
 }
 async function checkReferencePlan() {
   await page.reload();
-  await button("编辑房屋").waitFor();
+  await button("我的家").click();
   await ensureEditing();
   const steps = page.getByRole("navigation", { name: "房屋编辑步骤" });
   const importButton = button("导入参考户型");
@@ -423,6 +432,8 @@ async function checkReferencePlan() {
   const uploadBox = await button("导入户型").boundingBox();
   assert(importBox && uploadBox && importBox.y === uploadBox.y && importBox.width === uploadBox.width);
   const editorRail = page.getByRole("complementary", { name: "房屋工具与家具库" });
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ ...viewport, height: 550 });
   const navigationStaysVisible = await editorRail.evaluate((rail) => {
     const tools = rail.querySelector(".drawing-tools");
     const scroller = tools.scrollHeight > tools.clientHeight ? tools : rail;
@@ -431,6 +442,7 @@ async function checkReferencePlan() {
     const sidebar = rail.getBoundingClientRect();
     return scroller.scrollTop > 0 && navigation.top >= sidebar.top && navigation.bottom <= sidebar.bottom;
   });
+  await page.setViewportSize(viewport);
   assert(navigationStaysVisible, "滚动户型工具后，编辑步骤应完整留在左栏顶部");
   const map = page.locator("svg.plan-map");
   const layoutRoute = "houses/home/layout";
@@ -507,6 +519,7 @@ async function checkReferencePlan() {
   await page.locator(".floor-foot").getByText("已重做户型操作").waitFor();
   await page.screenshot({ path: path.join(out, "图标缩放.png") });
   await page.reload();
+  await button("我的家").click();
   await sofaIcon.click();
   assert(Math.abs(Number(await furniture.getAttribute("width")) - original * 1.5) < 0.001);
   assert.equal(await button("移动物品").count(), 0);
@@ -521,19 +534,105 @@ async function checkReferencePlan() {
   await button("取消", dialog()).click();
   await closeLedger();
   await leaveEditing();
-  await button("设备与网关").click();
+  await button("设备接入").click();
   assert.equal(await button("新建场景").count(), 0);
   assert.equal(await page.locator(".equipment-device-list").getByText("客厅沙发").count(), 0);
-  await page.getByRole("navigation", { name: "住宅导航" }).getByRole("button", { name: "房屋户型" }).click();
+  await button("房屋户型").click();
   assert.equal(await steps.count(), 0);
-  await ensureEditing();
-  await button("场景与授权", steps).click();
+  await button("智能生活").click();
   await button("新建场景").waitFor();
-  await button("静默守护", steps).click();
+  await button("家庭守护").click();
+  await button("守护规则").click();
   await page.getByRole("heading", { name: "巡检目标", exact: true }).waitFor();
   assert.equal(await page.getByLabel("入户门锁").locator("option").count(), 1);
   assert.equal(await page.getByRole("group", { name: "关注的设备" }).getByRole("checkbox").count(), 0);
   passed("参考户型完整入账、重复导入及日常与编辑分离", { rooms: 6, openings: 11, items: 28, devices: 17, iconScale: 150 });
+}
+
+async function checkLedgerNames() {
+  await leaveEditing();
+  const { roomId } = (await api("GET", "furniture")).items.find((item) => item.name === "客厅吸顶灯");
+  const addLamp = (x, y, placed = true) => api("POST", "furniture", {
+    typeId: "lamp", name: "沙发灯", roomId, x, y, placed,
+  }, 201);
+  const first = await addLamp(25, 36);
+  const second = await addLamp(28, 36);
+  await addLamp(0, 0, false);
+  await goLedger();
+  const keyword = ledger().getByLabel("名称关键词");
+  await keyword.fill("沙发灯");
+  await countRows(3);
+  const table = ledger().locator("tbody tr");
+  await table.nth(1).locator(".ledger-position").click();
+  const panel = ledger().getByRole("region", { name: "位置预览" });
+  const map = panel.locator("svg.ledger-map");
+  const view = () => map.evaluate((svg) => {
+    const { x, y, width, height } = svg.viewBox.baseVal;
+    return { cx: x + width / 2, cy: y + height / 2, width };
+  });
+  const checkSelection = async (item) => {
+    assert((await panel.innerText()).includes(item.deviceId.slice(-6)));
+    const { cx, cy } = await view();
+    assert(Math.abs(item.x - cx) < .001 && Math.abs(item.y - cy) < .001);
+  };
+  await map.waitFor();
+  await checkSelection(second);
+  await map.getByRole("button", { name: new RegExp(first.deviceId.slice(-6)) }).click();
+  await checkSelection(first);
+  await button("下一件").click();
+  await checkSelection(second);
+  await button("改名与备注", panel).click();
+  await dialog().getByLabel("物品名称").fill("沙发灯 · 阅读区");
+  await dialog().getByLabel("备注（选填）").fill("沙发右侧，靠阳台");
+  await button("保存名称和备注").click();
+  await panel.getByText("沙发右侧，靠阳台", { exact: true }).waitFor();
+  const result = (await api("GET", "furniture")).items;
+  assert.deepEqual(result.find((item) => item.itemId === first.itemId), first);
+  assert.deepEqual(result.find((item) => item.itemId === second.itemId), {
+    ...second, name: "沙发灯 · 阅读区", note: "沙发右侧，靠阳台",
+  });
+  await checkSelection(second);
+  await button("下一件").click();
+  await panel.getByText(/这件物品尚未布放/).waitFor();
+  await button("上一件").click();
+  await button("表格").click();
+  assert.equal(await keyword.inputValue(), "沙发灯");
+  await table.nth(1).getByText("沙发右侧，靠阳台").waitFor();
+  await page.screenshot({ path: path.join(out, "同名设备.png") });
+  await keyword.fill("靠阳台");
+  await countRows(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("位置视图").click();
+  await checkSelection(second);
+  assert(await ledger().evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await closeLedger();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  passed("同名设备的核对、改名、备注检索和手机位置视图", { matches: 3, changed: 1 });
+
+  // Expand the room to 60 × 40 m and put two lamps at the same distant point.
+  const corners = [[0, 0], [300, 0], [300, 200], [0, 200]];
+  const walls = corners.map(([x1, y1], i) => {
+    const [x2, y2] = corners[(i + 1) % corners.length];
+    return { id: `side-${i}`, x1, y1, x2, y2 };
+  });
+  await api("PUT", "houses/home/layout", { walls, roomOutlines: [{ roomId, wallIds: walls.map((w) => w.id) }] });
+  const far = await addLamp(290, 190);
+  const sameSpot = await addLamp(290, 190);
+  await goLedger();
+  await keyword.fill("沙发灯");
+  await countRows(5);
+  await table.nth(3).locator(".ledger-position").click();
+  await checkSelection(far);
+  const local = await view();
+  await button("全屋").click();
+  assert((await view()).width >= 300);
+  await button("设备附近").click();
+  assert.deepEqual(await view(), local);
+  await button("放大预览").click();
+  assert((await view()).width < local.width);
+  await ledger().locator(".ledger-picker button").filter({ hasText: sameSpot.deviceId.slice(-6) }).click();
+  await checkSelection(sameSpot);
+  passed("大房间局部居中、全屋缩放和重叠设备选择", { roomMetres: [60, 40], localWidth: local.width });
 }
 
 async function checkSharedRoom() {
@@ -625,6 +724,7 @@ async function checkSharedRoom() {
   for (const enabled of [false, true]) {
     await api("PUT", "furniture/" + placed.itemId, { ...values, enabled });
     await page.reload();
+    await button("我的家").click();
     await map.locator('[data-item="' + placed.itemId + '"]').waitFor();
     const record = (await exported()).items.find((entry) => entry.itemId === placed.itemId);
     assert.deepEqual([record.deviceId, record.enabled, record.placed], [placed.deviceId, enabled, true]);
@@ -634,7 +734,7 @@ async function checkSharedRoom() {
     roomId: square.roomId, sharedWall: shared[0], doors: before.openings.map((entry) => entry.id),
     itemId: placed.itemId, deviceId: placed.deviceId,
   });
-  await button("家庭账户与成员").click();
+  await button("设置中心").click();
   await page.getByLabel("房间编号").fill("another-kids");
   await page.getByLabel("房间名称", { exact: true }).fill("儿童房");
   await page.getByText(warning).waitFor();
@@ -643,13 +743,11 @@ async function checkSharedRoom() {
   const after = await api("GET", route);
   assert(after.rooms.some((room) => room.roomId === "another-kids" && room.name === "儿童房"));
   assert.deepEqual(after.placements, before.placements);
-  await button("进入房屋").click();
   await checkGrantHistory(square.roomId);
 }
 
 async function checkGrantHistory(roomId) {
-  await ensureEditing();
-  await button("场景与授权").click();
+  await button("成员与权限").click();
   const history = page.getByRole("list", { name: "授权变更记录" });
   await page.getByText("授权变更记录", { exact: true }).click();
   await page.getByText("暂无授权变更记录").waitFor();
@@ -673,7 +771,7 @@ async function checkGrantHistory(roomId) {
   await button("退出登录").click();
   await button("普通成员").click();
   await button("登录").click();
-  await button("房屋户型").waitFor();
+  await button("家庭管家").waitFor();
   assert.equal(await page.getByText("授权变更记录", { exact: true }).count(), 0);
   assert.equal(await page.getByText("撤销授权 · 成功").count(), 0);
   await api("GET", "house/grant-history", undefined, 403);
@@ -756,6 +854,8 @@ async function test() {
     await checkDemoPath();
     await checkHouseEditor();
     await checkReferencePlan();
+    await checkLedgerNames();
+    await checkSharedRoom();
     assert.deepEqual(errors, []);
     await capture("验收数据.json", report);
     console.log("验收材料", out);
@@ -1033,7 +1133,7 @@ async function test() {
       await openBrowser(channel, size);
       await login("管理员");
       assert.equal((await api("GET","session")).houseId,lastHouse);
-      if(lastHouse!=="home")await switchHouse("home");
+      if (lastHouse!=="home") { await switchHouse("home"); await button("我的家").click(); }
       lastHouse="home";
       await fits();
       await checkPicker("当前房屋", "0.42s");
@@ -1101,6 +1201,7 @@ async function test() {
   await checkHouseEditor();
   await checkCanvasItem();
   await checkReferencePlan();
+  await checkLedgerNames();
   await checkSharedRoom();
   await browser.close();
   browser = null;

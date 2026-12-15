@@ -10,7 +10,7 @@ from backend.core.database import new_id, transaction
 from backend.models import house_store
 from backend.models.access_store import audit, clear_grants
 from backend.models.validation import Problem, check, fields, identifier, string
-from backend.services import reference_layout
+from backend.services import reference_layout, journal
 
 router = APIRouter(prefix="/api")
 LAYOUT_FIELDS = (
@@ -76,6 +76,7 @@ def invite(house: str, payload: dict, request: Request):
         house_store.revoke_pending(db, house, target)
         inv = new_id("invite")
         house_store.invite(db, inv, house, target, int(time.time()) + 86400)
+        journal.record(db, house, session(db, request)['username'], 'management', '发出邀请 · ' + target)
         return {"id": inv}
 
 
@@ -99,6 +100,7 @@ def accept(inv: str, request: Request):
             result = house_store.join_house(db, actor, house)
             if result.rowcount:
                 audit(db, house, "membership", actor, "member", actor)
+                journal.record(db, house, actor, 'management', '加入家庭')
             house_store.mark_accepted(db, inv)
         return select_house(db, request, actor, house)
 
@@ -130,7 +132,10 @@ def update_member(house, target, role, request):
             house_store.clear_sessions(db, house, target)
             house_store.revoke_all(db, house, target)
             clear_grants(db, house, target, operator)
+            house_store.cancel_plans(db, house, target)
         audit(db, house, "membership", target, role, operator)
+        journal.record(db, house, operator, 'management', '成员变更 · ' + target + ' · ' +
+                       {'admin': '管理员', 'member': '普通成员', None: '移除'}[role])
     return Response(status_code=204)
 
 
@@ -208,7 +213,8 @@ def preview_reference_layout(house: str, request: Request, response: Response):
         slots = stored_layout(db, house).get("referenceSlots", {})
         result = reference_layout.preview(db, house, reference_layout.load_sample(), current["placements"], slots)
         response.headers["ETag"] = layout_etag(current)
-        return dict(result, validationToken=layout_etag(result))
+        from backend.api.gateways import simulation_host
+        return dict(result, validationToken=layout_etag(result), simulator=bool(simulation_host(db, house)))
 
 
 @router.post("/houses/{house}/layout/reference")

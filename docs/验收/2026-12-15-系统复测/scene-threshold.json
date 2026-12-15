@@ -1,0 +1,20 @@
+[
+  {
+    "value": 22,
+    "expected": "预检拒绝",
+    "deliveries": 0,
+    "executions": 0
+  },
+  {
+    "value": 28,
+    "expected": "预检拒绝",
+    "deliveries": 0,
+    "executions": 0
+  },
+  {
+    "value": 29,
+    "expected": "全部成功",
+    "deliveries": 1,
+    "executions": 1
+  }
+]

@@ -1,6 +1,7 @@
 """仅读写本屋业务快照，成员、授权、网关映射和历史记录不在快照中。"""
 
 import json
+import time
 
 from backend.core.database import new_id
 from backend.models import control_store, house_store
@@ -16,6 +17,9 @@ def automation_snapshot(db, house):
         )],
         "timers": [dict(r) for r in db.execute(
             "SELECT t.* FROM scene_timers t JOIN scenes s ON s.id=t.sceneId WHERE s.houseId=?", (house,)
+        )],
+        "plans": [dict(r) for r in db.execute(
+            "SELECT * FROM household_plans WHERE houseId=? AND kind='scene' AND due IS NOT NULL", (house,)
         )],
         "roomRules": [dict(r) for r in db.execute("SELECT * FROM room_rules WHERE houseId=?", (house,))],
     }
@@ -108,8 +112,8 @@ def restore_types(db, house, types):
 
 def invalidate_routes(db, house):
     db.execute(
-        """UPDATE scene_actions SET status='denied' WHERE status='waiting'
-           AND runId IN (SELECT id FROM scene_runs WHERE houseId=?)""", (house,)
+        """UPDATE scene_actions SET status='denied',resultAt=? WHERE status='waiting'
+           AND runId IN (SELECT id FROM scene_runs WHERE houseId=?)""", (time.time(), house)
     )
     db.execute("UPDATE commands SET status='denied' WHERE houseId=? AND status='pending'", (house,))
     db.execute(

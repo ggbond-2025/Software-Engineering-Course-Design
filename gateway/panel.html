@@ -70,9 +70,14 @@
     </header>
     <section class="service-card">
       <h2>本机网关</h2>
+      <div class="service-actions" id="station-tools" style="display:none">
+        <label>当前网关 <select id="station"></select></label>
+        <button id="new-station" type="button">新建网关并生成配对码</button>
+      </div>
+      <p id="binding-hint" class="service-meta"></p>
       <p id="status" class="service-meta"></p>
       <div class="service-actions">
-        <button class="service-primary" data-action="code" title="为尚未绑定的网关生成一次性配对码，5 分钟内可在应用中使用。">生成现场配对码</button>
+        <button disabled class="service-primary" data-action="code" title="为尚未绑定的网关生成一次性配对码，5 分钟内可在应用中使用。">生成现场配对码</button>
         <code id="code" class="service-code" aria-label="现场配对码"></code>
       </div>
       <output id="error" class="service-status" role="status"></output>
@@ -91,7 +96,7 @@
             <option value="smartLock">智能门锁</option>
           </select>
         </label>
-        <button data-action="add" title="把所选类型的模拟电器接入网关。添加后可到应用中同步清单。">添置电器</button>
+        <button disabled data-action="add" title="把所选类型的模拟电器接入网关。添加后可到应用中同步清单。">添置电器</button>
       </div>
       <output id="device-status" class="service-status" role="status"></output>
       <div id="devices"></div>
@@ -127,6 +132,42 @@
     const cancelDelete = document.querySelector("#cancel-delete");
     const confirmDelete = deleteDialog.querySelector(".delete-confirm");
     const deviceStatus = document.querySelector("#device-status");
+    const stationPicker = document.querySelector("#station");
+    const newStation = document.querySelector("#new-station");
+    const stationKey = "home.selectedGateway";
+    let currentGateway = null;
+    try { currentGateway = sessionStorage.getItem(stationKey); } catch { /* 浏览器禁用存储时仍可手动选择。 */ }
+    let needsSelection = false;
+    function rememberStation(id) {
+      currentGateway = id;
+      try {
+        if (id) sessionStorage.setItem(stationKey, id);
+        else sessionStorage.removeItem(stationKey);
+      } catch { /* 仅保留本页选择。 */ }
+    }
+    function selectStation(id) {
+      inventoryRevision++;
+      needsSelection = false;
+      rememberStation(id);
+      document.querySelector("#error").textContent = "";
+      document.querySelector("#code").textContent = "";
+      deviceStatus.textContent = "";
+      currentDevices = [];
+      renderDevices({ children: [] });
+      refresh();
+    }
+    stationPicker.onchange = () => selectStation(stationPicker.value);
+    newStation.onclick = async () => {
+      newStation.disabled = true;
+      try {
+        const response = await fetch("/action", { method: "POST", headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({ action: "new-station" }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "网关暂时不可用");
+        selectStation(data.id);
+      } catch (error) { document.querySelector("#error").textContent = error.message; }
+      finally { newStation.disabled = false; }
+    };
     let deviceToDelete;
     let inventoryRevision = 0;
     let currentDevices = [];
@@ -235,8 +276,44 @@
     }
     async function refresh() {
       const revision = inventoryRevision;
-      const d = await (await fetch("/status")).json();
+      const response = await fetch(currentGateway ? "/status?gateway=" + encodeURIComponent(currentGateway) : "/status");
       if (revision !== inventoryRevision) return;
+      if (response.status === 404 && currentGateway) {
+        inventoryRevision++;
+        needsSelection = true;
+        rememberStation(null);
+        document.querySelector("#error").textContent = "原网关已不可用，请重新选择网关。";
+        document.querySelector("#code").textContent = "";
+        document.querySelector("#status").textContent = "";
+        document.querySelector("#binding-hint").textContent = "";
+        currentDevices = [];
+        renderDevices({ children: [] });
+        delete stationPicker.dataset.choices;
+        return refresh();
+      }
+      if (!response.ok) return;
+      const d = await response.json();
+      if (revision !== inventoryRevision) return;
+      document.querySelector("#station-tools").style.display = d.canCreate || needsSelection ? "flex" : "none";
+      newStation.hidden = !d.canCreate;
+      const choices = JSON.stringify(d.stations);
+      if (stationPicker.dataset.choices !== choices) {
+        stationPicker.dataset.choices = choices;
+        stationPicker.replaceChildren(...d.stations.map((s) => new Option(`${s.houseName || "未绑定"} · ${s.id.slice(-6)}`, s.id)));
+      }
+      if (needsSelection) {
+        stationPicker.selectedIndex = -1;
+        document.querySelector('[data-action="code"]').disabled = true;
+        document.querySelector('[data-action="add"]').disabled = true;
+        return;
+      }
+      if (currentGateway !== d.id) rememberStation(d.id);
+      stationPicker.value = d.id;
+      document.querySelector('[data-action="add"]').disabled = false;
+      document.querySelector('[data-action="code"]').disabled = Boolean(d.houseName);
+      document.querySelector("#binding-hint").textContent = d.houseName
+        ? `已绑定「${d.houseName}」。${d.canCreate ? "切换房屋测试时，请在上方选择对应网关，或在应用中一键接入模拟电器。" : ""}`
+        : "尚未绑定。生成配对码后，请在 5 分钟内到应用中绑定。";
       document.querySelector("#status").textContent =
         (d.connected ? "已连接" : "等待连接") +
         " · " +
@@ -248,12 +325,14 @@
       renderDevices(d);
     }
     async function postAction(action, childId, values) {
+      if (!currentGateway) return "请先选择网关。";
       try {
         const response = await fetch("/action", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action,
+            gateway: currentGateway,
             childId,
             values,
             type: document.querySelector("#kind").value,
@@ -376,7 +455,10 @@
         if (device) openSiteDialog(action, device);
         return;
       }
-      document.querySelector("#error").textContent = await postAction(action, id);
+      const revision = inventoryRevision;
+      const message = await postAction(action, id);
+      if (revision !== inventoryRevision) return;
+      document.querySelector("#error").textContent = message;
       await refresh();
     };
     async function loadPanel() {

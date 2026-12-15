@@ -5,7 +5,8 @@ import time
 
 from backend.models import control_store as store
 from backend.models.validation import Problem, check, fields, number, string
-from backend.services import control, environment, policy
+from backend.models import control_rules as priority
+from backend.services import control, environment, policy, journal
 
 
 def single(db, house, user, device, values, request_id, retry=False, source="manual"):
@@ -59,9 +60,13 @@ def save_scene(db, house, user, payload, scene_id=None):
         number(scheduled_at, "scheduledAt")
         check(scheduled_at > time.time() or prior and scheduled_at == prior["scheduledAt"],
               "scheduledAt", "请选择将来的触发时刻")
+        if scene_id and (not prior or scheduled_at != prior['scheduledAt']):
+            check(not store.scene_plan_at(db, house, scene_id, scheduled_at),
+                  'scheduledAt', '这个场景在该时刻已有计划', 409)
     key = store.save_scene(db, house, name, actions, trigger, user, scene_id)
     if "scheduledAt" in payload:
         store.set_scene_timer(db, key, user, scheduled_at)
+    journal.record(db, house, user, 'management', ('编辑场景 · ' if scene_id else '新建场景 · ') + name, link=key)
     return {"id": key}
 
 
@@ -84,13 +89,13 @@ def check_scene_condition(db, house, trigger, now):
         raise problem
 
 
-def run_scene(db, house, user, scene_id, source="manual"):
+def run_scene(db, house, user, scene_id, source="manual", once_actions=None):
     scene = store.active_scene(db, house, scene_id)
     check(scene, "scene", "找不到场景", 404)
     check(control.can_run(db, house, user, scene_id), "role", "没有场景权限", 403)
     now = time.time()
     trigger = store.scene_trigger(db, scene_id)
-    actions = json.loads(scene["actions"])
+    actions = once_actions or json.loads(scene["actions"])
     definition = {"name": scene["name"], "version": scene["version"], "actions": actions,
                   "trigger": trigger, "deviceNames": {}}
     timer = store.scene_timer(db, scene_id)
@@ -117,7 +122,12 @@ def run_scene(db, house, user, scene_id, source="manual"):
         return error
     run = store.start_run(db, scene_id, house, user, source, now, definition)
     for action in plan:
-        store.schedule_action(db, run, action, store.route(db, house, action["deviceId"]))
+        device = action["deviceId"]
+        key = store.schedule_action(db, run, action, store.route(db, house, device))
+        # 离家期间被拦截的延时动作不能在归家后补发。
+        reason = priority.away_conflict(db, house, device, "scene-" + source, scene_id)
+        if reason:
+            store.action_status(db, key, "skipped", reason=reason)
     advance(db)
     return {"id": run}
 
@@ -184,6 +194,5 @@ def run_timers(db, after, now):
         if store.claim_timer(db, timer):
             try:
                 run_scene(db, timer["houseId"], timer["username"], timer["sceneId"], "schedule")
-            except Problem:
-                # 设置者失去本屋或场景权限时，该时刻照常标记已处理。
-                continue
+            except Problem as error:
+                journal.record(db, timer['houseId'], timer['username'], 'plan', '单次定时 · ' + str(error), 'denied')

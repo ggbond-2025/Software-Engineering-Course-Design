@@ -1,0 +1,28 @@
+@startuml E4-plan
+skinparam defaultFontName Microsoft YaHei
+skinparam dpi 155
+skinparam shadowing false
+skinparam sequenceParticipantBackgroundColor #E2EFEB
+skinparam sequenceParticipantBorderColor #326456
+skinparam sequenceArrowColor #28594D
+hide footbox
+actor "管理员" as U
+participant "家庭计划" as P
+database "计划与轮次" as D
+participant "场景策略" as S
+participant "控制与回执" as C
+U -> P : 选择场景、开始时间与重复日
+P -> D : 核对请求编号、原始参数和冲突时刻
+P -> D : 按原轮次读取到期计划
+alt 停机错过或处于暂停期
+ P -> D : 记入跳过原因
+else 到期执行
+ P -> S : 复核设置者、场景版本与本次调整
+ S -> C : 逐项核对权限、绑定、预约与离家选择
+ C --> S : 返回命令或跳过原因
+ S --> P : 返回运行编号与状态
+ P -> D : 保存轮次与关联结果
+end
+P -> D : 推算下一轮，清除临时调整
+U -> S : 查询运行记录和设备回执
+@enduml

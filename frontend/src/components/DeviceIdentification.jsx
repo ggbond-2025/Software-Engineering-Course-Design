@@ -33,7 +33,7 @@ export function PendingDevices({ inventory, rooms, types, save, busy }) {
               <option value="" disabled>请选择</option>
               {!child.removed && child.candidates.map((item) => <option key={item.deviceId}
                 value={JSON.stringify(["deviceId", item.deviceId])}>
-                {item.name} · {rooms.find((room) => room.roomId === item.roomId)?.name ?? "未分房"} · {item.deviceId.slice(-6)}
+                {item.name} · {rooms.find((room) => room.roomId === item.roomId)?.name ?? "未分房"}{item.note && " · " + item.note} · {item.deviceId.slice(-6)}
               </option>)}
               {child.types.map((id) => <option key={id} value={JSON.stringify(["typeId", id])}>
                 新建 · {types.find((type) => type.typeId === id)?.name ?? id}

@@ -5,7 +5,7 @@ import { Art, Dialog, DuplicateRoomNotice, ErrorNotice, Field } from "./ui";
 import { Control } from "./Devices";
 import { connectionLabel } from "./DeviceIdentification";
 import { closedPoints, containsPoint, nearestWall, outlineShape, outlineWalls, overlaps, roomShapes } from "./floorGeometry";
-import { lampGlowColor, PlanIcon, planVisual } from "./PlanIcon";
+import { lampGlowColor, openingCenter, PlanIcon, planFootprint, planVisual } from "./PlanIcon";
 
 const tools = [["select", "选择"], ["wall", "墙体"], ["door", "门"], ["window", "窗"], ["pan", "平移"]];
 const shapeTransfer = "application/x-home-room";
@@ -18,13 +18,6 @@ const labelShifts = [[0, 0], [0, 2], [0, -2], [-3, 0], [3, 0], [0, 4], [0, -4],
   [-7, -4], [7, -4], [-7, 4], [7, 4]];
 const labelMeasure = document.createElement("canvas").getContext("2d");
 labelMeasure.font = "650 11px system-ui, sans-serif";
-
-function openingCenter(opening, wall) {
-  return {
-    x: wall.x1 + (wall.x2 - wall.x1) * opening.offset,
-    y: wall.y1 + (wall.y2 - wall.y1) * opening.offset,
-  };
-}
 
 function sampleLabel(shape, text, items) {
   const center = shape.tiles.reduce((point, tile) => {
@@ -124,6 +117,7 @@ export function HouseLayout({
   const [referenceChoices, setReferenceChoices] = useState({});
   const [referenceError, setReferenceError] = useState("");
   const [referenceReload, setReferenceReload] = useState(0);
+  const [simulateImport, setSimulateImport] = useState(true);
   const [history, setHistory] = useState({ back: [], forward: [] });
   const [view, setView] = useState(defaultView);
   const [space, setSpace] = useState(false);
@@ -231,7 +225,7 @@ export function HouseLayout({
       const data = JSON.parse(await file.text());
       await api(path + "/import", { house, method: "POST", body: data });
       setHistory({ back: [], forward: [] });
-      setStatus("已导入完整布局");
+      setStatus("已导入完整布局。可在「设备接入」一键接入模拟电器。");
       setError("");
       onChange();
     } catch (failure) {
@@ -258,8 +252,16 @@ export function HouseLayout({
       setRoomName("");
       chooseTool("select");
       pickGeometry("", "");
-      setStatus("已导入参考户型");
       setConfirmReference(false);
+      setStatus("已导入参考户型");
+      if (simulateImport && referencePreview.data.simulator) {
+        try {
+          const result = await api("house/gateway/simulate", { house, method: "POST", body: {} });
+          setStatus(`已导入参考户型，新增 ${result.added} 台模拟电器。${result.skipped ? `有 ${result.skipped} 台未接入，请在「设备接入」检查。` : "正在同步状态。"}`);
+        } catch (failure) {
+          setError("户型已导入。" + failure.message + "，可在「设备接入」重试接入。");
+        }
+      }
       onChange();
     } catch (failure) {
       setReferenceError(failure.message);
@@ -313,19 +315,7 @@ export function HouseLayout({
     const storedPosition = positions.get(entry.itemId) ?? entry;
     const current = devices.find((row) => row.itemId === entry.itemId);
     const type = types.find((row) => row.typeId === entry.typeId);
-    const artId = entry.isReference ? entry.typeId : type?.images[0].slice("builtin/".length);
-    const size = ((entry.isReference || sampleIds.has(entry.itemId)) ? planVisual(artId)?.size : type?.size) ?? type?.size ?? [0.76, 0.58];
-    const opening = activeLayout.openings.find((row) => row.id === storedPosition.openingId);
-    const wall = opening && activeLayout.walls.find((row) => row.id === opening.wallId);
-    let position = storedPosition;
-    if (wall && !entry.isReference) {
-      const anchor = openingCenter(opening, wall);
-      position = { ...storedPosition, x: storedPosition.x + anchor.x - Math.round(anchor.x),
-        y: storedPosition.y + anchor.y - Math.round(anchor.y) };
-    }
-    const scale = (position.iconScale ?? 100) / 100;
-    const iconWidth = Math.min(200, (opening?.width ?? size[0] / 0.2) * scale);
-    const iconHeight = Math.min(200, size[1] / 0.2 * scale);
+    const { artId, position, iconWidth, iconHeight } = planFootprint(entry, type, storedPosition, activeLayout, sampleIds);
     const angle = position.angle * Math.PI / 180;
     const sine = Math.abs(Math.sin(angle)), cosine = Math.abs(Math.cos(angle));
     const state = entry.appearance ?? current?.values ?? (entry.deviceId ? { power: false } : undefined);
@@ -341,6 +331,13 @@ export function HouseLayout({
   const originX = -2 + view.x + (viewportWidth - width) / 2;
   const originY = -2 + view.y + (viewportHeight - height) / 2;
 
+  const nameCounts = new Map();
+  for (const entry of items) nameCounts.set(entry.name, (nameCounts.get(entry.name) ?? 0) + 1);
+  function itemLabel(entry) {
+    const labels = [entry.name, entry.note];
+    if (nameCounts.get(entry.name) > 1) labels.push(labelForRoom(entry.roomId), (entry.deviceId || entry.itemId).slice(-6));
+    return labels.filter(Boolean).join(" · ");
+  }
   function labelForRoom(id) {
     return layout.rooms.find((entry) => entry.roomId === id)?.name || "未分房";
   }
@@ -892,7 +889,7 @@ export function HouseLayout({
             {start && hover && <line className="wall-preview" x1={start.x} y1={start.y} x2={hover.x} y2={hover.y} />}
           </svg>
           {!editing && !layout.walls.length && !layout.placements.length && !preview && (
-            <p className="floor-starter">{manage ? "点击「编辑房屋」绘制户型" : "本屋还没有绘制户型"}</p>
+            <p className="floor-starter">{manage ? "点击「编辑户型」绘制户型" : "本屋还没有绘制户型"}</p>
           )}
           <div className="map-view-actions" aria-label="画布视图">
             <button className="icon" aria-label="平移画布" aria-pressed={tool === "pan"} onClick={() => chooseTool(tool === "pan" ? "select" : "pan")}><Move size={17} /></button>
@@ -937,7 +934,7 @@ export function HouseLayout({
                 {items.filter((entry) =>
                   types.find((type) => type.typeId === entry.typeId)?.capabilities.some((cap) => cap.key === "locked") &&
                   !layout.openings.some((row) => row.id !== activeOpening.id && row.lockItemId === entry.itemId))
-                  .map((entry) => <option key={entry.itemId} value={entry.itemId}>{entry.name}</option>)}
+                  .map((entry) => <option key={entry.itemId} value={entry.itemId}>{itemLabel(entry)}</option>)}
               </select>
             </Field>}
             <div className="service-actions">
@@ -952,7 +949,7 @@ export function HouseLayout({
               <select value={item || reference ? selected : ""} onChange={(event) => pickItem(event.target.value)}>
               <option value="">选择物品</option>
                {items.filter((entry) => furnitureEditing || onMap(entry.itemId))
-                .map((entry) => <option key={entry.itemId} value={entry.itemId}>{entry.name}</option>)}
+                .map((entry) => <option key={entry.itemId} value={entry.itemId}>{itemLabel(entry)}</option>)}
               {referenceItems.length > 0 && <optgroup label="参考电器图标">
                 {referenceItems.map((entry) => <option key={entry.id} value={"reference:" + entry.id}>{entry.name}</option>)}
               </optgroup>}
@@ -964,10 +961,12 @@ export function HouseLayout({
               }}>移除参考图标</button>}
             </div>}
             {item && <div className="map-item-summary">
+              {item.note && <p className="ledger-note">{item.note}</p>}
               {itemType && <div className="preview-art"><Art model id={itemType.images[0]} /></div>}
               {furnitureEditing
                 ? <p>{positions.has(item.itemId) ? "已布放" : "待布放"} · 坐标 ({item.x}, {item.y}) · 朝向 {item.angle}°</p>
                 : <p>{labelForRoom(item.roomId)}</p>}
+              {manage && item.deviceId && item.placed && !item.connected && <p className="service-meta">测试此电器：在「设备接入」点击「一键接入模拟电器」。</p>}
               {item.deviceId && <p>{connectionLabel(item)}
                 {item.connected && device && !device.ready && " · " + (device.online ? "待核实" : "离线")}</p>}
             </div>}
@@ -1037,6 +1036,10 @@ export function HouseLayout({
           {!referenceError && !referencePreview && <p role="status">正在预览参考户型</p>}
           {referencePreview && <ReferenceOptions preview={referencePreview.data} choices={referenceChoices}
             change={setReferenceChoices} rooms={layout.rooms} placements={layout.placements} />}
+          {referencePreview?.data.simulator && <label className="scene-check">
+            <input type="checkbox" checked={simulateImport} onChange={(e) => setSimulateImport(e.target.checked)} />
+            同时接入模拟电器（自动同步状态，保留已有设备关联）
+          </label>}
           <ErrorNotice error={referenceError} />
           <footer>
             <button onClick={() => setConfirmReference(false)}>取消</button>

@@ -1,6 +1,7 @@
 """Install project-local dependencies when needed, build React and serve on Windows."""
 
 import hashlib
+import json
 import os
 import shutil
 import socket
@@ -9,6 +10,7 @@ import sys
 import time
 import venv
 from pathlib import Path
+from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parent
 ENV = ROOT / ".venv"
@@ -20,6 +22,32 @@ def changed(path, stamp):
     if stamp.is_file() and stamp.read_text() == digest:
         return None
     return digest
+
+
+def python_works(python, code):
+    try:
+        return subprocess.run([python, "-I", "-c", code], capture_output=True, timeout=15).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def prepare_python():
+    python = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    # On Windows the launcher can still exist after its base interpreter was removed.
+    if not python_works(python, "import sys; sys.exit(sys.version_info < (3, 11) or sys.prefix == sys.base_prefix)"):
+        print(f"Preparing project Python with {sys.executable} ...", flush=True)
+        venv.create(ENV, with_pip=False, clear=False)
+    requirements = ROOT / "backend/requirements.txt"
+    stamp = ENV / ".home-requirements"
+    digest = changed(requirements, stamp)
+    if digest or not python_works(python, "import fastapi, uvicorn, websockets"):
+        subprocess.run([python, "-m", "ensurepip", "--upgrade"], check=True)
+        install = [python, "-m", "pip", "install", "-r", requirements]
+        if not digest:
+            install.append("--force-reinstall")
+        subprocess.run(install, check=True)
+        stamp.write_text(hashlib.sha256(requirements.read_bytes()).hexdigest())
+    return python
 
 
 def serve(python):
@@ -43,12 +71,24 @@ def serve(python):
             python, "-m", "gateway.simulator", "--station", "home",
             "--backend", web_url, "--port", str(gateway_port),
         ]))
-        print(f"Web: {web_url}   Gateway: {gateway_url}   (Ctrl+C to stop both)", flush=True)
+        client = build_opener(ProxyHandler({}))
+        ready = False
+        deadline = time.monotonic() + 60
         while True:
             for child in children:
                 status = child.poll()
                 if status is not None:
                     return status
+            if not ready:
+                try:
+                    with client.open(gateway_url + "/status", timeout=2) as response:
+                        ready = json.load(response)["connected"]
+                except OSError:
+                    pass
+                if ready:
+                    print(f"Web: {web_url}   Gateway: {gateway_url}   (Ctrl+C to stop both)", flush=True)
+                elif time.monotonic() >= deadline:
+                    sys.exit("Gateway failed to connect to the local Web service within 60 seconds.")
             time.sleep(0.25)
     finally:
         for child in reversed(children):
@@ -66,16 +106,7 @@ def main():
     if sys.version_info < (3, 11):
         sys.exit("Please use Python 3.11 or later.")
     os.chdir(ROOT)
-    python = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    if not python.exists():
-        venv.create(ENV, with_pip=True)
-    requirements = ROOT / "backend/requirements.txt"
-    stamp = ENV / ".home-requirements"
-    digest = changed(requirements, stamp)
-    if digest:
-        subprocess.run([python, "-m", "ensurepip", "--upgrade"], check=True)
-        subprocess.run([python, "-m", "pip", "install", "-r", requirements], check=True)
-        stamp.write_text(digest)
+    python = prepare_python()
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
         sys.exit("Please install Node.js 24 LTS with npm.")

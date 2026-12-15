@@ -10,7 +10,7 @@ from backend.api.houses import read_layout
 from backend.core.database import transaction
 from backend.models import access_store, backup_store
 from backend.models.validation import Problem, check, string
-from backend.services import access, automation, strategy
+from backend.services import access, automation, strategy, journal
 from backend.services import assistant as personal
 from backend.services import backups as snapshots
 
@@ -102,6 +102,13 @@ def create_scene(payload: dict, request: Request):
         return strategy.save_scene(db, info["houseId"], info["username"], payload)
 
 
+@router.get("/api/scenes/{sceneId}/targets")
+def scene_targets(sceneId: str, request: Request):
+    with transaction() as db:
+        info = session(db, request)
+        return automation.scene_targets(db, info, sceneId)
+
+
 @router.get("/api/scenes/{sceneId}")
 def scene_definition(sceneId: str, request: Request):
     with transaction() as db:
@@ -124,6 +131,13 @@ def run_scene(sceneId: str, request: Request):
         if isinstance(outcome, Problem):
             return JSONResponse(outcome.detail, status_code=outcome.status)
         return outcome
+
+
+@router.get("/api/house/environment-map")
+def environment_map(request: Request):
+    with transaction() as db:
+        house = session(db, request, True)['houseId']
+        return automation.environment_map(db, house)
 
 
 @router.get("/api/house/rooms/{room}/environment")
@@ -194,7 +208,9 @@ def backups(request: Request):
 def restore(key: str, request: Request):
     with transaction(True) as db:
         house = session(db, request, True)["houseId"]
-        return snapshots.restore(db, house, key)
+        result = snapshots.restore(db, house, key)
+        journal.record(db, house, session(db, request)['username'], 'management', '恢复同屋备份')
+        return result
 
 
 @router.websocket("/ws/state")

@@ -51,11 +51,11 @@ def start_confirmation(db, house, token, user, version):
     )
 
 
-def pending_event(db, house, device, kind):
+def pending_event(db, house, device, kind, inspection):
     return db.execute(
         """SELECT id FROM guard_events WHERE houseId=? AND deviceId=? AND kind=? AND solvedAt IS NULL
-        ORDER BY at DESC LIMIT 1""",
-        (house, device, kind),
+        AND (? IS NULL OR inspectionId IS NULL OR inspectionId=?)
+        ORDER BY at DESC LIMIT 1""", (house, device, kind, inspection, inspection),
     ).fetchone()
 
 
@@ -169,3 +169,92 @@ def observe(db, event, status):
     return db.execute(
         "INSERT OR IGNORE INTO guard_observed VALUES (?,?)", (event, status)
     )
+
+
+def end_trip(db, now, trip):
+    return db.execute(
+        'UPDATE guard_trips SET ended=? WHERE id=?',
+        (now, trip),
+    )
+
+
+def resolve_unlinked(db, now, house, device, kind):
+    return db.execute(
+        """UPDATE guard_events SET solvedAt=? WHERE houseId=? AND deviceId=? AND kind=?
+        AND commandId IS NULL AND solvedAt IS NULL""",
+        (now, house, device, kind),
+    )
+
+
+def start_trip(db, token, expected):
+    return db.execute(
+        'INSERT INTO guard_trips VALUES (?,?,NULL)',
+        (token, expected),
+    )
+
+
+def departures(db, house, user, since):
+    return db.execute(
+        """SELECT at FROM household_events WHERE houseId=? AND username=? AND category='guard'
+        AND detail='标记离家' AND at>=? ORDER BY at DESC LIMIT 100""",
+        (house, user, since),
+    )
+
+
+def kept_devices(db, trip):
+    return db.execute(
+        "SELECT target FROM guard_choices WHERE inspectionId=? AND kind='device'",
+        (trip,),
+    )
+
+
+def running_event(db, token, target):
+    return db.execute(
+        """SELECT * FROM guard_events WHERE inspectionId=? AND deviceId=? AND kind='running'
+        AND solvedAt IS NULL""",
+        (token, target),
+    ).fetchone()
+
+
+def keep(db, token, kind, target, user):
+    return db.execute(
+        'INSERT OR IGNORE INTO guard_choices VALUES (?,?,?,?)',
+        (token, kind, target, user),
+    )
+
+
+def unkeep(db, token, kind, target):
+    return db.execute(
+        'DELETE FROM guard_choices WHERE inspectionId=? AND kind=? AND target=?',
+        (token, kind, target),
+    )
+
+
+def trip_command(db, trip, command):
+    return db.execute(
+        'SELECT 1 FROM guard_events WHERE inspectionId=? AND commandId=?',
+        (trip, command),
+    ).fetchone()
+
+
+def active_trip(db, house):
+    return db.execute(
+        '''SELECT t.*,i.at FROM guard_trips t JOIN guard_inspections i USING(id)
+        WHERE i.houseId=? AND t.ended IS NULL ORDER BY i.at DESC LIMIT 1''',
+        (house,),
+    ).fetchone()
+
+
+def retained(db, trip, kind, target):
+    return db.execute(
+        '''SELECT 1 FROM guard_choices WHERE inspectionId=? AND kind=? AND target=?''',
+        (trip, kind, target),
+    ).fetchone()
+
+
+def reservation(db, house, device, now):
+    return db.execute(
+        '''SELECT * FROM household_plans WHERE houseId=? AND kind='reserve' AND target=?
+        AND start<=? AND end>? AND due IS NOT NULL''',
+        (house, device, now, now),
+    ).fetchone()

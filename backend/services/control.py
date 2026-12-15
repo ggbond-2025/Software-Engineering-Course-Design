@@ -4,7 +4,9 @@ import hashlib
 import json
 import time
 
-from backend.models import control_store as store
+from backend.models import guardian_store
+from backend.models import control_store as store, journal_store, control_rules as priority
+from backend.models.control_rules import allowed
 from backend.models.validation import Problem, check, fields, number, values_ok
 
 SAMPLE_METRICS = {
@@ -53,23 +55,6 @@ def configuration_issue(db, house, device, room=None, require_enabled=True):
 def check_configuration_device(db, house, device, field="deviceId", room=None, require_enabled=True):
     issue = configuration_issue(db, house, device, room, require_enabled)
     check(issue is None, field, issue or "", 409)
-
-
-def allowed(db, row, user):
-    house = row["houseId"]
-    role = store.role(db, house, user)
-    if not role:
-        return {}
-    caps = store.capabilities(db, row)
-    if role == "admin" or store.has_device_grant(db, row, user):
-        return caps
-    if (
-        row["icon"] == "lamp"
-        and row["roomId"]
-        and row["roomId"] == store.living_room(db, house)
-    ):
-        return {k: v for k, v in caps.items() if k in ("power", "brightness")}
-    return {}
 
 
 def can_run(db, house, user, scene):
@@ -172,6 +157,10 @@ def check_due_target(db, action, settings):
     row = device_row(db, house, device)
     check(not row["removedAt"], "deviceId", "设备已移除", 409)
     check_settings(allowed(db, row, user), settings)
+    reason = priority.conflict(db, house, device, 'scene-' + (action['runSource'] or 'legacy'), action['sceneId'])
+    if reason:
+        store.action_status(db, action['id'], 'skipped', reason=reason)
+        return
     if not row["enabled"]:
         store.action_status(db, action["id"], "skipped", reason="设备已停用")
         return
@@ -212,6 +201,11 @@ def deliver(db, gid, epoch):
         values = json.loads(cmd["data"])
         row = device_row(db, house, device)
         try:
+            if cmd['source'] == 'guard':
+                trip = priority.active_trip(db, house)
+                check(trip and guardian_store.trip_command(db, trip['id'], cmd['id']), 'guard', '本轮离家已结束', 409)
+            reason = priority.conflict(db, house, device, cmd['source'], cmd['sceneId'], now)
+            check(not reason, 'priority', reason or '', 409)
             if cmd["sceneId"]:
                 check(
                     can_run(db, house, user, cmd["sceneId"]),
@@ -237,6 +231,7 @@ def deliver(db, gid, epoch):
         except Problem as error:
             store.command_status(db, cmd["id"], "denied")
             store.command_failure(db, cmd["id"], str(error))
+            journal_store.record(db, house, user, 'automation', str(error), 'denied', device, cmd['id'])
             continue
         store.command_status(db, cmd["id"], "sent")
         result.append(

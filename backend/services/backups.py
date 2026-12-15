@@ -7,6 +7,7 @@ from backend.models import backup_store as store
 from backend.models import control_store, house_store
 from backend.models.ledger_store import rooms_by_id, update_item
 from backend.models.validation import check
+from backend.services import planning
 from backend.services.ledger import export_file
 
 
@@ -36,7 +37,7 @@ def restore(db, house, key):
             store.archive_item(db, house, item)
         elif item not in removed:
             store.restore_item(db, house, item, scales.get(item, 100))
-            update_item(db, house, item, saved[item])
+            update_item(db, house, item, {"note": "", **saved[item]})
             live.add(item)
     room_ids = {room["roomId"] for room in rooms}
     for room in rooms_by_id(db, house):
@@ -55,4 +56,5 @@ def restore(db, house, key):
             opening.pop("lockItemId", None)
     house_store.save_layout(db, house, json.dumps(layout))
     store.invalidate_routes(db, house)
+    planning.restore_schedules(db, house, data)
     return {"restored": True}

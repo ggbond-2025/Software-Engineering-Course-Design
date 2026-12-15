@@ -1,0 +1,31 @@
+> smart-home-ledger@1.0.0 build
+> vite build --outDir ../data/acceptance/doc1215-dist
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 2234 modules transformed.
+(!) outDir .\data\acceptance\doc1215-dist is not inside project root and will not be emptied.
+Use --emptyOutDir to override.
+rendering chunks...
+computing gzip size...
+../data/acceptance/doc1215-dist/index.html                   0.47 kB │ gzip:   0.33 kB
+../data/acceptance/doc1215-dist/assets/index-dF6rVNL3.css   47.10 kB │ gzip:  10.75 kB
+../data/acceptance/doc1215-dist/assets/index-CsM0NbYK.js   426.78 kB │ gzip: 134.72 kB
+[MODULE_LEVEL_DIRECTIVE] The semantics of the module level directive "use client" in "node_modules/lucide-react/dist/esm/context.mjs" may not be preserved when bundling.
+   ╭─[ node_modules/lucide-react/dist/esm/context.mjs:2:1 ]
+   │
+ 2 │ "use client";
+   │ ──────┬──────
+   │       ╰──────── module level directive may not be preserved
+   │
+   │ Help: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+───╯
+[MODULE_LEVEL_DIRECTIVE] The semantics of the module level directive "use client" in "node_modules/lucide-react/dist/esm/Icon.mjs" may not be preserved when bundling.
+   ╭─[ node_modules/lucide-react/dist/esm/Icon.mjs:2:1 ]
+   │
+ 2 │ "use client";
+   │ ──────┬──────
+   │       ╰──────── module level directive may not be preserved
+   │
+   │ Help: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+───╯
+✓ built in 1.39s

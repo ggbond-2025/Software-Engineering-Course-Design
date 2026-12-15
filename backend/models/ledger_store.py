@@ -17,7 +17,7 @@ def remove_item(db, house, item):
 
 
 ITEM_QUERY = """
-    SELECT i.itemId,i.typeId,i.name,i.roomId,i.x,i.y,i.angle,i.placed,i.enabled,
+    SELECT i.itemId,i.typeId,i.name,i.note,i.roomId,i.x,i.y,i.angle,i.placed,i.enabled,
            d.deviceId,t.category,EXISTS(
                SELECT 1 FROM mappings m JOIN bindings b ON b.id=m.binding
                WHERE b.houseId=i.houseId AND b.active=1 AND m.deviceId=d.deviceId
@@ -38,11 +38,13 @@ def items(db, house, room=None, category=None, keyword="", item_id=None):
         if value is not None:
             sql += " AND " + column + "=?"
             args.append(value)
-    sql += " AND instr(lower(i.name),lower(?))>0 ORDER BY i.rowid"
-    args.append(keyword)
+    sql += " AND (instr(lower(i.name),lower(?))>0 OR instr(lower(i.note),lower(?))>0) ORDER BY i.rowid"
+    args.extend((keyword, keyword))
     result = []
     for row in db.execute(sql, args):
         data = dict(row)
+        if not data["note"]:
+            del data["note"]  # 无备注时保持原有的台账交换格式。
         data["placed"] = bool(data["placed"])
         data["enabled"] = bool(data["enabled"])
         data["connected"] = bool(data["connected"])
@@ -52,9 +54,9 @@ def items(db, house, room=None, category=None, keyword="", item_id=None):
 
 def insert_item(db, house, type_id, item_id, device, values):
     db.execute(
-        """INSERT INTO furniture(houseId,typeId,itemId,name,roomId,x,y,angle,placed,enabled)
-                  VALUES (?,?,?,?,?,?,?,?,?,?)""",
-        (house, type_id, item_id, *(values[k] for k in EDITABLE)),
+        """INSERT INTO furniture(houseId,typeId,itemId,name,roomId,x,y,angle,placed,enabled,note)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (house, type_id, item_id, *(values[k] for k in EDITABLE), values.get("note", "")),
     )
     if device is not None:
         db.execute(
@@ -65,10 +67,15 @@ def insert_item(db, house, type_id, item_id, device, values):
 
 def update_item(db, house, item_id, values):
     db.execute(
-        """UPDATE furniture SET name=?,roomId=?,x=?,y=?,angle=?,placed=?,enabled=?
+        """UPDATE furniture SET name=?,roomId=?,x=?,y=?,angle=?,placed=?,enabled=?,note=COALESCE(?,note)
                   WHERE houseId=? AND itemId=? AND removedAt IS NULL""",
-        (*(values[k] for k in EDITABLE), house, item_id),
+        (*(values[k] for k in EDITABLE), values.get("note"), house, item_id),
     )
+
+
+def rename_item(db, house, item, name, note):
+    db.execute("UPDATE furniture SET name=?,note=? WHERE houseId=? AND itemId=? AND removedAt IS NULL",
+               (name, note, house, item))
 
 
 def rooms_by_id(db, house):

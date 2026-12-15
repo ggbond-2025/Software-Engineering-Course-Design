@@ -43,11 +43,13 @@ def connected(db, gid, payload, request):
 
 
 @router.post("/gateway/{gid}/connect")
-def connect(gid: str, request: Request):
+def connect(gid: str, request: Request, payload: dict | None = None):
     authenticate(gid, request)
     with transaction(True) as db:
         epoch = new_id("connection")
         gateway_store.connect(db, gid, epoch, time.time())
+        if payload and payload.get("simulationHost") is True:
+            gateway_store.register_host(db, gid)
         return {"connection": epoch}
 
 
@@ -63,13 +65,23 @@ def poll(gid: str, payload: dict, request: Request):
             dict(childId=r["childId"], mapping=r["id"], binding=r["binding"], sampleToken=sample_token(r))
             for r in mapped
         ]
-        return {
+        home = gateway_store.bound_house(db, gid)
+        result = {
+            "houseName": home[0] if home else None,
             "codeActive": bool(gateway["codeHash"] and gateway["expires"]>time.time()),
             "wantInventory": gateway["inventory"] is None,
             "routes": routes,
             "rooms": {r["childId"]: r["roomName"] for r in mapped if r["roomName"] and not r["removedAt"]},
             "commands": deliver(db, gid, payload["connection"]),
         }
+        if payload.get("simulationHost") is True:
+            result["stations"] = [r[0] for r in gateway_store.stations(db, gid)]
+        targets = {r["mapping"]: r for r in gateway_store.simulated_targets(db, gid)}
+        result["provision"] = [dict(childId=r["childId"], name=targets[r["id"]]["name"], type=targets[r["id"]]["icon"])
+                               for r in mapped if r["id"] in targets and targets[r["id"]]["pending"]]
+        result["snapshots"] = [r["childId"] for r in mapped if r["id"] in targets and r["verified"] != r["connection"]
+                               and not r["removedAt"]]
+        return result
 
 
 @router.post("/gateway/{gid}/disconnect")
@@ -101,6 +113,8 @@ def inventory(gid: str, payload: dict, request: Request):
             for m in gateway_store.mappings(db, b["id"]):
                 if m["childId"] not in seen:
                     gateway_store.clear_verification(db, m["id"])
+                else:
+                    gateway_store.confirm_target(db, m['id'])
             scan(db, b["houseId"])
         return {"count": len(children)}
 
@@ -112,7 +126,7 @@ def code(gid: str, payload: dict, request: Request):
         check(
             not gateway_store.is_bound(db, gid),
             "gateway",
-            "网关已绑定",
+            "网关已绑定。请为其他房屋新建独立网关，或在应用中接入模拟电器。",
             409,
         )
         while True:
@@ -168,16 +182,39 @@ def claim(payload: dict, request: Request):
         return select_house(db, request, user, house)
 
 
+def simulation_host(db, house):
+    # 已绑定的住宅只允许使用自己的模拟器，不能改动其他网关。
+    return gateway_store.simulation_host(db, house, time.time() - LEASE)
+
+
+def new_station(db, host):
+    gid = new_id("sim")
+    gateway_store.create_station(db, gid)
+    gateway_store.link_station(db, gid, host)
+    return gid
+
+
+@router.post("/gateway/{gid}/spare")
+def spare(gid: str, payload: dict, request: Request):
+    with transaction(True) as db:
+        connected(db, gid, payload, request)
+        check(gateway_store.is_host(db, gid),
+              "gateway", "请使用本机模拟网关", 409)
+        return {"id": new_station(db, gid)}
+
+
 @router.get("/house/gateway")
 def status(request: Request):
     with transaction() as db:
         house = session(db, request)["houseId"]
         row = gateway_store.house_gateway(db, house)
+        simulator = bool(simulation_host(db, house))
         if not row:
-            return {"binding": None}
+            return {"binding": None, "simulator": simulator}
         online = row["seen"] > time.time() - LEASE
         return {
             "binding": row["id"],
+            "simulator": simulator,
             "gatewayId": row["gatewayId"],
             "online": online,
             "count": len(json.loads(row["inventory"]))

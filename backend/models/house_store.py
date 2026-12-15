@@ -155,3 +155,7 @@ def has_items(db, house):
     return db.execute(
         "SELECT 1 FROM furniture WHERE houseId=? AND removedAt IS NULL", (house,)
     ).fetchone()
+
+
+def cancel_plans(db, house, target):
+    db.execute('UPDATE household_plans SET due=NULL,revision=revision+1 WHERE houseId=? AND username=?', (house, target))

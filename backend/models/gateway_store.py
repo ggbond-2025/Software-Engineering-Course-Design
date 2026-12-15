@@ -212,3 +212,87 @@ def deny_pending(db, binding):
         "UPDATE commands SET status='denied' WHERE binding=? AND status='pending'",
         (binding,),
     )
+
+
+def pending_target(db, mapping):
+    return db.execute(
+        "SELECT 1 FROM simulator_targets WHERE mapping=? AND pending=1",
+        (mapping,),
+    ).fetchone()
+
+
+def track_target(db, mapping, pending):
+    return db.execute(
+        "INSERT OR IGNORE INTO simulator_targets VALUES (?,?)",
+        (mapping, pending),
+    )
+
+
+def register_host(db, gid):
+    return db.execute(
+        "INSERT OR IGNORE INTO simulator_stations VALUES (?,?)",
+        (gid, gid),
+    )
+
+
+def bound_house(db, gid):
+    return db.execute(
+        """SELECT h.name FROM bindings b JOIN houses h USING(houseId)
+        WHERE b.gatewayId=? AND b.active=1""",
+        (gid,),
+    ).fetchone()
+
+
+def stations(db, gid):
+    return db.execute(
+        "SELECT gatewayId FROM simulator_stations WHERE hostId=? AND gatewayId<>?",
+        (gid, gid),
+    )
+
+
+def simulated_targets(db, gid):
+    return db.execute(
+        """SELECT st.*,f.name,t.icon FROM simulator_targets st
+        JOIN mappings m ON st.mapping=m.id JOIN bindings b ON m.binding=b.id
+        JOIN devices d ON d.houseId=b.houseId AND d.deviceId=m.deviceId
+        JOIN furniture f ON f.houseId=d.houseId AND f.itemId=d.itemId JOIN furniture_types t ON t.houseId=f.houseId AND t.typeId=f.typeId
+        WHERE b.gatewayId=? AND b.active=1 AND f.removedAt IS NULL""",
+        (gid,),
+    )
+
+
+def confirm_target(db, mapping):
+    return db.execute(
+        "UPDATE simulator_targets SET pending=0 WHERE mapping=? AND pending=1",
+        (mapping,),
+    )
+
+
+def simulation_host(db, house, since):
+    return db.execute(
+        """SELECT s.hostId FROM simulator_stations s JOIN gateways g ON g.id=s.hostId
+        LEFT JOIN bindings b ON b.houseId=? AND b.active=1
+        WHERE s.gatewayId=COALESCE(b.gatewayId,s.hostId) AND g.seen>? ORDER BY g.seen DESC LIMIT 1""",
+        (house, since),
+    ).fetchone()
+
+
+def create_station(db, gid):
+    return db.execute(
+        "INSERT INTO gateways(id,connection,seen) VALUES (?, 'pending', 0)",
+        (gid,),
+    )
+
+
+def link_station(db, gid, host):
+    return db.execute(
+        "INSERT INTO simulator_stations VALUES (?,?)",
+        (gid, host),
+    )
+
+
+def is_host(db, gid):
+    return db.execute(
+        "SELECT 1 FROM simulator_stations WHERE gatewayId=? AND hostId=?",
+        (gid, gid),
+    ).fetchone()
