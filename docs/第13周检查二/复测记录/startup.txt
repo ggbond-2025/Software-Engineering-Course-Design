@@ -1,0 +1,1 @@
+PASS start.cmd: Web, independent gateway, first binding and Ctrl+C shutdown
