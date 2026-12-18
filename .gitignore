@@ -41,3 +41,6 @@ Desktop.ini
 /docs/验收/第一轮/成功副本.json
 /docs/验收/第一轮/损坏文件.json
 /docs/验收/第一轮/第二条无效房间.json
+
+/frontend-v2/node_modules/
+/frontend-v2/dist/

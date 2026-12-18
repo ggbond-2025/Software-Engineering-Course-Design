@@ -1,4 +1,4 @@
-"""从 Windows 启动入口首绑空网关，再用 Ctrl+C 同时关闭两个服务。"""
+"""从 Windows 启动入口首绑空网关，再用 Ctrl+C 同时关闭三个服务。"""
 
 import ctypes
 import http.cookiejar
@@ -45,9 +45,13 @@ def run(folder):
     gateway_port = free_port()
     while gateway_port == web_port:
         gateway_port = free_port()
+    v2_port = free_port()
+    while v2_port in (web_port, gateway_port):
+        v2_port = free_port()
+    v2 = f"http://127.0.0.1:{v2_port}"
     web = f"http://127.0.0.1:{web_port}"
     gateway = f"http://127.0.0.1:{gateway_port}"
-    env = dict(os.environ, SMART_HOME_PORT=str(web_port), SMART_HOME_GATEWAY_PORT=str(gateway_port),
+    env = dict(os.environ, SMART_HOME_PORT=str(web_port), SMART_HOME_V2_PORT=str(v2_port), SMART_HOME_GATEWAY_PORT=str(gateway_port),
                SMART_HOME_GATEWAY_CONFIG=folder, SMART_HOME_DB=str(Path(folder) / "check.sqlite3"))
     hidden = subprocess.STARTUPINFO()
     hidden.dwFlags = subprocess.STARTF_USESHOWWINDOW
@@ -62,7 +66,7 @@ def run(folder):
                 if process.poll() is not None:
                     raise RuntimeError("启动入口提前退出")
                 try:
-                    if json.loads(request(gateway + "/status"))["connected"]:
+                    if json.loads(request(gateway + "/status"))["connected"] and b'type="module"' in request(v2):
                         break
                 except OSError:
                     pass
@@ -71,6 +75,9 @@ def run(folder):
                 raise TimeoutError("等待网关连接超时")
             assert b'type="module"' in request(web)
             request(web + "/api/register", {"username": "startup-test", "password": "startup-check"})
+            request(v2 + "/api/login", {"username": "startup-test", "password": "startup-check"})
+            request(v2 + "/api/logout", {})
+            assert json.loads(request(web + "/api/session"))["username"] == "startup-test"
             request(gateway + "/action", {"action": "code"})
             code = json.loads(request(gateway + "/status"))["pairingCode"]
             claim = json.loads(request(web + "/api/houses/claim", {
@@ -79,7 +86,7 @@ def run(folder):
             assert claim["role"] == "admin" and claim["houseId"]
             subprocess.run([sys.executable, __file__, "--interrupt", str(process.pid)], check=True)
             process.communicate(b"Y\r\n", timeout=15)
-            for port in (web_port, gateway_port):
+            for port in (web_port, v2_port, gateway_port):
                 with socket.socket() as sock:
                     assert sock.connect_ex(("127.0.0.1", port)) != 0, f"{port} 仍在监听"
             print("PASS start.cmd: Web, independent gateway, first binding and Ctrl+C shutdown")
