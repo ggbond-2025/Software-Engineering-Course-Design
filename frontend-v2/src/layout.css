@@ -12,17 +12,15 @@ aside header { padding: 0 5px 32px 11px; }
 .brand svg { stroke-width: 2.5; }
 .avatar { border-radius: 50%; background: linear-gradient(140deg,#6ec9fe,#6d73e7); }
 .fold { background: transparent; border: 0; box-shadow: none; width: 32px; height: 32px; color: var(--secondary); }
-nav a, .prefs, .profile {
+nav a, .profile {
   display: flex; gap: 13px; align-items: center; padding: 0 14px;
   height: 45px; margin: 3px 0; border-radius: 13px; font-weight: 500;
 }
-nav a svg, .prefs svg { width: 21px; height: 21px; color: #40516c; }
-nav a:hover, .prefs:hover, .profile:hover { background: #ffffff78; }
+nav a svg { width: 21px; height: 21px; color: #40516c; }
+nav a:hover, .profile:hover { background: #ffffff78; }
 nav a.active { color: #fff; background: var(--blue); box-shadow: 0 3px 10px #007aff29; font-weight: 600; }
 nav a.active svg { color: inherit; }
-nav h3 { color: var(--muted); font-size: 13px; font-weight: 600; margin: 28px 14px 9px; }
 .profile { padding: 9px; height: auto; margin-top: 14px; font-size: 15px; }
-.prefs { flex: none; }
 main { flex: 1; min-width: 0; overflow-y: auto; }
 .content { max-width: 1420px; margin: auto; padding: clamp(26px,3.4vw,56px) clamp(24px,4vw,70px) 64px; }
 .shell.collapsed aside { display: none; }
