@@ -24,6 +24,7 @@ try {
   await click('日志','link')
   await page.getByText('操作设备或运行场景后，记录会显示在这里。').waitFor()
   await click('概览','link')
+  await page.locator('.welcome').waitFor()
   const active = () => page.locator('.device.on').count()
   assert.equal(await active(), 9)
   await click('离家')
@@ -99,6 +100,7 @@ try {
   await click('概览','link')
   await page.getByRole('heading',{name:'概览'}).waitFor()
   assert.equal(await page.evaluate(() => document.querySelector('main').scrollWidth > innerWidth),false)
+  await screen('narrow')
   assert.deepEqual(errors,[])
   console.log('V2 browser checks passed')
 } finally {

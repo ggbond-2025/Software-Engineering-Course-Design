@@ -1,16 +1,16 @@
 :root {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: #192339;
+  color: #362f29;
   --blue: #087afa;
-  --secondary: #516077;
-  --muted: #5a687e;
+  --secondary: #655b53;
+  --muted: #71665e;
   --glass: rgba(255,255,255,.54);
   --border: 1px solid rgba(30,35,45,.06);
-  --shadow: 0 3px 14px #21233109, inset 0 1px 1px #ffffff44;
+  --shadow: 0 3px 14px #704b250b, inset 0 1px 1px #ffffff44;
   -webkit-font-smoothing: antialiased;
 }
 body {
-  background: #f5f5f7;
+  background: #faf8f4;
 }
 button, a, input { -webkit-tap-highlight-color: transparent; }
 button, a { cursor: pointer; transition: background .18s, transform .18s, box-shadow .18s; }
@@ -19,7 +19,7 @@ button:disabled { cursor: default; opacity: .6; }
 :focus-visible { outline: 3px solid #0063d5; outline-offset: 2px; }
 svg { flex-shrink: 0; }
 .lucide { stroke-width: 1.85; }
-h1 { font-size: clamp(30px,3vw,40px); font-weight: 700; line-height: 1.2; letter-spacing: -.035em; }
+h1 { font-size: clamp(26px,2.2vw,32px); font-weight: 700; line-height: 1.2; letter-spacing: -.035em; }
 h2 { font-size: 22px; line-height: 1.35; font-weight: 650; letter-spacing: -.02em; }
 .icon-button {
   width: 40px; height: 40px; border-radius: 50%; display: inline-grid; place-items: center;
@@ -29,7 +29,7 @@ h2 { font-size: 22px; line-height: 1.35; font-weight: 650; letter-spacing: -.02e
 .icon-button.close { background: #707c9020; width: 32px; height: 32px; border: none; }
 dialog {
   margin: auto; width: min(396px,92vw); border-radius: 27px; color: inherit;
-  background: #f9fbffef; backdrop-filter: blur(30px);
+  background: #fffdf9f5; backdrop-filter: blur(30px);
   border: var(--border); box-shadow: 0 22px 88px #223b643b;
   animation: appear .22s ease-out;
 }

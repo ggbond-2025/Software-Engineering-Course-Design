@@ -10,19 +10,29 @@ import { Scenes, SceneList } from './Scenes'
 import { Sidebar } from './Sidebar'
 import './dashboard.css'
 
-const themes = ['浅灰', '纯白', '银灰']
+const themes = ['暖白', '纯白', '银灰']
 const compact = window.matchMedia('(max-width: 800px)')
 
 function Summary({ list }: { list: Device[] }) {
   const active = list.filter(d => d.on)
   const lights = active.filter(d => d.kind === 'light' || d.kind === 'lamp')
   const curtains = active.filter(d => d.kind === 'curtain')
-  return <div className="summary">
-    <span><Thermometer color="#ec6941"/>24°C · 湿度 52%</span>
-    <span><Lightbulb color="#e79304"/>照明 · {lights.length} 盏开启</span>
-    <span><Blinds color="#8460db"/>窗帘 · {curtains.length} 扇打开</span>
-    <span><CirclePower color="#069e78"/>{active.length} 台运行中</span>
-  </div>
+  const [hour, setHour] = useState(() => new Date().getHours())
+  useEffect(() => {
+    const timer = window.setInterval(() => setHour(new Date().getHours()), 60000)
+    return () => clearInterval(timer)
+  }, [])
+  const greeting = hour < 5 ? '夜深了，早点休息' : hour < 11 ? '早上好' :
+    hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好，欢迎回家'
+  return <section className={hour >= 18 || hour < 6 ? 'welcome evening' : 'welcome'}>
+    <h2>{greeting}</h2>
+    <div className="summary">
+      <span><Thermometer/>室内 24°C · 湿度 52%</span>
+      <span><CirclePower/>{active.length} 台设备运行中</span>
+      <span><Lightbulb/>{lights.length ? lights.length + ' 盏灯亮着' : '灯都关了'}</span>
+      <span><Blinds/>{curtains.length ? curtains.length + ' 扇窗帘已打开' : '窗帘都关了'}</span>
+    </div>
+  </section>
 }
 
 export function Dashboard({ username, account }: { username?: string; account: () => void }) {
