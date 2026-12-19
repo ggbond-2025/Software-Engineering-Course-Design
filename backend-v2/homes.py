@@ -1,0 +1,82 @@
+from time import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from typing import Literal
+from fastapi import APIRouter, Request
+from pydantic import Field, model_validator
+from db import transaction, ident
+from accounts import token, identity, access, session
+from base import Input, require
+
+router = APIRouter(prefix="/api")
+
+
+class Home(Input):
+    name: str = Field(min_length=1, max_length=48)
+    city: str = Field(default="", max_length=48)
+    zone: str = "Asia/Shanghai"
+    mode: Literal["日常", "离家", "睡眠", "度假"] = "日常"
+    cover: Literal["暖阳", "松林", "暮色"] = "暖阳"
+    layout: bool = True
+
+    @model_validator(mode="after")
+    def valid_zone(self):
+        try:
+            ZoneInfo(self.zone)
+        except (ZoneInfoNotFoundError, ValueError):
+            if self.zone not in ("Asia/Shanghai", "UTC"):
+                raise ValueError("时区无效")
+        return self
+
+
+def choose(db, request, user, home):
+    db.execute("UPDATE sessions SET home=? WHERE token=?", (home, token(request)))
+    db.execute("UPDATE users SET last_home=? WHERE id=?", (home, user["uid"]))
+    return session(db, dict(user, home=home))
+
+
+def create_home(db, uid, data, demo=False):
+    home = ident()
+    db.execute("INSERT INTO homes VALUES(?,?,?,?,?,?,?,?,?,?)",
+               (home, data.name, uid, data.city, data.zone, data.cover, data.mode, data.layout, time(), demo))
+    db.execute("INSERT INTO members VALUES(?,?,1)", (home, uid))
+    return home
+
+
+@router.post("/homes")
+def create(request: Request, data: Home):
+    with transaction() as db:
+        user = identity(db, request)
+        return choose(db, request, user, create_home(db, user["uid"], data))
+
+
+@router.post("/homes/{home}/select")
+def select(request: Request, home: str):
+    with transaction() as db:
+        user = identity(db, request)
+        require(db.one("SELECT 1 FROM members WHERE home=? AND uid=?", home, user["uid"]), "无法进入该家庭", 403)
+        return choose(db, request, user, home)
+
+
+@router.post("/homes/{home}/edit")
+def edit(request: Request, home: str, data: Home):
+    with transaction() as db:
+        access(db, request, home, True)
+        db.execute("UPDATE homes SET name=?,city=?,zone=?,mode=?,cover=?,layout=? WHERE id=?",
+                   (data.name, data.city, data.zone, data.mode, data.cover, data.layout, home))
+    return {"ok": True}
+
+
+def snapshot(db, request):
+    user = identity(db, request)
+    view = session(db, user)
+    home = view["houseId"]
+    if home:
+        view["home"] = db.one("""SELECT h.*,u.username creator FROM homes h
+                                JOIN users u ON u.id=h.owner WHERE h.id=?""", home)
+    return view
+
+
+@router.get("/state")
+def state(request: Request):
+    with transaction(False) as db:
+        return snapshot(db, request)
