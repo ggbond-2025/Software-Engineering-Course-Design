@@ -1,3 +1,4 @@
+import { RoomIcon, RoomForm } from './Rooms'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { House, History, LayoutGrid, PanelLeft, PanelsTopLeft, Settings, Sparkles, ChevronsUpDown } from 'lucide-react'
 import { Login } from '../Account'
@@ -48,6 +49,7 @@ const tabs=[['管家',Sparkles],['概览',House],['户型',PanelsTopLeft],['自�
 function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
   const [tab,go]=useState('概览')
   const [fold,toggle]=useState(innerWidth<=800)
+  const [roomId,room]=useState('')
   const [panel,show]=useState('')
   const close=()=>{clear();show('')}
   const h=v.home
@@ -78,11 +80,16 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
         <section className={'welcome '+(h.cover==='暮色'?'evening':h.cover==='松林'?'forest':'')}>
           <h2>{h.name}</h2><p className="mt-3">{h.city||'我的家'} · {h.mode}模式</p>
         </section>
-        <p className="hint">从设置开始配置家庭。</p>
+        <section className="paper stack mt-6"><div className="row"><h2>我的房间</h2>{manage&&<button className="soft" onClick={()=>show('添加房间')}>添加房间</button>}</div>
+          {!v.rooms.length&&<p>还没有房间，可以先添加一个客厅。</p>}
+          {v.rooms.map(r=><div key={r.id} className="row"><RoomIcon kind={r.kind}/><span className="grow">{r.name}</span><small>暂无设备</small></div>)}</section>
       </>:tab==='设置'?<div className="stack mt-6">
         <section className="paper stack"><div className="row"><h2>{h.name}</h2>{manage&&<button className="soft" onClick={()=>show('家庭资料')}>编辑资料</button>}</div>
           <p>{h.city||'未设置城市'} · {h.zone} · {h.mode}模式 · 户型{h.layout?'开启':'关闭'}</p>
           <small>{h.creator} 创建于 {new Date(h.created*1000).toLocaleDateString()}</small></section>
+        <section className="paper stack"><div className="row"><h2>房间管理</h2>{manage&&<button className="soft" onClick={()=>show('添加房间')}>添加房间</button>}</div>
+          {v.rooms.map(r=><div className="row" key={r.id}><RoomIcon kind={r.kind}/><span className="grow">{r.name}</span><small>{r.kind}</small>
+          {manage&&<button className="soft" onClick={()=>{room(r.id);show('编辑房间')}}>编辑</button>}</div>)}</section>
         <section className="paper stack"><h2>我的家庭</h2>{accounts}</section>
       </div>:<p className="hint">{tab}将在后续阶段开放</p>}
     </div></main></>:<main className="access stack">
@@ -91,6 +98,7 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
     </main>}
     {panel&&<Modal title={panel} close={close}>
       {panel==='我的家庭'?accounts:
+      panel.endsWith('房间')?<RoomForm v={v} post={here} close={close} r={panel==='编辑房间'?v.rooms.find(r=>r.id===roomId):undefined}/>:
       <HomeForm h={panel==='家庭资料'?h:undefined} submit={async data=>{
         if(await (panel==='家庭资料'?here('edit',data):post('homes',data)))close()
       }}/>}

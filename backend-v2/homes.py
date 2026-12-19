@@ -1,3 +1,4 @@
+import rooms
 from time import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Literal
@@ -71,6 +72,8 @@ def snapshot(db, request):
     view = session(db, user)
     home = view["houseId"]
     if home:
+        view["kinds"] = rooms.KINDS
+        view["rooms"] = db.rows("SELECT * FROM rooms WHERE home=? ORDER BY rowid", home)
         view["home"] = db.one("""SELECT h.*,u.username creator FROM homes h
                                 JOIN users u ON u.id=h.owner WHERE h.id=?""", home)
     return view

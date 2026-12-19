@@ -9,3 +9,4 @@ app.include_router(accounts.router)
 
 import homes
 app.include_router(homes.router)
+app.include_router(homes.rooms.router)

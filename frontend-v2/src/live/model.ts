@@ -8,6 +8,8 @@ export type View = {
   username:string; uid:string; houseId:string|null; role:Role
   houses:{ houseId:string; name:string; city:string; count:number; role:Role }[]
   home?:Home
+  rooms:Room[]; kinds:string[]
 }
 export type Post = (path:string, data?:object)=>Promise<boolean>
 export type Props = {v:View; post:Post}
+export type Room={id:string;kind:string;name:string}
