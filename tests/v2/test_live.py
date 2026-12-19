@@ -93,3 +93,52 @@ class Live(unittest.TestCase):
         a.call(p+"members/"+self.uid,dict(action="remove"))
         self.assertIsNone(b.state()["houseId"])
         b.call("/api/join",self.invite,400)
+
+    def light(self):
+        self.sim = self.service("simulator")
+        data = dict(name="客厅灯",room="whole",requestId="a")
+        self.did = self.a.call(self.path+"devices",data)["id"]
+        self.assertEqual(self.did,self.a.call(self.path+"devices",data)["id"])
+        self.device = self.path+"devices/"+self.did
+        self.hid = self.sim.call("/world")["lights"][0]["id"]
+
+    def test_device(self):
+        self.light()
+        a,b,p = self.a,self.b,self.path
+        a.call(p+"devices",dict(name="台灯",room="unassigned",requestId="b"))
+        self.assertEqual(len(self.sim.call("/world")["gates"]),1)
+        cmd = dict(requestId="c",values=dict(power=True,brightness=56,temperature=4200))
+        send = self.device+"/control"
+        first = b.call(send,cmd)
+        self.assertEqual(first["id"], b.call(send,cmd)["id"])
+        time.sleep(.65)
+        self.assertEqual(a.state()["devices"][0]["brightness"],56)
+        self.assertTrue(self.sim.call("/world")["lights"][0]["power"])
+        path = "/lights/"+self.hid
+        self.sim.call(path,dict(power=False))
+        self.assertFalse(b.state()["devices"][0]["power"])
+        for fault,msg in (("离线","设备离线"),("拒绝","设备拒绝执行"),("无响应","响应超时")):
+            self.sim.call(path+"/fault",dict(fault=fault))
+            b.call(send,dict(cmd,requestId=fault))
+            time.sleep(3.7 if fault=="无响应" else .7)
+            self.assertEqual(a.state()["devices"][0]["last"]["result"],msg)
+        self.sim.call(path+"/fault",dict(fault="正常"))
+        time.sleep(.5)
+        self.assertFalse(a.state()["devices"][0]["power"])
+        a.call(self.device+"/remove",{})
+        self.assertEqual(a.state()["available"][0]["id"],self.hid)
+
+    def test_pair(self):
+        sim=self.service("simulator")
+        gid=sim.call("/gateways",{})["id"]
+        path="/gateways/"+gid
+        hid=sim.call(path+"/lights",dict(name="灯"))["id"]
+        self.a.call(self.path+"pair",dict(code=sim.call("/world")["gates"][0]["code"]))
+        data=dict(name="灯",room="whole",hardware=hid,requestId="test")
+        self.a.call(self.path+"devices", data)
+        self.a.call(self.path+"devices", dict(data,requestId="again"),409)
+        sim.call(path,dict(online=False))
+        self.assertEqual(self.a.state()["devices"][0]["issue"],"网关离线")
+        sim.call(path,dict(online=True))
+        sim.call("/lights/"+hid+"/remove",{})
+        self.assertEqual(self.a.state()["devices"][0]["issue"],"设备已断开")

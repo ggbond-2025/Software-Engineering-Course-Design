@@ -26,3 +26,14 @@
 .live .access{max-width:600px}
 .live .welcome h2{max-width:62%}
 @media(max-width:680px){.live .content{padding:20px 14px}.live .row{flex-wrap:wrap}.live .welcome h2{max-width:none}}
+.live .lights{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(212px,100%),1fr));gap:16px}
+.live .lightTile{position:relative;border-radius:22px;background:#fff;box-shadow:var(--shadow);border:var(--line)}
+.live .lit{background:linear-gradient(130deg,#fff4d6,#fffaf3);border-color:#f4e3bd}
+.live .info{display:block;width:100%;padding:20px;text-align:left}
+.live .info strong{display:block;margin:18px 0 3px;overflow-wrap:anywhere}
+.live .lightTile:hover{box-shadow:0 6px 24px #81542216}
+.live .bulb,.live .switch{width:42px;height:42px;display:grid;place-items:center;border-radius:50%;background:#f4f1ed;color:#6b6154}
+.live .switch{position:absolute;right:15px;top:18px;background:#f4f1ed}
+.live .lit .bulb{background:#ffdc86;color:#784400}
+.live .lit .switch{background:#aa541e;color:white}
+.live .virtual{position:absolute;top:31px;left:70px;font-size:12px;color:#766451;pointer-events:none}

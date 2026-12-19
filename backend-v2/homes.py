@@ -1,3 +1,4 @@
+import devices
 import members
 import rooms
 from time import time
@@ -73,6 +74,7 @@ def snapshot(db, request):
     view = session(db, user)
     home = view["houseId"]
     if home:
+        devices.populate(db, view)
         view["members"] = members.list_members(db, home)
         if view["role"] != "member":
             view["invite"] = db.one("SELECT code FROM invites WHERE home=? AND expires>?", home, time())

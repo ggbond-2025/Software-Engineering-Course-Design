@@ -28,7 +28,7 @@ export function RoomForm({v,post,r,close}:{r?:Room;close:()=>void}&Props){
     <label>房间名称<input required maxLength={40} value={name} onChange={e=>set(e.target.value)}/></label>
     <button className="accent" disabled={busy}>保存房间</button>
     {r&&<button type="button" className="danger" disabled={busy} onClick={()=>{
-      if(confirm('删除「'+r.name+'」？设备将移至未分配，保留已有权限。'))save(true)
+      if(confirm('删除「'+r.name+'」？'+v.devices.filter(d=>d.room===r.id).map(d=>d.name).join('、')+' 设备将移至未分配，保留已有权限。'))save(true)
     }}>删除房间</button>}
   </form>
 }
