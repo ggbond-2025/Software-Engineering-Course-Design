@@ -1,5 +1,11 @@
+import accounts
 from db import migrate
 from base import service
 
-app = service("家庭服务")
 migrate()
+accounts.samples()
+app = service("家庭服务")
+app.include_router(accounts.router)
+
+import homes
+app.include_router(homes.router)

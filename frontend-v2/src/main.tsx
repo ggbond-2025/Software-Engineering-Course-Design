@@ -1,3 +1,4 @@
+import { Live } from "./live/Live"
 import { useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter, useNavigate } from 'react-router'
@@ -47,4 +48,4 @@ function App() {
   if (!session.houseId) return <main className="access"><h1>家庭账户</h1><Account session={session} change={change}/></main>
   return <Dashboard key={JSON.stringify([session.username, session.houseId, session.role])} session={session} change={change}/>
 }
-createRoot(document.getElementById('root')!).render(<HashRouter><App/></HashRouter>)
+createRoot(document.getElementById('root')!).render(<HashRouter>{import.meta.env.QI_LIVE ? <Live/> : <App/>}</HashRouter>)
