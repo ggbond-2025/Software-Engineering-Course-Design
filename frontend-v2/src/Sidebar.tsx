@@ -1,9 +1,9 @@
 import { NavLink, useLocation } from 'react-router'
-import { ChevronRight, CircleUserRound, History, House, LayoutGrid, PanelLeft, PanelsTopLeft } from 'lucide-react'
+import { ChevronRight, Sparkles, Settings, History, House, LayoutGrid, PanelLeft, PanelsTopLeft } from 'lucide-react'
 import { IconButton } from './ui'
 
 type Props = {
-  name?: string
+  name: string
   toggle: () => void
   account: () => void
   navigate: () => void
@@ -19,14 +19,16 @@ export function Sidebar({ name, toggle, account, navigate }: Props) {
       <IconButton label="收起侧边栏" className="fold ml-auto" onClick={toggle}><PanelLeft size={20}/></IconButton>
     </header>
     <nav className="flex-1 overflow-y-auto" onClick={e => { if ((e.target as Element).closest('a')) navigate() }}>
-      <NavLink to="/" end className={nested ? 'active' : undefined}><House/>概览</NavLink>
+      <NavLink to="/" end><Sparkles/>管家</NavLink>
+      <NavLink to="/overview" className={nested ? 'active' : undefined}><House/>概览</NavLink>
       <NavLink to="/layout"><PanelsTopLeft/>户型</NavLink>
       <NavLink to="/scenes"><LayoutGrid/>场景</NavLink>
       <NavLink to="/logs"><History/>日志</NavLink>
+      <NavLink to="/settings"><Settings/>设置</NavLink>
     </nav>
     <button className="profile" onClick={account}>
-      <span className="avatar">{name ? name.slice(0,1).toUpperCase() : <CircleUserRound size={28}/>}</span>
-      <span className="truncate">{name || '登录或注册'}</span>
+      <span className="avatar">{name.slice(0,1).toUpperCase()}</span>
+      <span className="truncate">{name}</span>
       <ChevronRight className="ml-auto" size={17}/>
     </button>
   </aside>

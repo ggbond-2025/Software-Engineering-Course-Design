@@ -16,7 +16,44 @@ try {
   }
   await page.goto(url, { waitUntil: 'networkidle' })
   assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).backgroundImage), 'none')
-  assert.deepEqual(await page.locator('aside nav a').allTextContents(), ['概览','户型','场景','日志'])
+  const heading = name => page.getByRole('heading',{name, exact:true}).waitFor()
+  await heading('登录住宅')
+  await screen('login')
+  if (process.env.V2_TEST_REGISTRATION === '1') {
+    const username = 'test-' + Date.now()
+    for (const action of ['注册账号', '登录']) {
+      await page.getByLabel('账号',{exact:true}).fill(username)
+      await page.getByLabel('密码',{exact:true}).fill('Example-V2-test')
+      await click(action)
+      await heading('家庭账户')
+      await page.getByText('尚未加入房屋').waitFor()
+      await click('退出登录')
+      await heading('登录住宅')
+    }
+  }
+  for (const [name, user] of [['普通成员','member'],['另一屋管理员','other'],['管理员','admin']]) {
+    await click(name)
+    assert.equal(await page.locator('#username').inputValue(),user)
+    assert.ok(await page.locator('#password').inputValue())
+    await click('登录')
+    await heading('管家')
+    if (user !== 'admin') {
+      await click('设置','link')
+      await page.locator('.house-row:disabled').filter({hasText:user === 'member' ? '普通成员' : '另一住宅'}).waitFor()
+      await click('退出登录')
+      await heading('登录住宅')
+    }
+  }
+  assert.deepEqual(await page.locator('aside nav a').allTextContents(), ['管家','概览','户型','场景','日志','设置'])
+  await screen('manager')
+  if (process.env.V2_TEST_REGISTRATION === '1') {
+    await click('设置','link')
+    await page.locator('.house-row').filter({hasText:'验收副本'}).click()
+    await heading('管家')
+    await page.getByText('验收副本').waitFor()
+  }
+  await click('概览','link')
+  await heading('概览')
   await screen('home')
   await click('户型','link')
   await page.getByRole('heading',{name:'户型'}).waitFor()
@@ -72,35 +109,17 @@ try {
   await close()
   await page.reload()
   await page.locator('.theme-1.shell').waitFor()
-  await click('登录或注册')
-  await screen('login')
-  if (process.env.V2_TEST_REGISTRATION === '1') {
-    const username = 'test-' + Date.now()
-    const credentials = async () => {
-      await page.getByLabel('账号',{exact:true}).fill(username)
-      await page.getByLabel('密码',{exact:true}).fill('Example-V2-test')
-    }
-    await click('注册新账号')
-    await credentials()
-    await click('注册并登录')
-    const profile = page.locator('.profile').filter({hasText:username})
-    await profile.waitFor()
-    await page.reload()
-    await profile.click()
-    await click('退出登录')
-    await click('登录或注册')
-    await credentials()
-    await click('登录')
-    await profile.click()
-    await click('退出登录')
-    await page.getByText('登录或注册').waitFor()
-  } else await close()
   await page.setViewportSize({ width:390, height:844 })
   await click('展开侧边栏')
   await click('概览','link')
   await page.getByRole('heading',{name:'概览'}).waitFor()
   assert.equal(await page.evaluate(() => document.querySelector('main').scrollWidth > innerWidth),false)
   await screen('narrow')
+  await click('展开侧边栏')
+  await click('设置','link')
+  await click('退出登录')
+  await heading('登录住宅')
+  await screen('login-mobile')
   assert.deepEqual(errors,[])
   console.log('V2 browser checks passed')
 } finally {

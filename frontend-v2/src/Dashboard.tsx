@@ -8,6 +8,8 @@ import { record, label } from './activity'
 import { Journal } from './Journal'
 import { Scenes, SceneList } from './Scenes'
 import { Sidebar } from './Sidebar'
+import { Account } from './Account'
+import type { Session, ChangeSession } from './auth'
 import './dashboard.css'
 
 const themes = ['暖白', '纯白', '银灰']
@@ -35,7 +37,7 @@ function Summary({ list }: { list: Device[] }) {
   </section>
 }
 
-export function Dashboard({ username, account }: { username?: string; account: () => void }) {
+export function Dashboard({ session, change }: { session: Session; change: ChangeSession }) {
   const { pathname } = useLocation()
   const match = useMatch('/room/:room')
   const room = rooms.find(r => r.id === match?.params.room)
@@ -43,9 +45,11 @@ export function Dashboard({ username, account }: { username?: string; account: (
   const scenePage = pathname === '/scenes'
   const logs = pathname === '/logs'
   const layout = pathname === '/layout'
-  const overview = !scenePage && !logs && !layout
+  const settings = pathname === '/settings'
+  const manager = pathname === '/'
+  const overview = !manager && !settings && !scenePage && !logs && !layout
   const navigate = useNavigate()
-  const title = layout ? '户型' : logs ? '日志' : scenePage ? '场景' : '概览'
+  const title = manager ? '管家' : settings ? '设置' : layout ? '户型' : logs ? '日志' : scenePage ? '场景' : '概览'
   const [{ devices, entries }, dispatch] = useReducer(record, { devices: demoDevices, entries: [] })
   const offline = devices.filter(d => d.offline)
   const [selected, setSelected] = useState('')
@@ -83,7 +87,7 @@ export function Dashboard({ username, account }: { username?: string; account: (
 
   return <div className={'shell theme-' + theme + (collapsed ? ' collapsed' : '')}
     onKeyDown={e => { if (e.key === 'Escape' && compact.matches) setCollapsed(true) }}>
-    <Sidebar name={username} account={account}
+    <Sidebar name={session.username} account={() => { navigate('/settings'); if (compact.matches) setCollapsed(true) }}
       toggle={() => setCollapsed(true)} navigate={() => { if (compact.matches) setCollapsed(true) }}/>
     <div className="scrim" onClick={() => setCollapsed(true)}/>
     <main ref={main}>
@@ -91,10 +95,34 @@ export function Dashboard({ username, account }: { username?: string; account: (
         <div className="flex items-center gap-3">
           {collapsed && <IconButton label="展开侧边栏" onClick={() => setCollapsed(false)}><PanelLeft size={20}/></IconButton>}
           <h1>{title}</h1>
-          <span className="demo">演示模式</span>
+          {!settings && <span className="demo">演示模式</span>}
           {overview && <IconButton label="搜索设备" className="ml-auto" onClick={() => { setQuery(''); setPanel('search') }}><Search size={21}/></IconButton>}
           <IconButton className={overview ? '' : 'ml-auto'} label="更换背景" onClick={() => setPanel('settings')}><Palette size={21}/></IconButton>
         </div>
+        {settings && <Account session={session} change={change}/>}
+        {manager && <>
+          <Summary list={devices}/>
+          <section className="group-block">
+            <h2><Link to="/overview">{session.houses.find(h => h.houseId === session.houseId)?.name || '我的家'}<ChevronRight/></Link></h2>
+            <div className="scene-info !mt-0">
+              <p>{devices.length - offline.length} / {devices.length} 台设备在线</p>
+              {offline.map(d => <button className="action-row mt-3" key={d.id} onClick={() => setSelected(d.id)}>
+                <span>{label(d)}离线</span><span>查看设备</span>
+              </button>)}
+            </div>
+          </section>
+          <section className="group-block">
+            <h2><Link to="/scenes">快捷场景<ChevronRight/></Link></h2>
+            <Scenes run={run}/>
+          </section>
+          <section className="group-block">
+            <h2><Link to="/favorites">我的收藏<ChevronRight/></Link></h2>
+            <div className="tiles">{devices.filter(d => d.favorite).map(d =>
+              <DeviceCard key={d.id} device={d} update={update} open={() => setSelected(d.id)}/>
+            )}</div>
+            {!devices.some(d => d.favorite) && <p>在概览中收藏设备，方便在这里控制。</p>}
+          </section>
+        </>}
         {scenePage && <SceneList devices={devices} entries={entries} run={run}/>}
         {logs && <Journal entries={entries} open={setSelected}/>}
         {overview && <>
@@ -107,9 +135,9 @@ export function Dashboard({ username, account }: { username?: string; account: (
             <h2>家庭设备</h2>
             <span className="subtitle">{devices.length - offline.length} / {devices.length} 台在线</span>
             {offline.map(d => <button key={d.id} onClick={() => setSelected(d.id)}>{label(d)}离线</button>)}
-            <select aria-label="查看设备" className="ml-auto" value={room ? '/room/' + room.id : favorites ? '/favorites' : '/'}
+            <select aria-label="查看设备" className="ml-auto" value={room ? '/room/' + room.id : favorites ? '/favorites' : '/overview'}
               onChange={e => navigate(e.target.value)}>
-              <option value="/">全部房间</option>
+              <option value="/overview">全部房间</option>
               <option value="/favorites">我的收藏</option>
               {rooms.map(r => <option value={'/room/' + r.id} key={r.id}>{r.name}</option>)}
             </select>
