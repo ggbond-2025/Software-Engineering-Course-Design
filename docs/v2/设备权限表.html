@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>设备权限 · 栖居</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#faf8f4;color:#342e28;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main{width:min(1010px,94%);margin:40px auto}
+header,.row,.actions,.filters,.brand,.name,.badge{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{margin-bottom:20px}
+.brand{font-weight:600;color:#72675f;font-size:14px}
+.brand b,.symbol,.avatar{display:inline-grid;place-items:center;border-radius:12px;width:34px;height:34px}
+.brand b{background:#cd7938;color:white}
+svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:32px;letter-spacing:-1px;margin:18px 0 0}
+p{margin:3px 0;color:#71675f;font-size:14px}
+button,input,select{font:inherit;color:inherit;border:0;background:none;border-radius:11px;min-height:38px;padding:6px 13px}
+button,select{cursor:pointer}
+button{font-weight:500;color:#0863b8}
+button:hover{background:#e5eef8}
+button:disabled{color:#958e86;cursor:default;background:transparent}
+:focus-visible{outline:3px solid #1575da;outline-offset:2px}
+.panel{background:white;border:1px solid #ebe6de;border-radius:22px;box-shadow:0 6px 22px #624b2d08;overflow:hidden}
+.summary{background:#f1ede6;padding:14px 20px;border-radius:17px;margin-bottom:16px}
+.summary strong{font-size:16px}
+.summary button{background:white;box-shadow:0 1px 4px #55351111}
+.summary button:disabled{opacity:.65}
+.summary button:enabled:hover{background:#fffaf3}
+.summary #closeAll{color:#9c4525}
+.filters{padding:17px 20px 10px}
+.filters>*{background:#f6f5f2;font-size:14px}
+.filters label{display:flex;align-items:center;gap:8px;min-width:170px;padding:0 10px;border-radius:11px;color:#736d65;flex:1}
+.filters input{width:100%;min-width:0;color:#342e28;padding-left:0}
+.filters label:focus-within{outline:2px solid #1575da}
+.filters input:focus{outline:0}
+#scope{padding:0 20px 10px;gap:2px}
+#scope button{font-size:14px;padding:5px 8px}
+#range{font-size:13px;color:#71675f}
+.scroll{overflow:auto;max-height:68vh}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:15px}
+thead th{position:sticky;top:0;background:white;z-index:2;padding:12px 10px}
+thead th:first-child{z-index:3}
+th:first-child{position:sticky;left:0;text-align:left;min-width:152px;padding-left:22px;background:white;z-index:1}
+th,td{white-space:nowrap}
+thead th:first-child{color:#74675c;font-size:14px;font-weight:500}
+.name{justify-content:center;flex-wrap:nowrap}
+.avatar{width:29px;height:29px;border-radius:50%;font-size:13px;background:#f7e4d6;color:#964619}
+th:nth-child(3) .avatar{background:#dceef0;color:#245967}
+th:nth-child(4) .avatar{background:#eae5fa;color:#62469b}
+.group th:first-child{background:#f8f6f2;font-size:13px;color:#786954;font-weight:600;height:32px}
+.group span{position:sticky;left:22px}
+tbody th{font-weight:500}
+td{text-align:center;padding:8px 16px;min-width:155px}
+tbody tr:not(.group)>*{border-bottom:1px solid #f0ede8}
+.symbol{color:#96611c;background:#fdf4e4;margin-right:10px;vertical-align:middle}
+.symbol svg{width:18px}
+.badge{position:relative;display:inline-flex;justify-content:center;min-width:111px;padding:7px 12px;font-size:14px;border-radius:11px;gap:8px;font-weight:500}
+.badge:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dot)}
+.badge:has(select):after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 0 0 3px;opacity:.8}
+.badge select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.badge:focus-within{outline:3px solid #1575da;outline-offset:2px}
+.badge:hover{filter:brightness(.97)}
+[data-value="2"]{background:#e9f6ed;color:#19633b;--dot:#28a35d}
+[data-value="1"]{background:#fff4d8;color:#805400;--dot:#e39c00}
+[data-value="0"]{background:#fcecea;color:#a73733;--dot:#d84b43}
+#tip{position:fixed;z-index:9;pointer-events:none;background:#322e29;color:white;border-radius:12px;padding:11px 15px;box-shadow:0 5px 18px #38211029;font-size:13px;max-width:min(320px,94vw);white-space:pre-line}
+footer{margin:14px 4px;font-size:13px;color:#766b60}
+#message{font-weight:500;color:#665341}
+#empty{text-align:center;padding:40px}
+[hidden]{display:none!important}
+@media(max-width:680px){main{margin:18px auto}.filters label{flex-basis:100%}.actions{gap:4px}button{font-size:14px;padding:6px 9px}th:first-child{min-width:120px;padding-left:12px}.symbol{display:none}td{min-width:132px;padding:7px 10px}.summary{padding:12px}.group span{left:12px}h1{font-size:27px}}
+</style>
+<main>
+  <header>
+    <div>
+      <div class="brand"><b><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-5v-7h-4v7H5a2 2 0 0 1-2-2z"/></svg></b>栖居　/　家庭设置　/　示例家庭</div>
+      <h1>设备权限</h1>
+      <p>按房间查看普通成员的权限。选择任意一格即可更改。</p>
+    </div>
+    <div class="actions"><button id="undo" disabled>撤销上一步</button><button id="reset">还原示例</button></div>
+  </header>
+  <section class="row summary">
+    <div><strong>全家设备控制</strong><p id="count"></p></div>
+    <div class="actions"><button id="openAll">开放可见设备控制</button><button id="closeAll">关闭全部控制</button></div>
+  </section>
+  <section class="panel">
+    <div class="filters">
+      <label><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="search" type="search" placeholder="搜索设备" aria-label="搜索设备"></label>
+      <select id="room" aria-label="筛选房间"><option value="">所有房间</option></select>
+      <select id="member" aria-label="筛选普通成员"><option value="">所有普通成员</option></select>
+    </div>
+    <div class="row" id="scope"><span id="range"></span><div class="actions" id="local" hidden><button id="clear">清除筛选</button><button id="openSome">开放筛选内可见设备控制</button><button id="closeSome">关闭筛选内控制</button></div></div>
+    <div class="scroll">
+      <table aria-label="普通成员设备权限"><thead></thead><tbody></tbody></table>
+      <p id="empty" hidden>没有匹配的设备，请尝试其他名称或房间。</p>
+    </div>
+  </section>
+  <footer><div id="message" role="status"></div>
+    <p>关闭控制后仍可查看设备。不可见的设备需单独授权，普通成员只能查看环境读数。</p>
+    <span id="storage">交互原型 · 更改仅保存在本机浏览器中，不会影响真实家庭。</span>
+  </footer>
+  <div id="tip" hidden role="tooltip"></div>
+</main>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const people = ['小明','小雨','阿泽']
+const labels = ['不可见','仅查看','可控制']
+const icons = {
+  lamp:'M9 18c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9z M10 22h4',
+  air:'M3 4h18v10H3z M6 10h12 M8 17l-2 3 M12 17v4 M16 17l2 3',
+  tv:'M2 4h20v14H2z M8 21h8',
+  shade:'M3 3h18 M5 3v18h5l-2-8 2-10 M19 3v18h-5l2-8-2-10',
+  sensor:'M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0 M12 10v8 M18 5h3 M18 9h2',
+  plug:'M8 3v5 M16 3v5 M5 8h14v3a7 7 0 0 1-14 0z M12 18v4'
+}
+const devices = [
+  ['客厅','客厅主灯','lamp',[2,2,2]],['客厅','落地空调','air',[1,2,2]],
+  ['客厅','智能电视','tv',[2,1,2]],['客厅','温湿度传感器','sensor',[1,1,1]],
+  ['卧室','床头灯','lamp',[0,2,1]],['卧室','遮光窗帘','shade',[0,2,2]],
+  ['厨房','料理台灯','lamp',[2,2,2]],['厨房','智能插座','plug',[1,0,2]]
+].map(([room,name,icon,values],i)=>({room,name,icon,values,i,limit:icon==='sensor'?1:2}))
+const initial = devices.flatMap(d=>d.values)
+const index = (d,j)=>d.i*people.length+j
+const everyone = people.map((_,i)=>i)
+const historyStack = []
+const key = 'qiju-permissions-preview-v1'
+let state = initial.slice()
+function volatile(){ $('storage').textContent='交互原型 · 浏览器未开放本地存储，本次更改仅在当前页面有效。' }
+try {
+  const saved = JSON.parse(localStorage.getItem(key))
+  if (Array.isArray(saved) && saved.length===initial.length &&
+      saved.every((n,k)=>Number.isInteger(n)&&n>=0&&n<=devices[Math.floor(k/people.length)].limit)) state=saved
+} catch { volatile() }
+for(const room of new Set(devices.map(d=>d.room))) $('room').add(new Option(room,room))
+people.forEach((p,j)=>$('member').add(new Option(p,j)))
+function subset(){
+  const q=$('search').value.trim()
+  const r=$('room').value, m=$('member').value
+  return { rows:devices.filter(d=>(!r||d.room===r)&&d.name.includes(q)), cols:m===''?everyone:[Number(m)], filtered:Boolean(q||r||m) }
+}
+function commit(next,action,remember=true){
+  const changes=next.filter((n,k)=>state[k]!==n).length
+  if(changes && remember)historyStack.push(state)
+  state=next
+  try{localStorage.setItem(key,JSON.stringify(state))}catch{volatile()}
+  $('message').textContent=action+' · '+(changes?'已更改 '+changes+' 项权限':'权限没有变化')
+  render()
+}
+function bulk(scope,allow){
+  const {rows,cols}=scope?subset():{rows:devices,cols:everyone}
+  const next=state.slice()
+  for(const d of rows)for(const j of cols){
+    const k=index(d,j)
+    if(state[k]!==0 && d.limit===2)next[k]=allow?2:1
+  }
+  commit(next,(scope?'筛选范围':'全家')+(allow?'已开放可见设备控制':'已关闭控制'))
+}
+$('closeAll').onclick=()=>bulk(false,false)
+$('openAll').onclick=()=>bulk(false,true)
+$('closeSome').onclick=()=>bulk(true,false)
+$('openSome').onclick=()=>bulk(true,true)
+$('undo').onclick=()=>{if(historyStack.length)commit(historyStack.pop(),'已撤销',false)}
+$('reset').onclick=()=>{clearFilters();commit(initial.slice(),'已还原示例')}
+function clearFilters(){
+  for(const id of ['search','room','member'])$(id).value=''
+  render()
+}
+$('clear').onclick=clearFilters
+for(const id of ['search','room','member'])$(id).oninput=render
+const tip=$('tip')
+function hide(){tip.hidden=true}
+function details(el,desc){
+  const box=el.getBoundingClientRect()
+  tip.textContent=desc
+  tip.hidden=false
+  tip.style.left=Math.max(6,Math.min(innerWidth-tip.offsetWidth-6,box.left+box.width/2-tip.offsetWidth/2))+'px'
+  tip.style.top=(box.top>tip.offsetHeight+12?box.top-tip.offsetHeight-7:box.bottom+7)+'px'
+}
+document.addEventListener('scroll',hide,true)
+window.addEventListener('resize',hide)
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()})
+function render(){
+  hide()
+  const {rows,cols,filtered}=subset()
+  $('count').textContent=devices.length+' 台设备 · '+people.length+' 位普通成员 · '+state.filter(n=>n===2).length+' 项可控制'
+  $('undo').disabled=!historyStack.length
+  $('range').textContent=(filtered?'筛选结果':'全部权限')+' · '+rows.length+' 台设备 × '+cols.length+' 人'
+  $('local').hidden=!filtered
+  $('openSome').disabled=$('closeSome').disabled=!rows.length
+  $('empty').hidden=!!rows.length
+  document.querySelector('thead').innerHTML='<tr><th scope="col">设备名称</th>'+cols.map(j=>'<th scope="col"><span class="name"><span class="avatar" aria-hidden="true">'+people[j].slice(-1)+'</span>'+people[j]+'</span></th>').join('')+'</tr>'
+  const body=document.querySelector('tbody')
+  body.replaceChildren()
+  let group
+  for(const d of rows){
+    if(d.room!==group){
+      group=d.room
+      const tr=body.insertRow()
+      tr.className='group'
+      tr.innerHTML='<th colspan="'+(cols.length+1)+'"><span>'+group+'</span></th>'
+    }
+    const tr=body.insertRow()
+    tr.innerHTML='<th scope="row"><span class="symbol"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[d.icon]+'"/></svg></span>'+d.name+'</th>'
+    for(const j of cols){
+      const k=index(d,j), n=state[k]
+      const badge=document.createElement('label')
+      badge.className='badge'
+      badge.dataset.value=n
+      badge.textContent=labels[n]
+      const select=document.createElement('select')
+      select.id='cell'+k
+      const title=people[j]+' · '+d.room+' · '+d.name
+      const info=n===0?'无法查看或操作该设备':d.limit===1?'可查看温湿度，不能停用采集':n===1?'可查看状态，不能操作设备':'可查看状态和控制设备'
+      select.setAttribute('aria-label',title)
+      select.setAttribute('aria-description',info)
+      labels.slice(0,d.limit+1).forEach((s,v)=>select.add(new Option(s,v)))
+      select.value=n
+      select.onchange=()=>{
+        const next=state.slice()
+        next[k]=Number(select.value)
+        commit(next,title+' 已设为'+labels[next[k]])
+        $(select.id).focus({preventScroll:true})
+        hide()
+      }
+      select.onfocus=badge.onmouseenter=()=>details(badge,title+'\n'+labels[n]+' · '+info)
+      badge.onmouseleave=select.onblur=select.onpointerdown=hide
+      badge.append(select)
+      tr.insertCell().append(badge)
+    }
+  }
+}
+render()
+</script>
+</html>
