@@ -71,13 +71,19 @@ export function Permissions({v,post}:Props){
   </section>
 }
 
+function formatTime(seconds:number,zone?:string){
+  const time=new Date(seconds*1000)
+  try{return time.toLocaleString('zh-CN',{timeZone:zone})}
+  catch{return time.toLocaleString('zh-CN')}
+}
+
 export function Logs({v,show}:{v:Props['v'];show:(panel:string)=>void}){
   return <section className="paper mt-6">
     {!v.logs.length&&<small>还没有可见的操作记录</small>}
     {v.logs.map(l=>{
       const found=v.devices.some(d=>d.id===l.device)
       return <button key={l.id} className="row logRow" disabled={!found} onClick={()=>show('详情/'+l.device)}>
-        <div className="grow"><b>{l.name} · {l.action}</b><small>{l.actor} · {new Date(l.created*1000).toLocaleString('zh-CN',{timeZone:v.home?.zone})}{!found?' · 已移出':''}</small></div>
+        <div className="grow"><b>{l.name} · {l.action}</b><small>{l.actor} · {formatTime(l.created,v.home?.zone)}{!found?' · 已移出':''}</small></div>
         <span className={l.result==='成功'?'text-green-800':'text-amber-800'}>{l.result}</span>
       </button>
     })}

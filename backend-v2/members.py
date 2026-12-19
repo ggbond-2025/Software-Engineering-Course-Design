@@ -1,3 +1,4 @@
+import json
 import secrets
 from time import time
 from typing import Literal
@@ -39,6 +40,11 @@ def join(request: Request, data: Join):
         require(entry, "邀请码无效或已过期")
         home = entry["home"]
         db.execute("INSERT OR IGNORE INTO members(home,uid) VALUES(?,?)", (home, user["uid"]))
+        pending = db.one("SELECT * FROM pending_members WHERE home=? AND username=?", home, user["username"])
+        if pending:
+            for did, value in json.loads(pending["grants"]).items():
+                db.execute("INSERT INTO grants VALUES(?,?,?,?)", (home, user["uid"], did, value))
+            db.execute("DELETE FROM pending_members WHERE home=? AND username=?", (home, user["username"]))
         return choose(db, request, user, home)
 
 
@@ -54,6 +60,9 @@ def change(request: Request, home: str, uid: str, data: Change):
         require(target and target["role"] != "owner", "无法操作该成员", 403)
         require(manager["role"] == "owner" or
                 (target["role"] == "member" and data.action == "remove"), "只有所有者可以任免管理员", 403)
+        if data.action == "remove" or (target["role"] == "admin" and data.action == "member"):
+            db.execute("""UPDATE events SET result='权限已变更' WHERE home=? AND actor=? AND result='处理中'""",
+                       (home, target["username"]))
         if data.action == "remove":
             db.execute("DELETE FROM members WHERE home=? AND uid=?", (home, uid))
             db.execute("DELETE FROM invites WHERE home=?", (home,))

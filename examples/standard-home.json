@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "home": {"name":"梧桐小屋","city":"杭州","zone":"Asia/Shanghai","cover":"暖阳","mode":"日常","layout":true},
+  "members":[
+    {"username":"admin","role":"owner","grants":{}},
+    {"username":"member","role":"member","grants":{"bed":1,"desk":0}}
+  ],
+  "rooms":[
+    {"id":"living","name":"客厅","kind":"客厅"},
+    {"id":"sleep","name":"主卧","kind":"卧室"},
+    {"id":"study","name":"书房","kind":"书房"}
+  ],
+  "gateway":{"online":true,"lights":[
+    {"id":"a","name":"吸顶灯","power":true,"brightness":75,"temperature":3500,"fault":"正常"},
+    {"id":"b","name":"沙发灯","power":false,"brightness":40,"temperature":3000,"fault":"正常"},
+    {"id":"c","name":"床头灯","power":true,"brightness":25,"temperature":2700,"fault":"正常"},
+    {"id":"d","name":"台灯","power":false,"brightness":90,"temperature":4800,"fault":"正常"}
+  ]},
+  "devices":[
+    {"id":"main","name":"客厅主灯","room":"living","hardware":"a","source":"直接创建"},
+    {"id":"sofa","name":"落地灯","room":"living","hardware":"b","source":"发现"},
+    {"id":"bed","name":"床头灯","room":"sleep","hardware":"c","source":"直接创建"},
+    {"id":"desk","name":"阅读灯","room":"study","hardware":"d","source":"直接创建"}
+  ]
+}

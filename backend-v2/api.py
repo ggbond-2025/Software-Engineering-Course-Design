@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 import accounts
 import homes
+import packages
 from db import migrate, transaction
 from station import expire
 from base import service
@@ -24,6 +25,7 @@ async def clock():
 async def lifespan(app):
     migrate()
     accounts.samples()
+    packages.seed_demo()
     task = asyncio.create_task(clock())
     try:
         yield
@@ -33,7 +35,7 @@ async def lifespan(app):
 
 
 app = service("家庭服务", lifespan)
-for module in (accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions):
+for module in (accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions, packages):
     app.include_router(module.router)
 
 

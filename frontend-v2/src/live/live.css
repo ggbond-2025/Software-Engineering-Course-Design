@@ -50,3 +50,7 @@
 .live [data-level="0"]{background:#fce8e6;color:#a73427}
 .live .logRow{width:100%;text-align:left;border-bottom:var(--line);padding:14px 8px;overflow-wrap:anywhere}
 .live .logRow:hover{background:#faf8f4}
+.live .file{position:relative;display:block;text-align:center;overflow:hidden}
+.live .file input[type=file]{position:absolute;inset:0;margin:0;height:100%;opacity:0;cursor:pointer}
+.live .file:focus-within{outline:3px solid var(--blue)}
+.live dialog{max-height:90dvh;overflow:auto}

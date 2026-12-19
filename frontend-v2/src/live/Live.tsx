@@ -1,3 +1,4 @@
+import { Packages } from "./Packages"
 import { Permissions, Logs } from "./Permissions"
 import { AddDevice, Detail, Overview, Gateway } from './Devices'
 import { Members } from './Members'
@@ -81,6 +82,7 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
       {a.houseId===v.houseId?'当前':'切换'}</button>)}
     <button className="accent" onClick={()=>show('创建家庭')}>创建家庭</button>
     <button className="soft" onClick={()=>show('加入家庭')}>凭邀请码加入家庭</button>
+    <Packages v={v} post={post}/>
     <button className="soft" onClick={()=>post('logout')}>退出登录</button>
   </div>
   return <div className={'live shell '+(fold?'collapsed':'')}>

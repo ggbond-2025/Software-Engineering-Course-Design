@@ -93,10 +93,10 @@ export function Detail({v,d,post,show}:Props & Nav & {d:Lamp}){
     <button className={d.power?'accent':'soft'} disabled={disabled} onClick={()=>control({power:!d.power})}>{status} {d.level===1?'· 仅查看':!disabled?(d.power?'· 点击关闭':'· 点击开启'):''}</button>
     {(['brightness','temperature'] as const).map(k=>{
       const cap=v.definition.capabilities[k]
-      return d[k]!=null&&<label key={k+d[k]}>{cap.name} <output>{d[k]}{cap.unit}</output>
+      return d[k]!=null&&<label key={[k,d[k],d.last?.id,d.last?.result].join("-")}>{cap.name} <output>{d[k]}{cap.unit}</output>
         <input className="w-full mt-2" type="range" disabled={disabled} min={cap.min} max={cap.max} defaultValue={d[k]}
           onInput={e=>{e.currentTarget.previousElementSibling!.textContent=e.currentTarget.value+cap.unit}}
-          onPointerUp={e=>control({[k]:+e.currentTarget.value})}
+          onPointerUp={e=>{if(+e.currentTarget.value!==d[k])control({[k]:+e.currentTarget.value})}}
           onKeyUp={e=>{if(+e.currentTarget.value!==d[k])control({[k]:+e.currentTarget.value})}}/>
       </label>
     })}

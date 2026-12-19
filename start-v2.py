@@ -41,6 +41,8 @@ def main():
                 cmd = [python, "-m", "uvicorn", app + ":app", "--port", str(port), "--no-access-log"]
             else:
                 cmd = ["node", "node_modules/vite/bin/vite.js", "--strictPort"]
+                if os.getenv("QI_TEST_CACHE"):
+                    cmd.append("--bypass-lock")
             child = subprocess.Popen(cmd, cwd=ROOT if app else V2)
             children.append(child)
             url = f"http://127.0.0.1:{port}"

@@ -51,11 +51,11 @@ def prepare_python():
     return python
 
 
-def serve(python):
+def serve(python, legacy_only=False):
     web_port = int(os.environ.get("SMART_HOME_PORT", "8000"))
     gateway_port = int(os.environ.get("SMART_HOME_GATEWAY_PORT", "8011"))
     v2_port = int(os.environ.get("SMART_HOME_V2_PORT", "8001"))
-    ports = (web_port, gateway_port, v2_port)
+    ports = (web_port, gateway_port) if legacy_only else (web_port, gateway_port, v2_port)
     if len(set(ports)) != len(ports):
         sys.exit("Web, V2 and gateway need different ports.")
     # Check all ports before the simulator opens its persistent station.
@@ -75,9 +75,10 @@ def serve(python):
             python, "-m", "gateway.simulator", "--station", "home",
             "--backend", web_url, "--port", str(gateway_port),
         ]))
-        children.append(subprocess.Popen([
-            "node", "node_modules/vite/bin/vite.js", "preview",
-        ], cwd=V2))
+        if not legacy_only:
+            children.append(subprocess.Popen([
+                "node", "node_modules/vite/bin/vite.js", "preview",
+            ], cwd=V2))
         client = build_opener(ProxyHandler({}))
         ready = False
         deadline = time.monotonic() + 60
@@ -90,12 +91,13 @@ def serve(python):
                 try:
                     with client.open(gateway_url + "/status", timeout=2) as response:
                         connected = json.load(response)["connected"]
-                    with client.open(v2_url, timeout=2) as response:
+                    with client.open(web_url if legacy_only else v2_url, timeout=2) as response:
                         ready = connected and response.status == 200
                 except OSError:
                     pass
                 if ready:
-                    print(f"Web: {web_url}   V2: {v2_url}   Gateway: {gateway_url}   (Ctrl+C to stop)", flush=True)
+                    preview = "" if legacy_only else f"   V2: {v2_url}"
+                    print(f"Web: {web_url}{preview}   Gateway: {gateway_url}   (Ctrl+C to stop)", flush=True)
                 elif time.monotonic() >= deadline:
                     sys.exit("Gateway or V2 failed to start within 60 seconds.")
             time.sleep(0.25)
@@ -119,20 +121,22 @@ def main():
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
         sys.exit("Please install Node.js 24 LTS with npm.")
-    for project in (FRONT, V2):
+    legacy_only = "--legacy-only" in sys.argv
+    for project in ((FRONT,) if legacy_only else (FRONT, V2)):
         stamp = project / "node_modules/.home-lock"
         digest = changed(project / "package-lock.json", stamp)
         if digest:
             subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=project, check=True)
             stamp.write_text(digest)
-    subprocess.run([npm, "run", "build"], cwd=V2, check=True)
+    if not legacy_only:
+        subprocess.run([npm, "run", "build"], cwd=V2, check=True)
     build = [npm, "run", "build"]
     if dist := os.environ.get("SMART_HOME_FRONTEND_DIST"):
         dist = str(Path(dist).resolve())
         os.environ["SMART_HOME_FRONTEND_DIST"] = dist
         build.extend(["--", "--outDir", dist])
     subprocess.run(build, cwd=FRONT, check=True)
-    return serve(python)
+    return serve(python, legacy_only)
 
 
 if __name__ == "__main__":

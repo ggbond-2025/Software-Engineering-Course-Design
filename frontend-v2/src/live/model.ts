@@ -9,6 +9,7 @@ export type View = {
   houses:{ houseId:string; name:string; city:string; count:number; role:Role }[]
   home?:Home
   rooms:Room[]; kinds:string[]
+  pending?:{username:string;role:Role}[]
   grants:Record<string,Record<string,number>>
   logs:{id:number;name:string;device:string;actor:string;created:number;action:string;result:string}[]
   devices:Lamp[]; gateway:{id:string;online:boolean}|null; available:{id:string;name:string}[]
