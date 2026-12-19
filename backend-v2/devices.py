@@ -139,7 +139,7 @@ def populate(db, view):
         level = grants.get(did, 2)
         if level:
             dev = linked(db, did)
-            event = db.one("SELECT id,result FROM events WHERE device=? ORDER BY id DESC LIMIT 1", did)
+            event = db.one("SELECT id,result FROM events WHERE device=? AND action NOT LIKE '授权 · %' ORDER BY id DESC LIMIT 1", did)
             view["devices"].append(dict(id=did, name=dev["name"], room=dev["room"], source=dev["source"],
                 power=bool(dev["power"]), brightness=dev["brightness"], temperature=dev["temperature"],
                 level=level, issue=reason(dev, live), last=event))

@@ -1,3 +1,4 @@
+import { Permissions, Logs } from "./Permissions"
 import { AddDevice, Detail, Overview, Gateway } from './Devices'
 import { Members } from './Members'
 import { RoomIcon, RoomForm } from './Rooms'
@@ -99,7 +100,7 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
           <h2>{h.name}</h2><p className="mt-3">{h.city||'我的家'} · {h.mode}模式</p>
         </section>
         <Overview v={v} post={here} show={show}/>
-      </>:tab==='设置'?<div className="stack mt-6">
+      </>:tab==="日志"?<Logs v={v} show={show}/>:tab==="设置"?<div className="stack mt-6">
         <section className="paper stack"><div className="row"><h2>{h.name}</h2>{manage&&<button className="soft" onClick={()=>show('家庭资料')}>编辑资料</button>}</div>
           <p>{h.city||'未设置城市'} · {h.zone} · {h.mode}模式 · 户型{h.layout?'开启':'关闭'}</p>
           <small>{h.creator} 创建于 {new Date(h.created*1000).toLocaleDateString()}</small></section>
@@ -108,6 +109,7 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
           {manage&&<button className="soft" onClick={()=>{room(r.id);show('编辑房间')}}>编辑</button>}</div>)}</section>
         {manage&&<Gateway v={v} post={here}/>}
         <Members v={v} post={here}/>
+        {manage&&<Permissions v={v} post={here}/>}
         <section className="paper stack"><h2>我的家庭</h2>{accounts}</section>
       </div>:<p className="hint">{tab}将在后续阶段开放</p>}
     </div></main></>:<main className="access stack">

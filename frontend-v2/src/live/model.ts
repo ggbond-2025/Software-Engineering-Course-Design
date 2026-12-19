@@ -9,6 +9,8 @@ export type View = {
   houses:{ houseId:string; name:string; city:string; count:number; role:Role }[]
   home?:Home
   rooms:Room[]; kinds:string[]
+  grants:Record<string,Record<string,number>>
+  logs:{id:number;name:string;device:string;actor:string;created:number;action:string;result:string}[]
   devices:Lamp[]; gateway:{id:string;online:boolean}|null; available:{id:string;name:string}[]
   definition:{name:string;capabilities:Record<string,{name:string;min:number;max:number;unit:string}>}
   members:{uid:string;username:string;role:Role}[]; invite?:{code:string}

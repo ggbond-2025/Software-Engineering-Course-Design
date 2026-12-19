@@ -33,7 +33,7 @@ async def lifespan(app):
 
 
 app = service("家庭服务", lifespan)
-for module in (accounts, homes, homes.rooms, homes.members, homes.devices):
+for module in (accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions):
     app.include_router(module.router)
 
 

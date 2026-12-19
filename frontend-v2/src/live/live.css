@@ -37,3 +37,16 @@
 .live .lit .bulb{background:#ffdc86;color:#784400}
 .live .lit .switch{background:#aa541e;color:white}
 .live .virtual{position:absolute;top:31px;left:70px;font-size:12px;color:#766451;pointer-events:none}
+.live .matrix{overflow:auto;max-height:56vh}
+.live table{width:100%;border-spacing:0;border-collapse:separate;text-align:center;font-size:14px}
+.live td,.live th{padding:8px;border-bottom:var(--line);min-width:130px}
+.live th{background:white;max-width:200px;overflow-wrap:anywhere}
+.live thead th{position:sticky;top:0;z-index:2}
+.live tbody th{position:sticky;left:0;text-align:left}
+.live .area{background:#f8f5f0;color:#796444;font-size:13px}
+.live .matrix select{max-width:128px;margin:auto;font-size:14px;font-weight:550}
+.live [data-level="2"]{background:#e2f6e9;color:#1a6234}
+.live [data-level="1"]{background:#fff2c9;color:#85510a}
+.live [data-level="0"]{background:#fce8e6;color:#a73427}
+.live .logRow{width:100%;text-align:left;border-bottom:var(--line);padding:14px 8px;overflow-wrap:anywhere}
+.live .logRow:hover{background:#faf8f4}

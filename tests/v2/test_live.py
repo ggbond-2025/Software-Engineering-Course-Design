@@ -142,3 +142,20 @@ class Live(unittest.TestCase):
         sim.call(path,dict(online=True))
         sim.call("/lights/"+hid+"/remove",{})
         self.assertEqual(self.a.state()["devices"][0]["issue"],"设备已断开")
+
+    def test_grants(self):
+        self.light()
+        a,b,p=self.a,self.b,self.path
+        def grant(before,level):
+            return dict(cells=[dict(uid=self.uid,device=self.did,before=before,level=level)])
+        b.call(p+"permissions",grant(2,1),403)
+        a.call(p+"permissions",grant(2,1))
+        self.assertEqual(b.state()["devices"][0]["level"],1)
+        a.call(p+"permissions",grant(2,0),409)
+        cmd=dict(requestId="x",values=dict(power=True))
+        b.call(self.device+"/control",cmd,403)
+        a.call(p+"permissions",grant(1,2))
+        b.call(self.device+"/control",cmd)
+        a.call(p+"permissions",grant(2,0))
+        self.assertEqual(b.state()["devices"],[])
+        self.assertEqual(b.state()["logs"],[])
