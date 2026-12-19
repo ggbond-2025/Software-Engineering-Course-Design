@@ -1,3 +1,4 @@
+import members
 import rooms
 from time import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -72,6 +73,9 @@ def snapshot(db, request):
     view = session(db, user)
     home = view["houseId"]
     if home:
+        view["members"] = members.list_members(db, home)
+        if view["role"] != "member":
+            view["invite"] = db.one("SELECT code FROM invites WHERE home=? AND expires>?", home, time())
         view["kinds"] = rooms.KINDS
         view["rooms"] = db.rows("SELECT * FROM rooms WHERE home=? ORDER BY rowid", home)
         view["home"] = db.one("""SELECT h.*,u.username creator FROM homes h

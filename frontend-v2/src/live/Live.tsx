@@ -1,3 +1,4 @@
+import { Members } from './Members'
 import { RoomIcon, RoomForm } from './Rooms'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { House, History, LayoutGrid, PanelLeft, PanelsTopLeft, Settings, Sparkles, ChevronsUpDown } from 'lucide-react'
@@ -62,6 +63,7 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
       <span>{a.name}<small>{a.city||'未设置城市'} · {a.count} 人 · {roles[a.role]}</small></span>
       {a.houseId===v.houseId?'当前':'切换'}</button>)}
     <button className="accent" onClick={()=>show('创建家庭')}>创建家庭</button>
+    <button className="soft" onClick={()=>show('加入家庭')}>凭邀请码加入家庭</button>
     <button className="soft" onClick={()=>post('logout')}>退出登录</button>
   </div>
   return <div className={'live shell '+(fold?'collapsed':'')}>
@@ -90,6 +92,7 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
         <section className="paper stack"><div className="row"><h2>房间管理</h2>{manage&&<button className="soft" onClick={()=>show('添加房间')}>添加房间</button>}</div>
           {v.rooms.map(r=><div className="row" key={r.id}><RoomIcon kind={r.kind}/><span className="grow">{r.name}</span><small>{r.kind}</small>
           {manage&&<button className="soft" onClick={()=>{room(r.id);show('编辑房间')}}>编辑</button>}</div>)}</section>
+        <Members v={v} post={here}/>
         <section className="paper stack"><h2>我的家庭</h2>{accounts}</section>
       </div>:<p className="hint">{tab}将在后续阶段开放</p>}
     </div></main></>:<main className="access stack">
@@ -98,6 +101,8 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
     </main>}
     {panel&&<Modal title={panel} close={close}>
       {panel==='我的家庭'?accounts:
+      panel==='加入家庭'?<form className="stack" onSubmit={async e=>{e.preventDefault();if(await post('join',{code:new FormData(e.currentTarget).get('code')}))close()}}>
+        <label>家庭邀请码<input name="code" required/></label><button className="accent">加入家庭</button></form>:
       panel.endsWith('房间')?<RoomForm v={v} post={here} close={close} r={panel==='编辑房间'?v.rooms.find(r=>r.id===roomId):undefined}/>:
       <HomeForm h={panel==='家庭资料'?h:undefined} submit={async data=>{
         if(await (panel==='家庭资料'?here('edit',data):post('homes',data)))close()

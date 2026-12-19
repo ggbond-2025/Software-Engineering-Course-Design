@@ -9,6 +9,7 @@ export type View = {
   houses:{ houseId:string; name:string; city:string; count:number; role:Role }[]
   home?:Home
   rooms:Room[]; kinds:string[]
+  members:{uid:string;username:string;role:Role}[]; invite?:{code:string}
 }
 export type Post = (path:string, data?:object)=>Promise<boolean>
 export type Props = {v:View; post:Post}
