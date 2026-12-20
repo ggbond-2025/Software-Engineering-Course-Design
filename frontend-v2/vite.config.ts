@@ -10,4 +10,4 @@ const server = {
   proxy: { '/api': { target }, '/ws': { target, ws: true } },
 }
 
-export default defineConfig({ plugins: [tailwindcss()], server, preview: server })
+export default defineConfig({ plugins: [tailwindcss()], define: { "import.meta.env.QI_LIVE": JSON.stringify(process.env.QI_LIVE === "1") }, server, preview: server })

@@ -7,7 +7,7 @@ export type Session = {
 export type ChangeSession = (session: Session | null) => void
 export type Invitation = { id: string; name: string }
 
-export async function request<T>(path: string, method = 'GET', data?: Record<string, string>): Promise<T> {
+export async function request<T>(path: string, method = 'GET', data?: object): Promise<T> {
   const response = await fetch('/api/' + path, {
     method, headers: data && { 'Content-Type': 'application/json' },
     body: JSON.stringify(data), signal: AbortSignal.timeout(10000),
