@@ -36,7 +36,7 @@ try{
   await shot(sim,'console')
   await click(a,'关闭客厅主灯')
   await b.getByRole('button',{name:'开启客厅主灯'}).waitFor()
-  await sim.locator('article').first().getByText('已关 · 开灯').click()
+  await sim.getByText('已关 · 开灯').first().click()
   await b.getByRole('button',{name:'关闭客厅主灯'}).waitFor()
   await b.getByText('客厅主灯',{exact:true}).click()
   await b.locator('dialog input[type=range]').first().press('ArrowRight')

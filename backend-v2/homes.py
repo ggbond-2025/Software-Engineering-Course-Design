@@ -18,7 +18,7 @@ class Home(Input):
     name: str = Field(min_length=1, max_length=48)
     city: str = Field(default="", max_length=48)
     zone: str = "Asia/Shanghai"
-    mode: Literal["日常", "离家", "睡眠", "度假"] = "日常"
+    mode: Literal["日常", "离家", "睡眠", "夜晚","度假"] = "日常"
     cover: Literal["暖阳", "松林", "暮色"] = "暖阳"
     layout: bool = True
 
@@ -27,6 +27,8 @@ class Home(Input):
         try:
             if self.zone.startswith(("posix/", "right/")) or self.zone in ("localtime", "posixrules"):
                 raise ValueError("时区无效")
+            if self.mode=="睡眠":
+                self.mode="夜晚"
             ZoneInfo(self.zone)
         except (ZoneInfoNotFoundError, ValueError):
             if self.zone not in ("Asia/Shanghai", "UTC"):

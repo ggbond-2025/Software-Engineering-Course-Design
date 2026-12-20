@@ -3,7 +3,7 @@ import { places, type Props } from './model'
 
 type Cell={uid:string;device:string;before:number;level:number}
 const labels=['不可见','仅查看','可控制']
-const hints=['设备、状态和记录均隐藏','可查看状态和日志，不能操作','可查看并开关、调节灯光']
+const hints=['设备、状态和记录均隐藏','可查看状态和日志，不能操作','可查看并调节设备']
 export function Permissions({v,post}:Props){
   const members=v.members.filter(m=>m.role==='member')
   const [q,search]=useState('')
@@ -25,7 +25,7 @@ export function Permissions({v,post}:Props){
     const cells:Cell[]=[]
     for(const m of all?members:cols)for(const d of all?v.devices:rows){
       const before=level(m.uid,d.id)
-      if(before&&before!==to)cells.push({uid:m.uid,device:d.id,before,level:to})
+      if(before&&before!==to&&(to!==2||v.catalog[d.kind].level===2))cells.push({uid:m.uid,device:d.id,before,level:to})
     }
     return apply(cells)
   }
@@ -61,7 +61,7 @@ export function Permissions({v,post}:Props){
               return <td key={m.uid}><select data-level={n} title={detail} aria-label={label} value={n} disabled={busy}
                 onMouseEnter={()=>hint(detail)} onFocus={()=>hint(detail)} onBlur={()=>hint('')} onMouseLeave={()=>hint('')}
                 onChange={e=>{hint('');apply([{uid:m.uid,device:d.id,before:n,level:+e.target.value}])}}>
-                {labels.map((s,i)=><option key={s} value={i}>{s}</option>)}
+                {labels.map((s,i)=><option key={s} value={i} disabled={i===2&&v.catalog[d.kind].level!==2}>{s}</option>)}
               </select></td>
             })}</tr>)}
           </Fragment>:null

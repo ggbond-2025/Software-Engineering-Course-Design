@@ -148,7 +148,7 @@ function HomeForm({h,submit}:{h?:Home;submit:(data:object)=>Promise<void>}){
     <details><summary>更多设置</summary><div className="stack mt-3">
       <label>时区<input name="zone" defaultValue={h?.zone||'Asia/Shanghai'}/></label>
       <label>封面<select name="cover" defaultValue={h?.cover}>{['暖阳','松林','暮色'].map(n=><option key={n}>{n}</option>)}</select></label>
-      <label>运行模式<select name="mode" defaultValue={h?.mode}>{['日常','离家','睡眠','度假'].map(n=><option key={n}>{n}</option>)}</select></label>
+      <label>运行模式<select name="mode" defaultValue={h?.mode}>{['日常','离家','夜晚','度假'].map(n=><option key={n}>{n}</option>)}</select></label>
       <label><input type="checkbox" name="layout" defaultChecked={!h||!!h.layout}/> 启用户型</label>
     </div></details>
     {!h&&<small>房间和网关可以稍后添加。</small>}

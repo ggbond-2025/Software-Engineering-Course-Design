@@ -3,7 +3,9 @@ import secrets
 from time import time
 from db import ident
 from base import require
-from lamp import CAPS
+import json
+from catalog import initial, save_state
+from environment import clock
 
 PENDING = "处理中"
 TIMEOUT = 3.0
@@ -20,16 +22,16 @@ def make_gateway(db, home=None):
     return gid
 
 
-def make_light(db, gateway, name):
+def make_light(db, gateway, name, kind="lamp"):
     require(db.one("SELECT id FROM gateways WHERE id=?", gateway), "网关不存在")
     hid = ident()
-    db.execute("INSERT INTO hardware(id,gateway,name,power,brightness,temperature) VALUES(?,?,?,?,?,?)",
-               (hid, gateway, name, *(CAPS[k]["default"] for k in ("power","brightness","temperature"))))
+    db.execute("INSERT INTO hardware(id,gateway,name,kind) VALUES(?,?,?,?)",(hid,gateway,name,kind))
+    save_state(db,hid,initial(kind))
     return hid
 
 
 def linked(db, device):
-    return db.one("""SELECT d.*,l.fault,l.gateway,g.online,l.power,l.brightness,l.temperature
+    return db.one("""SELECT d.*,l.state,l.fault,l.gateway,g.online,l.power,l.brightness,l.temperature
         FROM devices d LEFT JOIN hardware l ON d.hardware=l.id LEFT JOIN gateways g ON g.id=l.gateway
         WHERE d.id=? AND d.removed=0""", device)
 
@@ -45,9 +47,9 @@ def reason(device, live):
 
 
 def log(db, device, actor, action, result="成功", request=None, payload=None):
-    cur = db.execute("""INSERT INTO events(home,device,name,actor,action,result,created,request,payload)
-        VALUES(?,?,?,?,?,?,?,?,?)""", (device["home"], device["id"], device["name"], actor,
-                                       action, result, time(), request, payload))
+    cur = db.execute("""INSERT INTO events(home,device,name,actor,action,result,created,request,payload,stamp)
+        VALUES(?,?,?,?,?,?,?,?,?,?)""", (device["home"], device["id"], device["name"], actor,
+                                       action, result, time(), request, payload,clock(db,device["home"])["stamp"]))
     return cur.lastrowid
 
 

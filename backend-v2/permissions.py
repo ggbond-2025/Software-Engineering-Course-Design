@@ -5,6 +5,7 @@ from accounts import access
 from db import transaction
 from devices import levels
 from members import list_members
+from catalog import TYPES
 from station import log, PENDING
 
 router = APIRouter(prefix="/api/homes/{home}")
@@ -30,7 +31,8 @@ def permissions(request: Request, home: str, data: Patch):
             dev = db.one("SELECT * FROM devices WHERE home=? AND id=? AND removed=0", home, cell.device)
             require(dev and cell.uid in users, "家庭成员或设备已变更", 409)
             original = db.one("SELECT level FROM grants WHERE uid=? AND device=?", cell.uid, cell.device)
-            require((original["level"] if original else 2) == cell.before, "权限已变更，请检查后重试", 409)
+            require((original["level"] if original else TYPES[dev["kind"]]["level"]) == cell.before, "权限已变更，请检查后重试", 409)
+            require(cell.level<=max(1,TYPES[dev["kind"]]["level"]), "该设备只支持查看")
             db.execute("INSERT OR REPLACE INTO grants VALUES(?,?,?,?)", (home, cell.uid, cell.device, cell.level))
             if cell.level < 2:
                 db.execute("""UPDATE events SET result='权限已撤回' WHERE device=? AND actor=? AND result=?""",
@@ -47,6 +49,6 @@ def history(db, view):
         view["grants"] = {m["uid"]: levels(db, home, m["uid"])
                           for m in view["members"] if m["role"] == "member"}
     view["logs"] = db.rows("""SELECT e.id,e.device,e.name,e.actor,e.action,e.result,e.created
-        FROM events e LEFT JOIN grants g ON g.device=e.device AND g.uid=?
-        WHERE e.home=? AND (? OR (coalesce(g.level,2)>0 AND e.action NOT LIKE '授权 · %'))
+        FROM events e JOIN devices d ON d.id=e.device LEFT JOIN grants g ON g.device=e.device AND g.uid=?
+        WHERE e.home=? AND (? OR (coalesce(g.level,CASE WHEN d.kind IN ('camera','people') THEN 0 ELSE 2 END)>0 AND e.action NOT LIKE '授权 · %'))
         ORDER BY e.id DESC LIMIT 200""", view["uid"], home, admin)

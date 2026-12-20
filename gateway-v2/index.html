@@ -32,52 +32,89 @@ async function act(path,data={}){
  try{await call(path,data);message.textContent='';await refresh(true)}catch(e){message.textContent=e.message}
 }
 document.getElementById('new').onclick=()=>act('/gateways')
-function card(g,lights){
- const section=document.createElement('section')
- section.innerHTML='<div class="row"><div><h2></h2><small></small><strong></strong></div><button></button></div><form><input type="text" required maxlength="48" placeholder="智能灯名称" aria-label="智能灯名称"><button>添加模拟灯</button></form>'
- const path='/gateways/'+g.id
- section.querySelector('h2').textContent=g.name||'未绑定网关'
- section.querySelector('small').textContent='网关 '+g.id.slice(0,6)+(g.online?' · 在线':' · 断开')+(g.code?'　配对码　':'')
- section.querySelector('strong').textContent=g.code||''
- const button=section.querySelector('button')
- button.textContent=g.online?'断开网关':'恢复网关'
- button.onclick=()=>act(path,{online:!g.online})
- const form=section.querySelector('form')
- form.onsubmit=e=>{e.preventDefault();act(path+'/lights',{name:form.querySelector('input').value})}
- for(const l of lights){
-  const a=document.createElement('article'),url='/lights/'+l.id
-  a.innerHTML='<div><b></b><p></p></div><button></button><label>亮度 <output></output><input type="range" min="0" max="100"></label><label>色温 <output></output><input type="range" min="2700" max="6500"></label><select aria-label="设备故障"><option>正常</option><option>离线</option><option>拒绝</option><option>无响应</option></select><button class="danger">删除</button>'
-  a.querySelector('b').textContent=l.name
-  a.querySelector('p').textContent=l.alias?'已接入 · '+l.alias:'待接入'
-  const power=a.querySelector('button')
-  power.textContent=l.power?'已开 · 关灯':'已关 · 开灯'
-  power.className=l.power?'on':''
-  power.onclick=()=>act(url,{power:!l.power})
-  a.querySelectorAll('input').forEach((input,i)=>{
-   const key=i?'temperature':'brightness'
-   input.value=l[key]
-   input.oninput=()=>input.previousElementSibling.textContent=input.value+(i?'K':'%')
-   input.oninput()
-   input.onchange=()=>act(url,{[key]:+input.value})
-  })
-  const select=a.querySelector('select')
-  select.value=l.fault
-  select.onchange=()=>act(url+'/fault',{fault:select.value})
-  a.querySelector('.danger').onclick=()=>{if(confirm('从模拟环境删除？已接入的设备将无法连接。'))act(url+'/remove')}
-  section.insertBefore(a,form)
+function el(tag,text='',cls=''){
+ const e=document.createElement(tag);e.textContent=text;e.className=cls;return e
+}
+function button(text,handler,cls=''){
+ const e=el('button',text,cls);e.type='button';e.onclick=handler;return e
+}
+function field(name,v,options,save,min,max,step=1){
+ const group=el('label',name+' ')
+ const input=el(options?'select':'input')
+ if(options)for(const option of options)input.add(new Option(option,option))
+ else if(typeof v==='number'){input.type='number';input.min=min;input.max=max;input.step=step;input.style.width='88px'}
+ else input.type='datetime-local'
+ input.value=v
+ input.onchange=()=>{
+   if(!input.reportValidity()||!input.value)return
+   save(typeof v==='number'?+input.value:input.value)
+ }
+ group.append(input);return group
+}
+function climate(h){
+ const section=el('section'),row=el('div','','row'),path='/environment/'+h.home
+ const change=k=>v=>act(path,{[k]:v})
+ row.append(el('h2',h.name+' · 模拟环境'),el('small',h.zone+' · '+h.local.replace('T',' ')+' · '+(h.speed?h.speed+'×':'暂停')))
+ const clock=el('div','','row')
+ clock.append(field('跳到',h.local,null,change('local')),field('倍速',h.speed,[0,1,10,60,360],change('speed')),button('恢复真实时间',()=>act(path,{local:'now',speed:1})))
+ const ambient=el('div','','row')
+ ambient.append(field('天气',h.weather,['晴','多云','阴','雨','雪'],change('weather')),field('室外 ℃',h.outdoor,null,change('outdoor'),-60,60,.1),field('湿度 %',h.humidity,null,change('humidity'),0,100,.1),field('全屋人数',h.people,null,change('people'),0,100))
+ section.append(row,clock,ambient)
+ for(const r of h.rooms){
+  const item=el('article'),edit=k=>v=>act('/climate/'+r.room,{[k]:v})
+  item.append(el('b',r.name),field('温度 ℃',+r.air.toFixed(1),null,edit('air'),-40,60,.1),field('湿度 %',+r.humidity.toFixed(1),null,edit('humidity'),0,100,.1))
+  section.append(item)
  }
  return section
 }
+function card(g,data){
+ const section=el('section'),path='/gateways/'+g.id
+ const head=el('div','','row')
+ head.append(el('h2',g.name||'未绑定网关'),el('small','网关 '+g.id.slice(0,6)+(g.online?' · 在线':' · 断开')),el('strong',g.code?'配对码 '+g.code:''),button(g.online?'断开网关':'恢复网关',()=>act(path,{online:!g.online})))
+ section.append(head)
+ for(const l of data.lights.filter(l=>l.gateway===g.id)){
+  const a=el('article'),url='/lights/'+l.id,s=JSON.parse(l.state),title=el('div')
+  title.append(el('b',l.name),el('p',l.alias?'已接入 · '+l.alias:'待接入'))
+  a.append(title)
+  for(const k of data.catalog[l.kind].keys){
+   const v=s[k],c=data.caps[k],edit=x=>act(url,{[k]:x})
+   if(k==='people'||c.mode==='read')continue
+   if(c.mode==='action')a.append(button(c.name,()=>edit(true)))
+   else if(typeof v==='boolean')a.append(button(k==='power'?(v?'已开 · 关灯':'已关 · 开灯'):c.name+(v?' · 是':' · 否'),()=>edit(!v),v?'on':''))
+   else if(k==='air'||k==='humidity')a.append(field(c.name+'偏差',+(v-c.default).toFixed(1),null,x=>edit(+(x+c.default).toFixed(1)),-30,30,.1))
+   else a.append(field(c.name+c.unit,v,c.options,edit,c.min,c.max))
+  }
+  a.append(field('设备故障',l.fault,['正常','离线','拒绝','无响应'],v=>act(url+'/fault',{fault:v})),button('删除',()=>{if(confirm('删除后已绑定的设备将失联。'))act(url+'/remove')},'danger'))
+  section.append(a)
+ }
+ const form=el('form'),kind=el('select'),name=el('input')
+ for(const [id,t] of Object.entries(data.catalog))kind.add(new Option(t.name,id))
+ name.type='text';name.placeholder='设备名称';name.maxLength=48
+ const saved=drafts[g.id]||{}
+ kind.value=saved.kind||'lamp';name.value=saved.name||''
+ form.oninput=()=>drafts[g.id]={kind:kind.value,name:name.value}
+ form.onsubmit=e=>{e.preventDefault();delete drafts[g.id];act(path+'/lights',{kind:kind.value,name:name.value||data.catalog[kind.value].name})}
+ form.append(kind,name,el('button','添加模拟设备'))
+ section.append(form)
+ return section
+}
+const drafts={}
 async function refresh(force=false){
  const n=++seq
  try{
-  const data=await call('/world'),key=JSON.stringify(data)
-  if(n!==seq||(!force&&(previous===key||document.activeElement.matches('input,select'))))return
+  const data=await call('/world')
+  if(n!==seq||(!force&&document.activeElement.matches('input,select')))return
+  const key=JSON.stringify(data,(k,v)=>['wall','stamp'].includes(k)?undefined:v)
+  if(!force&&previous===key)return
   previous=key
-  main.replaceChildren(...data.gates.map(g=>card(g,data.lights.filter(l=>l.gateway===g.id))))
-  if(!data.gates.length)main.innerHTML='<section>还没有网关。在这里创建一个，或在 App 中直接添加虚拟灯。</section>'
+  const blocks=[]
+  for(const h of data.homes){
+    blocks.push(climate(h))
+    for(const g of data.gates.filter(x=>x.home===h.home))blocks.push(card(g,data))
+  }
+  main.replaceChildren(...data.gates.filter(g=>!g.home).map(g=>card(g,data)),...blocks)
  }catch(e){message.textContent=e.message}
 }
 refresh()
-setInterval(()=>refresh(),500)
+setInterval(()=>refresh(),750)
 </script></html>

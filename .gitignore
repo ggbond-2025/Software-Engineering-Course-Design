@@ -44,3 +44,6 @@ Desktop.ini
 
 /frontend-v2/node_modules/
 /frontend-v2/dist/
+
+/examples/camera-images/*
+!/examples/camera-images/README.md

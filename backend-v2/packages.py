@@ -11,6 +11,8 @@ from homes import Home, create_home, choose
 from members import list_members
 from rooms import Room, validate_room
 from station import make_gateway
+from catalog import initial, valid, CAPS, save_state
+from environment import setup
 
 router = APIRouter(prefix="/api")
 Ref = Annotated[str, Field(min_length=1, max_length=64)]
@@ -23,9 +25,11 @@ class Location(Room):
 class Light(Input):
     id: Ref
     name: str = Field(min_length=1, max_length=48)
-    power: StrictBool
-    brightness: StrictInt = Field(ge=0, le=100)
-    temperature: StrictInt = Field(ge=2700, le=6500)
+    kind: Ref="lamp"
+    state: dict | None=None
+    power: StrictBool=False
+    brightness: StrictInt = Field(70, ge=0, le=100)
+    temperature: StrictInt = Field(3500, ge=2700, le=6500)
     fault: Literal["正常", "离线", "无响应", "拒绝"]
 
 
@@ -35,6 +39,7 @@ class Station(Input):
 
 
 class Binding(Device):
+    kind: Ref="lamp"
     id: Ref
     hardware: Ref | None
     source: Literal["发现", "直接创建"]
@@ -46,8 +51,25 @@ class Member(Input):
     grants: dict[Ref, Annotated[StrictInt, Field(ge=0, le=2)]]
 
 
+class Climate(Input):
+    room: Ref
+    air: float=Field(ge=-40,le=60)
+    humidity: float=Field(ge=0,le=100)
+
+
+class World(Input):
+    stamp: float=Field(ge=0,le=4133980800)
+    speed: Literal[0,1,10,60,360]
+    outdoor: float=Field(ge=-60,le=60)
+    humidity: float=Field(ge=0,le=100)
+    weather: Literal["晴","多云","阴","雨","雪"]
+    people: int=Field(ge=0,le=100)
+    climate:list[Climate]
+
+
 class Package(Input):
-    version: Literal[1]
+    version: Literal[1,2]
+    simulation: World | None=None
     home: Home
     rooms: list[Location]
     members: list[Member]
@@ -58,7 +80,7 @@ class Package(Input):
 def export(db, home):
     info = db.one("SELECT name,city,zone,cover,mode,layout FROM homes WHERE id=?", home)
     rooms = db.rows("SELECT id,name,kind FROM rooms WHERE home=?", home)
-    devices = db.rows("SELECT id,name,hardware,source,room FROM devices WHERE home=? AND removed=0", home)
+    devices = db.rows("SELECT id,name,hardware,source,room,kind,image FROM devices WHERE home=? AND removed=0", home)
     ids = {d["id"] for d in devices}
     people = []
     for m in list_members(db, home):
@@ -70,11 +92,14 @@ def export(db, home):
                              grants={k:v for k,v in json.loads(m["grants"]).items() if k in ids}))
     gate = db.one("SELECT * FROM gateways WHERE home=?", home)
     if gate:
-        lights = db.rows("SELECT id,name,power,brightness,temperature,fault FROM hardware WHERE gateway=?", gate["id"])
+        lights = db.rows("SELECT id,name,kind,state,fault FROM hardware WHERE gateway=?", gate["id"])
         for lamp in lights:
-            lamp["power"] = bool(lamp["power"])
+            lamp["state"]={k:v for k,v in json.loads(lamp["state"]).items() if k in CAPS}
         gate = Station(online=bool(gate["online"]), lights=lights)
-    return Package(version=1, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
+    world=db.one("SELECT stamp,speed,outdoor,humidity,weather,people FROM simulation WHERE home=?",home)
+    if world:
+        world["climate"]=db.rows("SELECT c.* FROM climate c JOIN rooms r ON r.id=c.room WHERE r.home=?",home)
+    return Package(version=2,simulation=world, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
 
 
 def restore(db, user, data, replace=None, seed=False):
@@ -90,20 +115,40 @@ def restore(db, user, data, replace=None, seed=False):
         validate_room(db, home, r)
         rooms[r.id] = ident()
         db.execute("INSERT INTO rooms VALUES(?,?,?,?)", (rooms[r.id], home, r.name, r.kind))
+    if data.simulation:
+        setup(db)
+        w=data.simulation
+        db.execute("UPDATE simulation SET stamp=?,speed=?,outdoor=?,humidity=?,weather=?,people=? WHERE home=?",
+                   (w.stamp,w.speed,w.outdoor,w.humidity,w.weather,w.people,home))
+        for item in w.climate:
+            require(item.room in rooms and item.room not in ("whole","unassigned"),"环境引用有误")
+            db.execute("UPDATE climate SET air=?,humidity=? WHERE room=?", (item.air,item.humidity,rooms[item.room]))
     if data.gateway:
         gid = make_gateway(db, home)
         db.execute("UPDATE gateways SET online=? WHERE id=?", (data.gateway.online, gid))
         for l in data.gateway.lights:
             require(l.id not in lights, "硬件编号重复")
             lights[l.id] = ident()
-            db.execute("INSERT INTO hardware VALUES(?,?,?,?,?,?,?)",
-                       (lights[l.id], gid, l.name, l.fault, l.power, l.brightness, l.temperature))
+            state=initial(l.kind)
+            if l.state is None and l.kind=="lamp":
+                state.update(power=l.power,brightness=l.brightness,kelvin=l.temperature)
+            for k,v in (l.state or {}).items():
+                require(k in state and valid(k,v),"设备状态有误")
+                state[k]=v
+            db.execute("INSERT INTO hardware(id,gateway,name,fault,kind) VALUES(?,?,?,?,?)",
+                       (lights[l.id],gid,l.name,l.fault,l.kind))
+            save_state(db,lights[l.id],state)
     for d in data.devices:
         require(data.gateway and d.room in rooms and d.id not in devices, "设备、房间或网关引用有误")
         require(d.hardware is None or d.hardware in lights, "硬件已绑定或不存在")
         devices[d.id] = ident()
-        db.execute("INSERT INTO devices VALUES(?,?,?,?,?,?,0,?)",
-                   (devices[d.id], home, lights.pop(d.hardware, None), d.name, rooms[d.room], d.source, ident()))
+        initial(d.kind)
+        hid=lights.pop(d.hardware,None)
+        require(not hid or db.one("SELECT id FROM hardware WHERE id=? AND kind=?",hid,d.kind),"硬件类型不匹配")
+        if d.kind=="people":
+            require(d.room=="whole" and not db.one("SELECT 1 FROM devices WHERE home=? AND kind='people'",home),"人数设备归属有误")
+        db.execute("INSERT INTO devices VALUES(?,?,?,?,?,?,0,?,?,?)",
+                   (devices[d.id],home,hid,d.name,rooms[d.room],d.source,ident(),d.kind,d.image))
     require(sum(m.role == "owner" for m in data.members) == 1, "家庭必须恰有一位所有者")
     seen = set()
     for m in data.members:

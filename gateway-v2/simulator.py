@@ -8,20 +8,40 @@ from fastapi.responses import FileResponse
 from pydantic import Field
 from base import service, Input, require
 from db import migrate, transaction
-from lamp import Lamp
+import json
+from datetime import datetime
+from catalog import TYPES, CAPS, check, describe, save_state
+from environment import setup, advance, zone
 from station import make_gateway, make_light, linked, reason, log, expire, PENDING
 
 
-def apply(db, hid, update):
-    for key, value in update.changes().items():
-        # Keys come exclusively from the validated Lamp schema.
-        db.execute(f"UPDATE hardware SET {key}=? WHERE id=?", (value, hid))
+def apply(db,hid,values,physical=False):
+    row=db.one("SELECT kind,state FROM hardware WHERE id=?",hid)
+    require(row,"设备不存在")
+    state=json.loads(row["state"])
+    values=check(row["kind"],values,physical)
+    for k,v in values.items():
+        if k=="feed":
+            state["feeds"]+=1
+        elif k=="pause":
+            state.pop("curtainGoal",None)
+            state.pop("sheerGoal",None)
+        elif k in ("curtain","sheer"):
+            state[k+"Goal"]=v
+        else:
+            state[k]=v
+    if row["kind"]=="riceCooker":
+        state["stage"]="工作" if state["riceMode"]=="煮饭" else state["riceMode"]
+    if row["kind"]=="fridge":
+        state.update(cold=state["chill"],frozen=state["freezer"])
+    save_state(db,hid,state)
 
 
 def tick():
     with transaction() as db:
         db.execute("INSERT OR REPLACE INTO heartbeat VALUES(1,?)", (time(),))
         expire(db)
+        advance(db)
         for event in db.rows("""SELECT * FROM events WHERE result=? AND created<?
                               ORDER BY id""", PENDING, time()-.22):
             device = linked(db, event["device"])
@@ -32,7 +52,7 @@ def tick():
                 if device["fault"] == "拒绝":
                     result = "设备拒绝执行"
                 else:
-                    apply(db, device["hardware"], Lamp.model_validate_json(event["payload"]))
+                    apply(db, device["hardware"], json.loads(event["payload"]))
                     result = "成功"
             db.execute("UPDATE events SET result=? WHERE id=?", (result, event["id"]))
 
@@ -67,7 +87,11 @@ def index():
 @app.get("/world")
 def world():
     with transaction(False) as db:
-        return dict(gates=db.rows("""SELECT g.*,h.name FROM gateways g LEFT JOIN homes h ON g.home=h.id
+        homes=db.rows("SELECT s.*,h.name,h.zone FROM simulation s JOIN homes h ON s.home=h.id")
+        for h in homes:
+            h["local"]=datetime.fromtimestamp(h["stamp"],zone(h["zone"])).isoformat(timespec="minutes")[:16]
+            h["rooms"]=db.rows("SELECT c.*,r.name FROM climate c JOIN rooms r ON r.id=c.room WHERE r.home=?",h["home"])
+        return dict(homes=homes,caps=CAPS,catalog=TYPES,gates=db.rows("""SELECT g.*,h.name FROM gateways g LEFT JOIN homes h ON g.home=h.id
                                      ORDER BY g.rowid"""),
                     lights=db.rows("""SELECT l.*,d.name alias FROM hardware l
                                       LEFT JOIN devices d ON d.hardware=l.id ORDER BY l.rowid"""))
@@ -91,13 +115,14 @@ def connect(gid: str, data: Link):
 
 
 class LightName(Input):
+    kind: str="lamp"
     name: str = Field(min_length=1, max_length=48)
 
 
 @app.post("/gateways/{gid}/lights")
 def create(gid: str, data: LightName):
     with transaction() as db:
-        return {"id": make_light(db, gid, data.name)}
+        return {"id": make_light(db, gid, data.name,data.kind)}
 
 
 class Fault(Input):
@@ -112,15 +137,15 @@ def fault(hid: str, data: Fault):
 
 
 @app.post("/lights/{hid}")
-def manual(hid: str, data: Lamp):
+def manual(hid: str, data: dict):
     with transaction() as db:
         require(db.one("SELECT id FROM hardware WHERE id=?", hid), "设备不存在")
         device = db.one("SELECT * FROM devices WHERE hardware=?", hid)
         if device:
             db.execute("UPDATE events SET result='已被现场操作取代' WHERE device=? AND result=?",
                        (device["id"], PENDING))
-            log(db, device, "墙壁开关", data.describe())
-        apply(db, hid, data)
+            log(db, device, "墙壁开关", describe(check(device["kind"],data,True)))
+        apply(db, hid, data,True)
     return {"ok": True}
 
 
@@ -129,3 +154,47 @@ def remove(hid: str):
     with transaction() as db:
         db.execute("DELETE FROM hardware WHERE id=?", (hid,))
     return {"ok": True}
+
+
+class Setting(Input):
+    speed: Literal[0,1,10,60,360] | None=None
+    local: str | None=None
+    weather: Literal["晴","多云","阴","雨","雪"] | None=None
+    outdoor: float | None=Field(None,ge=-60,le=60)
+    humidity: float | None=Field(None,ge=0,le=100)
+    people: int | None=Field(None,ge=0,le=100)
+
+
+@app.post("/environment/{home}")
+def simulation(home:str,data:Setting):
+    with transaction() as db:
+        setup(db)
+        h=db.one("SELECT * FROM homes WHERE id=?",home)
+        require(h,"家庭不存在")
+        for k,v in data.model_dump(exclude_none=True).items():
+            if k=="local":
+                try:
+                    instant=datetime.now(zone(h["zone"])) if v=="now" else datetime.fromisoformat(v).replace(tzinfo=zone(h["zone"]))
+                    require(1970<=instant.year<=2100,"请选择 1970 至 2100 年")
+                except ValueError:
+                    require(False,"日期格式不正确")
+                db.execute("UPDATE simulation SET stamp=?,wall=?,generation=generation+1 WHERE home=?",
+                           (instant.timestamp(), time(),home))
+                db.execute("DELETE FROM samples WHERE home=? AND stamp>?",(home,instant.timestamp()))
+            else:
+                db.execute(f"UPDATE simulation SET {k}=? WHERE home=?",(v,home))
+    return {"ok":True}
+
+
+class RoomValues(Input):
+    air: float | None=Field(None,ge=-40,le=60)
+    humidity: float | None=Field(None,ge=0,le=100)
+
+
+@app.post("/climate/{room}")
+def climate(room:str,data:RoomValues):
+    with transaction() as db:
+        setup(db)
+        require(db.execute("UPDATE climate SET air=coalesce(?,air),humidity=coalesce(?,humidity) WHERE room=?",
+                           (data.air,data.humidity,room)).rowcount,"房间不存在")
+    return {"ok":True}

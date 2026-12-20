@@ -12,7 +12,10 @@ export type View = {
   pending?:{username:string;role:Role}[]
   grants:Record<string,Record<string,number>>
   logs:{id:number;name:string;device:string;actor:string;created:number;action:string;result:string}[]
-  devices:Lamp[]; gateway:{id:string;online:boolean}|null; available:{id:string;name:string}[]
+  devices:Lamp[]; gateway:{id:string;online:boolean}|null; available:{id:string;name:string;kind:string}[]
+  caps:Record<string,Cap>; catalog:Record<string,{name:string;keys:string[];level:number}>
+  images:string[]; clock:{stamp:number;speed:number;weather:string}
+  environment:Record<string,Record<string,{value:number|null;values:number[];sources:string[]}>>
   definition:{name:string;capabilities:Record<string,{name:string;min:number;max:number;unit:string}>}
   members:{uid:string;username:string;role:Role}[]; invite?:{code:string}
 }
@@ -21,7 +24,14 @@ export type Props = {v:View; post:Post}
 export type Room={id:string;kind:string;name:string}
 export type Lamp = {
   id:string; name:string; room:string; source:string; issue:string; level:number
+  kind:string; keys:string[]; values:Record<string,Value>; sampled:number|null; image:string
   power:boolean; brightness:number|null; temperature:number|null; last:{id:number;result:string}|null
 }
 export const locationName=(v:View,id:string)=>v.rooms.find(r=>r.id===id)?.name||(id==='whole'?'全屋':'未分配')
 export const places=(v:View)=>[...v.rooms,{name:'全屋',id:'whole',kind:''},{name:'未分配',id:'unassigned',kind:''}]
+export type Value=number|boolean|string
+export type Cap={name:string;default:Value;min:number;max:number;unit:string;options:string[]|null;mode:string}
+export const display=(cap:Cap,value?:Value)=>value==null?'暂无数据':typeof value==='boolean'?(value?'是':'否'):value+cap.unit
+export function local(v:View,stamp:number){
+  return new Date(stamp*1000).toLocaleString('sv-SE',{timeZone:v.home?.zone})
+}
