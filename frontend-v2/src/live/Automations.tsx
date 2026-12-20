@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {Clock3, Play, Plus, SlidersHorizontal, Thermometer, ShieldCheck, X} from 'lucide-react'
 import {request} from '../auth'
-import {local,display,locationName,type View,type Props,type Cap,type Condition,type Rule,type Value,type Action,type Lamp,type Saved} from './model'
+import {local,display,locationName,type View,type Props,type Cap,type Condition,type Rule,type Value,type Action,type Device,type Saved} from './model'
 
 const modes=['日常','夜晚','离家','度假']
 const modeCap:Cap={name:'模式',options:modes,default:'日常',min:0,max:0,unit:'',mode:'read'}
@@ -11,10 +11,10 @@ const icons={manual:Play,when:SlidersHorizontal,time:Clock3,event:Clock3,comfort
 const entries=['manual','when','time','comfort'] as const
 const weekdays=['一','二','三','四','五','六','日']
 const fullWeek=weekdays.map((_,i)=>i)
-const writable=(v:View,d:Lamp)=>d.keys.filter(k=>['write','action'].includes(v.caps[k].mode))
+const writable=(v:View,d:Device)=>d.keys.filter(k=>['write','action'].includes(v.caps[k].mode))
 const label=(v:View,id:string)=>id==='home'?'家庭':v.rooms.find(r=>r.id===id)?.name||v.devices.find(d=>d.id===id)?.name||'请选择'
 const cap=(v:View,key:string)=>key==='mode'?modeCap:v.caps[key]
-const sourceName=(v:View,d:Lamp)=>locationName(v,d.room)+' · '+d.name
+const sourceName=(v:View,d:Device)=>locationName(v,d.room)+' · '+d.name
 const condition=(source='home',key='mode',value:Value='日常',op='eq'):Condition=>({source,key,value,op})
 function blank(v:View,kind:Rule['kind']):Rule{
   const ac=v.devices.find(d=>d.kind==='airConditioner')
@@ -44,12 +44,20 @@ function templates(v:View){
 function phrase(v:View,r:Rule){
   function test(c:Condition){
     const a=cap(v,c.key)
-    return label(v,c.source)+a.name+ops[c.op]+display(a,c.value)+(['in','out'].includes(c.op)?' – '+c.upper+a.unit:'')
+    if(c.key==='people'&&c.value===0){
+      if(c.op==='eq')return '家里无人'
+      if(c.op==='gt')return '家里有人'
+    }
+    return label(v,c.source)+'的'+a.name+ops[c.op]+display(a,c.value)+(['in','out'].includes(c.op)?' – '+c.upper+a.unit:'')
   }
   const when=r.conditions.map(test).join(r.any?' 或 ':' 且 ')
   const time=r.countdown?'倒计时 '+r.countdown/60+' 分钟':(r.date||(r.days.length===7?'每天':'周'+r.days.map(i=>weekdays[i]).join('、')))+' '+r.at
   const start=r.kind==='time'?time:r.kind==='event'&&r.trigger?test(r.trigger)+'时':r.kind==='guard'?'全屋无人持续 3 分钟，检查门窗':r.kind==='manual'?'点按运行':''
-  const targets=r.actions.map(a=>label(v,a.device)+' '+Object.entries(a.values).map(([k,val])=>v.caps[k].name+(v.caps[k].mode==='action'?'':display(v.caps[k],val))).join('、'))
+  const targets=r.actions.map(a=>{
+    const prefix='power' in a.values?a.values.power?'打开':'关闭':'调节'
+    const changes=Object.entries(a.values).filter(([k])=>k!=='power').map(([k,val])=>v.caps[k].name+(v.caps[k].mode==='action'?'':'设为'+display(v.caps[k],val)))
+    return [prefix+label(v,a.device),...changes].join('，')
+  })
   if(r.mode)targets.push('进入'+r.mode+'模式')
   if(r.kind==='comfort')targets.push(label(v,r.ac)+' 维持 '+r.low+'–'+r.high+'℃')
   return [start,when&&'当'+when+(r.hold?'持续 '+r.hold/60+' 分钟':'')+'时',...targets].filter(Boolean).join('，')
@@ -57,7 +65,7 @@ function phrase(v:View,r:Rule){
 
 function ValueInput({c,value,set}:{c:Cap;value:Value;set:(n:Value)=>void}){
   if(c.options)return <select aria-label={c.name} value={String(value)} onChange={e=>set(e.target.value)}>{c.options.map(s=><option key={s}>{s}</option>)}</select>
-  if(typeof c.default==='boolean')return <select aria-label={c.name} value={String(value)} onChange={e=>set(e.target.value==='true')}><option value="true">是</option><option value="false">否</option></select>
+  if(typeof c.default==='boolean')return <select aria-label={c.name} value={String(value)} onChange={e=>set(e.target.value==='true')}><option value="true">{c.name==='电源'?'打开':'是'}</option><option value="false">{c.name==='电源'?'关闭':'否'}</option></select>
   return <label>{c.unit}<input aria-label={c.name} type="number" min={c.min} max={c.max} step={c.mode==='measure'?0.1:1} value={Number(value)} onChange={e=>set(+e.target.value)}/></label>
 }
 
@@ -70,7 +78,7 @@ function Predicate({v,c,change,remove}:{v:View;c:Condition;change:(c:Condition)=
       const [id,k]=e.target.value.split('/')
       change(condition(id,k,cap(v,k).default))
     }}>{sources.map(d=><optgroup key={d.id} label={d.name}>{d.keys.map(k=><option key={k} value={d.id+'/'+k}>{d.name} · {cap(v,k).name}</option>)}</optgroup>)}</select>
-    <select aria-label="比较方式" value={c.op} onChange={e=>change({...c,op:e.target.value,upper:c.upper??Math.min(a.max,Number(c.value)+3)})}>
+    <select aria-label="比较方式" value={c.op} onChange={e=>change({...c,op:e.target.value,upper:typeof c.value==='number'?c.upper??Math.min(a.max,c.value+3):undefined})}>
       {Object.entries(ops).slice(0,typeof a.default==='number'?8:2).map(([k,text])=><option key={k} value={k}>{text}</option>)}
     </select>
     <ValueInput c={a} value={c.value} set={value=>change({...c,value})}/>

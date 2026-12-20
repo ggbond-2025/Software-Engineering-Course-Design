@@ -1,0 +1,638 @@
+{
+  "version": 2,
+  "home": {
+    "name": "晴川里",
+    "city": "杭州",
+    "mode": "日常",
+    "cover": "暖阳",
+    "layout": false
+  },
+  "rooms": [
+    {
+      "id": "living",
+      "name": "客厅",
+      "kind": "客厅"
+    },
+    {
+      "id": "hall",
+      "name": "玄关",
+      "kind": "玄关"
+    },
+    {
+      "id": "bed",
+      "name": "主卧",
+      "kind": "卧室"
+    },
+    {
+      "id": "kitchen",
+      "name": "厨房",
+      "kind": "厨房"
+    }
+  ],
+  "devices": [
+    {
+      "id": "lamp",
+      "name": "客厅主灯",
+      "kind": "lamp",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hlamp"
+    },
+    {
+      "id": "floorLamp",
+      "name": "智能落地灯",
+      "kind": "floorLamp",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hfloorLamp"
+    },
+    {
+      "id": "airConditioner",
+      "name": "客厅空调",
+      "kind": "airConditioner",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hairConditioner"
+    },
+    {
+      "id": "climate",
+      "name": "温湿度传感器",
+      "kind": "climate",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hclimate"
+    },
+    {
+      "id": "lux",
+      "name": "窗边光照",
+      "kind": "lux",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hlux"
+    },
+    {
+      "id": "curtain",
+      "name": "电动窗帘窗纱",
+      "kind": "curtain",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hcurtain"
+    },
+    {
+      "id": "tv",
+      "name": "电视",
+      "kind": "tv",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "htv"
+    },
+    {
+      "id": "speaker",
+      "name": "智能音箱",
+      "kind": "speaker",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hspeaker"
+    },
+    {
+      "id": "purifier",
+      "name": "智能空气净化器",
+      "kind": "purifier",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hpurifier"
+    },
+    {
+      "id": "recliner",
+      "name": "电动躺椅",
+      "kind": "recliner",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hrecliner"
+    },
+    {
+      "id": "smartDoor",
+      "name": "入户门",
+      "kind": "smartDoor",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hsmartDoor"
+    },
+    {
+      "id": "contact",
+      "name": "玄关窗",
+      "kind": "contact",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hcontact"
+    },
+    {
+      "id": "smartLock",
+      "name": "侧门锁",
+      "kind": "smartLock",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hsmartLock"
+    },
+    {
+      "id": "camera",
+      "name": "玄关摄像头",
+      "kind": "camera",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hcamera"
+    },
+    {
+      "id": "robotVacuum",
+      "name": "智能扫地机器人",
+      "kind": "robotVacuum",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hrobotVacuum"
+    },
+    {
+      "id": "night",
+      "name": "智能小夜灯",
+      "kind": "night",
+      "room": "bed",
+      "source": "直接创建",
+      "hardware": "hnight"
+    },
+    {
+      "id": "readingLamp",
+      "name": "阅读灯",
+      "kind": "readingLamp",
+      "room": "bed",
+      "source": "直接创建",
+      "hardware": "hreadingLamp"
+    },
+    {
+      "id": "liftDesk",
+      "name": "电动升降桌",
+      "kind": "liftDesk",
+      "room": "bed",
+      "source": "直接创建",
+      "hardware": "hliftDesk"
+    },
+    {
+      "id": "riceCooker",
+      "name": "电饭煲",
+      "kind": "riceCooker",
+      "room": "kitchen",
+      "source": "直接创建",
+      "hardware": "hriceCooker"
+    },
+    {
+      "id": "fridge",
+      "name": "智能冰箱",
+      "kind": "fridge",
+      "room": "kitchen",
+      "source": "直接创建",
+      "hardware": "hfridge"
+    },
+    {
+      "id": "exhaustFan",
+      "name": "排风扇",
+      "kind": "exhaustFan",
+      "room": "kitchen",
+      "source": "直接创建",
+      "hardware": "hexhaustFan"
+    },
+    {
+      "id": "plug",
+      "name": "智能插座",
+      "kind": "plug",
+      "room": "kitchen",
+      "source": "直接创建",
+      "hardware": "hplug"
+    },
+    {
+      "id": "feeder",
+      "name": "智能宠物喂食器",
+      "kind": "feeder",
+      "room": "kitchen",
+      "source": "直接创建",
+      "hardware": "hfeeder"
+    },
+    {
+      "id": "people",
+      "name": "毫米波人数探测器",
+      "kind": "people",
+      "room": "whole",
+      "source": "直接创建",
+      "hardware": "hpeople"
+    }
+  ],
+  "gateway": {
+    "online": true,
+    "lights": [
+      {
+        "id": "hlamp",
+        "name": "客厅主灯",
+        "kind": "lamp",
+        "fault": "正常",
+        "state": {
+          "power": true
+        }
+      },
+      {
+        "id": "hfloorLamp",
+        "name": "智能落地灯",
+        "kind": "floorLamp",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hairConditioner",
+        "name": "客厅空调",
+        "kind": "airConditioner",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hclimate",
+        "name": "温湿度传感器",
+        "kind": "climate",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hlux",
+        "name": "窗边光照",
+        "kind": "lux",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hcurtain",
+        "name": "电动窗帘窗纱",
+        "kind": "curtain",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "htv",
+        "name": "电视",
+        "kind": "tv",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hspeaker",
+        "name": "智能音箱",
+        "kind": "speaker",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hpurifier",
+        "name": "智能空气净化器",
+        "kind": "purifier",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hrecliner",
+        "name": "电动躺椅",
+        "kind": "recliner",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hsmartDoor",
+        "name": "入户门",
+        "kind": "smartDoor",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hcontact",
+        "name": "玄关窗",
+        "kind": "contact",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hsmartLock",
+        "name": "侧门锁",
+        "kind": "smartLock",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hcamera",
+        "name": "玄关摄像头",
+        "kind": "camera",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hrobotVacuum",
+        "name": "智能扫地机器人",
+        "kind": "robotVacuum",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hnight",
+        "name": "智能小夜灯",
+        "kind": "night",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hreadingLamp",
+        "name": "阅读灯",
+        "kind": "readingLamp",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hliftDesk",
+        "name": "电动升降桌",
+        "kind": "liftDesk",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hriceCooker",
+        "name": "电饭煲",
+        "kind": "riceCooker",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hfridge",
+        "name": "智能冰箱",
+        "kind": "fridge",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hexhaustFan",
+        "name": "排风扇",
+        "kind": "exhaustFan",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hplug",
+        "name": "智能插座",
+        "kind": "plug",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hfeeder",
+        "name": "智能宠物喂食器",
+        "kind": "feeder",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hpeople",
+        "name": "毫米波人数探测器",
+        "kind": "people",
+        "fault": "正常",
+        "state": {}
+      }
+    ]
+  },
+  "members": [
+    {
+      "username": "admin",
+      "role": "owner",
+      "grants": {}
+    },
+    {
+      "username": "member",
+      "role": "member",
+      "grants": {
+        "smartDoor": 1,
+        "smartLock": 0
+      }
+    }
+  ],
+  "simulation": {
+    "stamp": 1797762600.0,
+    "speed": 1,
+    "people": 0,
+    "outdoor": 29,
+    "humidity": 60,
+    "weather": "晴",
+    "climate": [
+      {
+        "room": "living",
+        "air": 26,
+        "humidity": 55
+      },
+      {
+        "room": "hall",
+        "air": 26,
+        "humidity": 55
+      },
+      {
+        "room": "bed",
+        "air": 26,
+        "humidity": 55
+      },
+      {
+        "room": "kitchen",
+        "air": 26,
+        "humidity": 55
+      }
+    ]
+  },
+  "rules": [
+    {
+      "rule": {
+        "name": "观影",
+        "kind": "manual",
+        "actions": [
+          {
+            "device": "lamp",
+            "values": {
+              "power": true,
+              "brightness": 18,
+              "kelvin": 3000
+            }
+          },
+          {
+            "device": "curtain",
+            "values": {
+              "curtain": 0
+            }
+          },
+          {
+            "device": "tv",
+            "values": {
+              "power": true,
+              "volume": 20
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "晚安",
+        "kind": "manual",
+        "mode": "夜晚",
+        "actions": [
+          {
+            "device": "lamp",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "tv",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "night",
+            "values": {
+              "power": true,
+              "brightness": 12
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "回家",
+        "kind": "event",
+        "trigger": {
+          "source": "people",
+          "key": "people",
+          "op": "gt",
+          "value": 0
+        },
+        "mode": "日常",
+        "actions": [
+          {
+            "device": "floorLamp",
+            "values": {
+              "power": true,
+              "brightness": 65
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "舒适温控",
+        "kind": "comfort",
+        "sensor": "living",
+        "ac": "airConditioner",
+        "conditions": [
+          {
+            "source": "people",
+            "key": "people",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "low": 22,
+        "high": 26
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "离家守护",
+        "kind": "guard",
+        "trigger": {
+          "source": "people",
+          "key": "people",
+          "op": "eq",
+          "value": 0
+        },
+        "mode": "离家",
+        "actions": [
+          {
+            "device": "tv",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "lamp",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "floorLamp",
+            "values": {
+              "power": false
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "天暗开灯",
+        "kind": "when",
+        "conditions": [
+          {
+            "source": "lux",
+            "key": "lux",
+            "op": "lt",
+            "value": 100
+          },
+          {
+            "source": "people",
+            "key": "people",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "actions": [
+          {
+            "device": "lamp",
+            "values": {
+              "power": true,
+              "brightness": 70
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "晚间合帘",
+        "kind": "time",
+        "at": "20:00",
+        "conditions": [
+          {
+            "source": "people",
+            "key": "people",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "wait": 600,
+        "actions": [
+          {
+            "device": "curtain",
+            "values": {
+              "curtain": 0
+            }
+          }
+        ]
+      },
+      "enabled": true
+    }
+  ]
+}

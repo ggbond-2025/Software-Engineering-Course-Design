@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Thermometer, Scan, Lock, Fan, Plug, Lightbulb, Plus, Power, Radio } from 'lucide-react'
+import { Camera, Thermometer, Scan, Lock, Fan, Plug, Lightbulb, Plus, Power, Radio, AirVent,
+  Users, PanelsLeftRight, DoorClosed, Sun, Wind, Tv, Speaker, Bot, Sofa, Refrigerator,
+  CookingPot, PawPrint, Monitor, Blinds, LampFloor, LampDesk, Moon, type LucideIcon } from 'lucide-react'
 import { RoomIcon } from './Rooms'
 import { request } from '../auth'
-import { display, local, type View, places, locationName, type Props, type Lamp, type Post } from './model'
+import { display, local, type View, places, locationName, type Props, type Device, type Post } from './model'
 
+const symbols:Record<string,LucideIcon>={
+  lamp:Lightbulb,floorLamp:LampFloor,readingLamp:LampDesk,night:Moon,
+  camera:Camera,people:Users,airConditioner:AirVent,climate:Thermometer,lux:Sun,
+  contact:PanelsLeftRight,smartDoor:DoorClosed,smartLock:Lock,purifier:Wind,exhaustFan:Fan,
+  tv:Tv,speaker:Speaker,plug:Plug,robotVacuum:Bot,recliner:Sofa,liftDesk:Monitor,curtain:Blinds,
+  riceCooker:CookingPot,fridge:Refrigerator,feeder:PawPrint,
+}
 type Nav={show:(name:string)=>void}
 export function Gateway({v,post}:Props){
   return <section className="paper stack"><h2>家庭网关</h2>
@@ -15,7 +24,7 @@ export function Gateway({v,post}:Props){
   </section>
 }
 
-export function AddDevice({v,post,d,close}:Props & {d?:Lamp;close:()=>void}){
+export function AddDevice({v,post,d,close}:Props & {d?:Device;close:()=>void}){
   const [hardware,select]=useState(v.available[0]?.id||'')
   const [busy,set]=useState(false)
   const [id]=useState(()=>crypto.randomUUID())
@@ -48,7 +57,7 @@ export function AddDevice({v,post,d,close}:Props & {d?:Lamp;close:()=>void}){
   </form>
 }
 
-function useControl(d:Lamp,post:Post){
+function useControl(d:Device,post:Post){
   const [waiting,set]=useState(false)
   const busy=waiting||d.last?.result==='处理中'
   async function control(values:object){
@@ -61,16 +70,17 @@ function useControl(d:Lamp,post:Post){
   return {status,control,disabled:!!d.issue||busy||d.level!==2}
 }
 
-function Photo({v,d}:{v:View;d:Lamp}){
+function Photo({v,d}:{v:View;d:Device}){
   return d.image?<figure><img className="rounded-xl w-full" src={'/api/homes/'+v.houseId+'/devices/'+d.id+'/image?file='+encodeURIComponent(d.image)} alt={d.name}/><small>演示图片</small></figure>:<small>暂无画面</small>
 }
 
-function Tile({v,d,post,open}:{v:View;d:Lamp;post:Post;open:()=>void}){
+function Tile({v,d,post,open}:{v:View;d:Device;post:Post;open:()=>void}){
   const {status,control,disabled}=useControl(d,post)
   const power=d.keys.includes('power')
-  const Icon=d.kind==='camera'?Camera:d.kind==='airConditioner'?Fan:d.keys.includes('locked')?Lock:d.keys.includes('brightness')?Lightbulb:d.kind==='climate'?Thermometer:power?Plug:Scan
+  const Icon=symbols[d.kind]||Scan
   const key=d.keys[0]
-  const hint=power?status:d.issue||(!key||key==='lux'?v.catalog[d.kind].name:v.caps[key].name+' '+display(v.caps[key],d.values[key]))
+  const text=d.kind==='people'?'全屋人数探测':!key||key==='lux'?v.catalog[d.kind].name:v.caps[key].name+' '+display(v.caps[key],d.values[key])
+  const hint=power?status+(d.kind==='airConditioner'&&status==='已开启'?' · '+d.values.acMode+' '+d.values.target+'℃':''):d.issue||text
   const timer=useRef(0)
   function cancel(){clearTimeout(timer.current)}
   return <article className={'lightTile '+(d.power&&!d.issue?'lit':'')}>
@@ -84,10 +94,26 @@ function Tile({v,d,post,open}:{v:View;d:Lamp;post:Post;open:()=>void}){
   </article>
 }
 
+function Climate({v}:{v:View}){
+  const measures=['air','humidity'].map(k=>{
+    const rows=v.rooms.flatMap(r=>{
+      const m=v.environment[r.id]?.[k]
+      return m?.value==null?[]:[{name:r.name,value:m.value}]
+    })
+    if(!rows.length)return null
+    const values=rows.map(x=>x.value),lo=Math.min(...values),hi=Math.max(...values)
+    return <details key={k}><summary>{v.caps[k].name}　<b>{lo===hi?lo:lo+' – '+hi}{v.caps[k].unit}</b></summary>
+      {rows.map(r=><small key={r.name}>{r.name} · {display(v.caps[k],r.value)}</small>)}
+    </details>
+  })
+  return measures.some(Boolean)?<div className="flex gap-5 flex-wrap mt-4">{measures}</div>:null
+}
+
 export function Overview({v,post,show}:Props & Nav){
   const manage=v.role!=='member'
   return <>
     <small className="mt-4">家庭时间 · {local(v,v.clock.stamp)} · {v.clock.speed?v.clock.speed+'×':'已暂停'} · {v.clock.weather}</small>
+    <Climate v={v}/>
     {manage&&<div className="row mt-6"><button className="soft" onClick={()=>show('添加房间')}>添加房间</button>
       <button className="accent flex items-center gap-1" onClick={()=>show('添加设备')}><Plus size={18}/>添加设备</button></div>}
     {!v.rooms.length&&!v.devices.length&&<p className="hint">{manage?'欢迎回家。添加第一个房间，或者直接接入一盏灯。':'暂无可见设备'}</p>}
@@ -110,7 +136,7 @@ export function Overview({v,post,show}:Props & Nav){
   </>
 }
 
-export function Detail({v,d,post,show}:Props & Nav & {d:Lamp}){
+export function Detail({v,d,post,show}:Props & Nav & {d:Device}){
   const {status,control,disabled}=useControl(d,post)
   return <div className="stack">
     <small>{locationName(v,d.room)} · 虚拟 · {d.source} · {v.catalog[d.kind].name}</small>
@@ -135,7 +161,7 @@ export function Detail({v,d,post,show}:Props & Nav & {d:Lamp}){
   </div>
 }
 
-function Trend({d,v}:{d:Lamp;v:View}){
+function Trend({d,v}:{d:Device;v:View}){
   const [rows,set]=useState<Record<string,number>[]>([])
   useEffect(()=>{
     let active=true

@@ -39,6 +39,8 @@ export function Packages({v,post}:Props){
     }}/></label>
   }
   return <div className="stack">
+    <button className="soft" disabled={busy} onClick={async()=>{set(true);await post('demo/phase4');set(false)}}>新建演示家庭「晴川里」</button>
+    <small>包含 24 台模拟设备和 7 条规则，保留原有家庭。</small>
     {upload('导入家庭 JSON')}
     {h&&owner&&<button className="soft" disabled={busy} onClick={save}>导出家庭 JSON</button>}
     {h?.demo===1&&owner&&upload('重载当前演示家庭',true)}

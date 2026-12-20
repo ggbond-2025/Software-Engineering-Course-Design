@@ -12,17 +12,16 @@ export type View = {
   pending?:{username:string;role:Role}[]
   grants:Record<string,Record<string,number>>
   logs:Entry[]; reports:Report[]; rules:Saved[]
-  devices:Lamp[]; gateway:{id:string;online:boolean}|null; available:{id:string;name:string;kind:string}[]
+  devices:Device[]; gateway:{id:string;online:boolean}|null; available:{id:string;name:string;kind:string}[]
   caps:Record<string,Cap>; catalog:Record<string,{name:string;keys:string[];level:number}>
   images:string[]; clock:{stamp:number;speed:number;weather:string}
   environment:Record<string,Record<string,{value:number|null;values:number[];sources:string[]}>>
-  definition:{name:string;capabilities:Record<string,{name:string;min:number;max:number;unit:string}>}
   members:{uid:string;username:string;role:Role}[]; invite?:{code:string}
 }
 export type Post = (path:string, data?:object)=>Promise<boolean>
 export type Props = {v:View; post:Post}
 export type Room={id:string;kind:string;name:string}
-export type Lamp = {
+export type Device = {
   id:string; name:string; room:string; source:string; issue:string; level:number
   kind:string; keys:string[]; values:Record<string,Value>; sampled:number|null; image:string
   power:boolean; brightness:number|null; temperature:number|null; last:{id:number;result:string}|null

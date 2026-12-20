@@ -235,3 +235,11 @@ def seed_demo():
         second = create_home(db, other, Home(name="湖滨公寓"), True)
         db.execute("UPDATE users SET last_home=? WHERE username IN ('admin','member') AND last_home IS NULL", (home,))
         db.execute("UPDATE users SET last_home=? WHERE id=? AND last_home IS NULL", (second, other))
+
+
+@router.post("/demo/phase4")
+def phase4(request:Request):
+    data=Package.model_validate_json((ROOT/"examples/phase4-home.json").read_bytes())
+    with transaction() as db:
+        user=identity(db,request)
+        return choose(db,request,user,restore(db,user,data))

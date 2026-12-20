@@ -151,10 +151,19 @@ def plan(ctx,rid,r,s):
     prev=s.get("prev")
     edge=s.get("event") is False and event is True
     s.update(prev=ready,event=event)
-    held=overrides(ctx,r,s,event if r.trigger else ready)
+    active=event if r.trigger else ready
+    if r.kind=="comfort" and r.takeover=="clear":
+        temp=ctx.read(r.sensor,"air")
+        if temp is not None and r.low<=temp<=r.high:
+            active=False
+    held=overrides(ctx,r,s,active)
     actions=r.actions
     title="条件满足"
     if r.kind=="time" or r.kind=="event":
+        if r.trigger and r.trigger.key=="people" and not event and "waiting" in s:
+            s.pop("waiting")
+            record(ctx,rid,r,"人员状态已变，已跳过",checks)
+            return
         fired=due(ctx,r,s) if r.kind=="time" else edge
         if fired:
             if s.pop("skip",False):
@@ -180,7 +189,7 @@ def plan(ctx,rid,r,s):
         if ready is not True:
             s.pop("since",None)
             return
-        if prev is False:
+        if prev is False or (r.hold and jumped):
             s["since"]=now
         if "since" not in s or now-s["since"]<r.hold:
             return
@@ -203,7 +212,11 @@ def plan(ctx,rid,r,s):
                 record(ctx,rid,r,"守护提醒" if issues else "守护异常已解除",checks+issues)
             return
         s["guard"]=issues
-        checks+=["全屋连续 3 分钟无人",*issues,"保留未勾选设备及门锁原状态"]
+        kept=[d["name"] for d in ctx.devices.values()
+              if "power" in d["keys"] and d["id"] not in r.targets()]
+        checks+=["全屋连续 3 分钟无人",*issues,"门锁仅检查，不操作"]
+        if kept:
+            checks.append("保留设备 · "+"、".join(kept))
         title="守护开始"+(" · 请检查门窗" if issues else "")
     elif r.kind=="comfort":
         actions=comfort(ctx,r,s,ready,checks)
@@ -220,7 +233,7 @@ def plan(ctx,rid,r,s):
         title="调至舒适区" if actions[0].values["power"] else "结束调节"
     else:
         return
-    if r.kind!="comfort" and time()-s.get("last",0)<2:
+    if r.kind in ("event","when") and time()-s.get("last",0)<2:
         record(ctx,rid,r,"防止循环 · 本轮已跳过",checks)
         return
     s["last"]=time()

@@ -133,6 +133,10 @@ def populate(db,v):
             continue
         allowed=admin or r.allowed(devices)
         status="守护中" if "guard" in s else "等待条件" if s.get("waiting") else "人工接管" if s.get("held") else "调节中" if s.get("cycle") else ""
+        if admin and s.get("guard"):
+            status+=" · "+"、".join(s["guard"])
+        if admin and s.get("conflict"):
+            status="冲突暂停，等待温区恢复"
         v["rules"].append(dict(id=row["id"],name=r.name,enabled=bool(row["enabled"]),
             rule=r.model_dump() if allowed else None,skip=bool(s.get("skip")),status=status,due=s.get("due")))
     v["reports"]=reports(db,home) if admin else []

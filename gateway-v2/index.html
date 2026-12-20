@@ -80,7 +80,7 @@ function card(g,data){
    const v=s[k],c=data.caps[k],edit=x=>act(url,{[k]:x})
    if(k==='people'||c.mode==='read')continue
    if(c.mode==='action')a.append(button(c.name,()=>edit(true)))
-   else if(typeof v==='boolean')a.append(button(k==='power'?(v?'已开 · 关灯':'已关 · 开灯'):c.name+(v?' · 是':' · 否'),()=>edit(!v),v?'on':''))
+   else if(typeof v==='boolean')a.append(button(k==='power'?(l.kind==='lamp'||'brightness' in s?(v?'已开 · 关灯':'已关 · 开灯'):(v?'已开 · 关闭':'已关 · 打开')):c.name+(v?' · 是':' · 否'),()=>edit(!v),v?'on':''))
    else if(k==='air'||k==='humidity')a.append(field(c.name+'偏差',+(v-c.default).toFixed(1),null,x=>edit(+(x+c.default).toFixed(1)),-30,30,.1))
    else a.append(field(c.name+c.unit,v,c.options,edit,c.min,c.max))
   }
