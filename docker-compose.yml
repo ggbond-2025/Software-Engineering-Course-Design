@@ -13,6 +13,13 @@ services:
     ports:
       - "127.0.0.1:${SMART_HOME_PORT:-8000}:8000"
 
+  frontend-v2:
+    build: ./frontend-v2
+    depends_on:
+      - web
+    ports:
+      - "127.0.0.1:${SMART_HOME_V2_PORT:-8001}:80"
+
   gateway:
     <<: *app
     depends_on:
