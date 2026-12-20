@@ -1,3 +1,4 @@
+from rules import require_unused
 import json
 from typing import Annotated
 from fastapi import APIRouter, Request
@@ -102,6 +103,7 @@ def remove(request: Request, home: str, did: str):
     with transaction() as db:
         user = access(db, request, home, True)
         dev = get_device(db, home, did)
+        require_unused(db,home,did)
         db.execute("UPDATE devices SET removed=1,hardware=NULL WHERE id=?", (did,))
         db.execute("UPDATE events SET result='已取消' WHERE device=? AND result=?", (did, PENDING))
         log(db, dev, user["username"], "移出家庭")

@@ -1,3 +1,4 @@
+from rules import require_unused
 from fastapi import APIRouter, Request
 from pydantic import Field
 from base import Input, require
@@ -43,6 +44,7 @@ def edit(request: Request, home: str, room: str, data: Room):
 def remove(request: Request, home: str, room: str):
     with transaction() as db:
         access(db, request, home, True)
+        require_unused(db,home,room)
         require(db.execute("DELETE FROM rooms WHERE home=? AND id=?", (home, room)).rowcount, "房间不存在")
         db.execute("UPDATE devices SET room='unassigned' WHERE home=? AND room=?", (home, room))
     return {"ok": True}

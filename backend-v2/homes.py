@@ -1,3 +1,4 @@
+import automation
 import permissions
 import devices
 import members
@@ -82,6 +83,7 @@ def snapshot(db, request):
         devices.populate(db, view)
         view["members"] = members.list_members(db, home)
         permissions.history(db, view)
+        automation.populate(db,view)
         if view["role"] != "member":
             view["pending"] = db.rows("SELECT username,role FROM pending_members WHERE home=?", home)
             view["invite"] = db.one("SELECT code FROM invites WHERE home=? AND expires>?", home, time())

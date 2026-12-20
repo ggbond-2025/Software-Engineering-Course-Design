@@ -48,7 +48,7 @@ def history(db, view):
     if admin:
         view["grants"] = {m["uid"]: levels(db, home, m["uid"])
                           for m in view["members"] if m["role"] == "member"}
-    view["logs"] = db.rows("""SELECT e.id,e.device,e.name,e.actor,e.action,e.result,e.created
+    view["logs"] = db.rows("""SELECT e.id,e.device,e.name,e.actor,e.action,e.result,e.created,e.stamp,e.run
         FROM events e JOIN devices d ON d.id=e.device LEFT JOIN grants g ON g.device=e.device AND g.uid=?
         WHERE e.home=? AND (? OR (coalesce(g.level,CASE WHEN d.kind IN ('camera','people') THEN 0 ELSE 2 END)>0 AND e.action NOT LIKE '授权 · %'))
         ORDER BY e.id DESC LIMIT 200""", view["uid"], home, admin)

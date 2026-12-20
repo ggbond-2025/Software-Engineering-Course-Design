@@ -1,4 +1,7 @@
-"""Version 1 portable household snapshots. No local identities or secrets are trusted."""
+"""Portable household snapshots. No local identities or secrets are trusted."""
+from automation import put
+from engine import Context
+from rules import Rule
 import json
 from typing import Literal, Annotated
 from fastapi import APIRouter, Request
@@ -11,7 +14,7 @@ from homes import Home, create_home, choose
 from members import list_members
 from rooms import Room, validate_room
 from station import make_gateway
-from catalog import initial, valid, CAPS, save_state
+from catalog import TYPES, initial, valid, CAPS, save_state
 from environment import setup
 
 router = APIRouter(prefix="/api")
@@ -67,7 +70,13 @@ class World(Input):
     climate:list[Climate]
 
 
+class SavedRule(Input):
+    rule: Rule
+    enabled: StrictBool=True
+
+
 class Package(Input):
+    rules: list[SavedRule]=[]
     version: Literal[1,2]
     simulation: World | None=None
     home: Home
@@ -99,7 +108,9 @@ def export(db, home):
     world=db.one("SELECT stamp,speed,outdoor,humidity,weather,people FROM simulation WHERE home=?",home)
     if world:
         world["climate"]=db.rows("SELECT c.* FROM climate c JOIN rooms r ON r.id=c.room WHERE r.home=?",home)
-    return Package(version=2,simulation=world, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
+    rules=[SavedRule(rule=Rule.model_validate_json(r["spec"]),enabled=bool(r["enabled"]))
+           for r in db.rows("SELECT * FROM rules WHERE home=?",home)]
+    return Package(version=2,rules=rules,simulation=world, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
 
 
 def restore(db, user, data, replace=None, seed=False):
@@ -150,10 +161,27 @@ def restore(db, user, data, replace=None, seed=False):
         db.execute("INSERT INTO devices VALUES(?,?,?,?,?,?,0,?,?,?)",
                    (devices[d.id],home,hid,d.name,rooms[d.room],d.source,ident(),d.kind,d.image))
     require(sum(m.role == "owner" for m in data.members) == 1, "家庭必须恰有一位所有者")
+    if data.rules:
+        refs={**rooms,**devices,"home":"home"}
+        require(len(refs)==len(rooms)+len(devices)+1,"设备和房间编号冲突")
+        ctx=Context(db,home)
+        for item in data.rules:
+            r=item.rule.model_copy(deep=True)
+            for c in r.operands():
+                c.source=refs.get(c.source,"")
+            for a in r.actions:
+                a.device=devices.get(a.device,"")
+            if r.ac:
+                r.ac=devices.get(r.ac,"")
+            if r.sensor:
+                r.sensor=refs.get(r.sensor,"")
+            put(db,ctx,r,enabled=item.enabled)
+    limits={d.id:max(1,TYPES[d.kind]["level"]) for d in data.devices}
     seen = set()
     for m in data.members:
         key = m.username.casefold()
         require(key not in seen and m.grants.keys() <= devices.keys(), "成员或授权引用有误")
+        require(all(v<=limits[k] for k,v in m.grants.items()),"只读设备不可授权控制")
         seen.add(key)
         if m.role == "owner" or key == user["username"].casefold():
             continue

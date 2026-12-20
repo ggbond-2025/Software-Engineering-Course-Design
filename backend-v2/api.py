@@ -2,6 +2,8 @@ import asyncio
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
+import automation
+import engine
 import accounts
 import homes
 import packages
@@ -13,6 +15,7 @@ from base import service
 def sweep():
     with transaction() as db:
         expire(db)
+        engine.advance(db)
 
 
 async def clock():
@@ -35,7 +38,7 @@ async def lifespan(app):
 
 
 app = service("家庭服务", lifespan)
-for module in (accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions, packages):
+for module in (automation, accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions, packages):
     app.include_router(module.router)
 
 

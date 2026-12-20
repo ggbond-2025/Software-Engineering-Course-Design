@@ -11,7 +11,7 @@ export type View = {
   rooms:Room[]; kinds:string[]
   pending?:{username:string;role:Role}[]
   grants:Record<string,Record<string,number>>
-  logs:{id:number;name:string;device:string;actor:string;created:number;action:string;result:string}[]
+  logs:Entry[]; reports:Report[]; rules:Saved[]
   devices:Lamp[]; gateway:{id:string;online:boolean}|null; available:{id:string;name:string;kind:string}[]
   caps:Record<string,Cap>; catalog:Record<string,{name:string;keys:string[];level:number}>
   images:string[]; clock:{stamp:number;speed:number;weather:string}
@@ -35,3 +35,15 @@ export const display=(cap:Cap,value?:Value)=>value==null?'暂无数据':typeof v
 export function local(v:View,stamp:number){
   return new Date(stamp*1000).toLocaleString('sv-SE',{timeZone:v.home?.zone})
 }
+export type Entry={id:number;name:string;device:string;actor:string;stamp:number;action:string;result:string;run?:number}
+export type Report={id:number;rule:string;name:string;actor:string;stamp:number;summary:string;checks:string[];issues:string[];events:Entry[];result:string}
+export type Condition={source:string;key:string;op:string;value:Value;upper?:number}
+export type Action={device:string;values:Record<string,Value>}
+export type Rule={
+  name:string; kind:'manual'|'when'|'time'|'event'|'comfort'|'guard'
+  trigger?:Condition; conditions:Condition[]; any:boolean; hold:number; wait:number
+  at:string; date:string; days:number[]; countdown:number
+  actions:Action[]; mode:string|null; priority:number; takeover:'hour'|'clear'
+  ac:string; sensor:string; low:number; high:number
+}
+export type Saved={id:string;name:string;enabled:boolean;rule:Rule|null;skip:boolean;status:string;due?:number}
