@@ -1,3 +1,6 @@
+import { Packages } from "./Packages"
+import { Permissions, Logs } from "./Permissions"
+import { AddDevice, Detail, Overview, Gateway } from './Devices'
 import { Members } from './Members'
 import { RoomIcon, RoomForm } from './Rooms'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -28,9 +31,23 @@ export function Live() {
   },[load])
   useEffect(()=>{
     if(!v)return
-    const t=setInterval(load,3000)
-    return ()=>clearInterval(t)
-  },[!!v,load])
+    let alive=true, timer=0, ws:WebSocket
+    function connect(){
+      ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/state')
+      ws.onmessage=e=>{
+        if(!alive)return
+        const data=JSON.parse(e.data)
+        if(data.uid!==v?.uid||data.houseId!==v?.houseId){load();return}
+        set(data)
+      }
+      ws.onclose=()=>{
+        if(alive){load();timer=window.setTimeout(connect,1800)}
+      }
+    }
+    connect()
+    window.addEventListener('focus',load)
+    return ()=>{alive=false;clearTimeout(timer);ws.close();window.removeEventListener('focus',load)}
+  },[v?.uid,v?.houseId,load])
   const post:Post=async(path,data={})=>{
     fail('')
     try{
@@ -53,6 +70,7 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
   const [roomId,room]=useState('')
   const [panel,show]=useState('')
   const close=()=>{clear();show('')}
+  const target=v.devices?.find(d=>d.id===panel.split('/')[1])
   const h=v.home
   const manage=v.role!=='member'
   const here:Post=(path,data)=>post('homes/'+v.houseId+'/'+path,data)
@@ -64,6 +82,7 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
       {a.houseId===v.houseId?'当前':'切换'}</button>)}
     <button className="accent" onClick={()=>show('创建家庭')}>创建家庭</button>
     <button className="soft" onClick={()=>show('加入家庭')}>凭邀请码加入家庭</button>
+    <Packages v={v} post={post}/>
     <button className="soft" onClick={()=>post('logout')}>退出登录</button>
   </div>
   return <div className={'live shell '+(fold?'collapsed':'')}>
@@ -82,25 +101,28 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
         <section className={'welcome '+(h.cover==='暮色'?'evening':h.cover==='松林'?'forest':'')}>
           <h2>{h.name}</h2><p className="mt-3">{h.city||'我的家'} · {h.mode}模式</p>
         </section>
-        <section className="paper stack mt-6"><div className="row"><h2>我的房间</h2>{manage&&<button className="soft" onClick={()=>show('添加房间')}>添加房间</button>}</div>
-          {!v.rooms.length&&<p>还没有房间，可以先添加一个客厅。</p>}
-          {v.rooms.map(r=><div key={r.id} className="row"><RoomIcon kind={r.kind}/><span className="grow">{r.name}</span><small>暂无设备</small></div>)}</section>
-      </>:tab==='设置'?<div className="stack mt-6">
+        <Overview v={v} post={here} show={show}/>
+      </>:tab==="日志"?<Logs v={v} show={show}/>:tab==="设置"?<div className="stack mt-6">
         <section className="paper stack"><div className="row"><h2>{h.name}</h2>{manage&&<button className="soft" onClick={()=>show('家庭资料')}>编辑资料</button>}</div>
           <p>{h.city||'未设置城市'} · {h.zone} · {h.mode}模式 · 户型{h.layout?'开启':'关闭'}</p>
           <small>{h.creator} 创建于 {new Date(h.created*1000).toLocaleDateString()}</small></section>
         <section className="paper stack"><div className="row"><h2>房间管理</h2>{manage&&<button className="soft" onClick={()=>show('添加房间')}>添加房间</button>}</div>
           {v.rooms.map(r=><div className="row" key={r.id}><RoomIcon kind={r.kind}/><span className="grow">{r.name}</span><small>{r.kind}</small>
           {manage&&<button className="soft" onClick={()=>{room(r.id);show('编辑房间')}}>编辑</button>}</div>)}</section>
+        {manage&&<Gateway v={v} post={here}/>}
         <Members v={v} post={here}/>
+        {manage&&<Permissions v={v} post={here}/>}
         <section className="paper stack"><h2>我的家庭</h2>{accounts}</section>
       </div>:<p className="hint">{tab}将在后续阶段开放</p>}
     </div></main></>:<main className="access stack">
       <section className="welcome"><h2>欢迎，{v.username}</h2><p>从一个家开始</p></section>
       <section className="paper stack">{!panel&&warning}{accounts}</section>
     </main>}
-    {panel&&<Modal title={panel} close={close}>
-      {panel==='我的家庭'?accounts:
+    {panel&&<Modal key={panel} title={panel.startsWith('详情/')?target?.name||'设备不可用':panel.startsWith('编辑/')?'编辑设备':panel} close={close}>
+      {panel.includes('/')&&!target?<p>设备已移除或不再可见</p>:
+      panel.startsWith('详情/')&&target?<Detail v={v} post={here} d={target} show={show}/>:
+      panel==='添加设备'||panel.startsWith('编辑/')?<AddDevice v={v} post={here} d={target} close={close}/>:
+      panel==='我的家庭'?accounts:
       panel==='加入家庭'?<form className="stack" onSubmit={async e=>{e.preventDefault();if(await post('join',{code:new FormData(e.currentTarget).get('code')}))close()}}>
         <label>家庭邀请码<input name="code" required/></label><button className="accent">加入家庭</button></form>:
       panel.endsWith('房间')?<RoomForm v={v} post={here} close={close} r={panel==='编辑房间'?v.rooms.find(r=>r.id===roomId):undefined}/>:

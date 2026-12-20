@@ -1,3 +1,5 @@
+import permissions
+import devices
 import members
 import rooms
 from time import time
@@ -23,6 +25,8 @@ class Home(Input):
     @model_validator(mode="after")
     def valid_zone(self):
         try:
+            if self.zone.startswith(("posix/", "right/")) or self.zone in ("localtime", "posixrules"):
+                raise ValueError("时区无效")
             ZoneInfo(self.zone)
         except (ZoneInfoNotFoundError, ValueError):
             if self.zone not in ("Asia/Shanghai", "UTC"):
@@ -36,8 +40,8 @@ def choose(db, request, user, home):
     return session(db, dict(user, home=home))
 
 
-def create_home(db, uid, data, demo=False):
-    home = ident()
+def create_home(db, uid, data, demo=False, home=None):
+    home = home or ident()
     db.execute("INSERT INTO homes VALUES(?,?,?,?,?,?,?,?,?,?)",
                (home, data.name, uid, data.city, data.zone, data.cover, data.mode, data.layout, time(), demo))
     db.execute("INSERT INTO members VALUES(?,?,1)", (home, uid))
@@ -73,8 +77,11 @@ def snapshot(db, request):
     view = session(db, user)
     home = view["houseId"]
     if home:
+        devices.populate(db, view)
         view["members"] = members.list_members(db, home)
+        permissions.history(db, view)
         if view["role"] != "member":
+            view["pending"] = db.rows("SELECT username,role FROM pending_members WHERE home=?", home)
             view["invite"] = db.one("SELECT code FROM invites WHERE home=? AND expires>?", home, time())
         view["kinds"] = rooms.KINDS
         view["rooms"] = db.rows("SELECT * FROM rooms WHERE home=? ORDER BY rowid", home)

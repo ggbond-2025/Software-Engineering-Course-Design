@@ -1,13 +1,67 @@
+import asyncio
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
+from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 import accounts
-from db import migrate
+import homes
+import packages
+from db import migrate, transaction
+from station import expire
 from base import service
 
-migrate()
-accounts.samples()
-app = service("家庭服务")
-app.include_router(accounts.router)
 
-import homes
-app.include_router(homes.router)
-app.include_router(homes.rooms.router)
-app.include_router(homes.members.router)
+def sweep():
+    with transaction() as db:
+        expire(db)
+
+
+async def clock():
+    while True:
+        await asyncio.sleep(.5)
+        await asyncio.to_thread(sweep)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    migrate()
+    accounts.samples()
+    packages.seed_demo()
+    task = asyncio.create_task(clock())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+app = service("家庭服务", lifespan)
+for module in (accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions, packages):
+    app.include_router(module.router)
+
+
+def read_state(ws):
+    with transaction(False) as db:
+        return homes.snapshot(db, ws)
+
+
+@app.websocket("/ws/state")
+async def stream(ws: WebSocket):
+    origin = ws.headers.get("origin")
+    if origin and urlsplit(origin).netloc != ws.headers["host"]:
+        return await ws.close(1008)
+    await ws.accept()
+    last = None
+    try:
+        while True:
+            data = await asyncio.to_thread(read_state, ws)
+            if last != data:
+                await ws.send_json(data)
+                last = data
+            try:
+                await asyncio.wait_for(ws.receive_text(), .3)
+            except asyncio.TimeoutError:
+                pass
+    except HTTPException:
+        await ws.close(1008)
+    except WebSocketDisconnect:
+        pass
