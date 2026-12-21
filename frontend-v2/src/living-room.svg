@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 210" fill="none">
+ <style>#evening { opacity: 0 } #evening:target { opacity: 1 }</style>
+ <defs>
+  <linearGradient id="fade"><stop stop-color="#fff3df"/><stop offset="1" stop-color="#fff3df" stop-opacity="0"/></linearGradient>
+  <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#59669d"/><stop offset=".82" stop-color="#ecaba0"/></linearGradient>
+  <linearGradient id="wall"><stop stop-color="#fff3df"/><stop offset=".75" stop-color="#f7dcb6"/><stop offset="1" stop-color="#e7bb91"/></linearGradient>
+  <linearGradient id="sofa" x2="0" y2="1"><stop stop-color="#ffbd79"/><stop offset="1" stop-color="#df7740"/></linearGradient>
+  <linearGradient id="seat" x2="0" y2="1"><stop stop-color="#ffd99a"/><stop offset=".44" stop-color="#ffc07d"/><stop offset="1" stop-color="#f2a467"/></linearGradient>
+  <linearGradient id="window" x2="0" y2="1"><stop stop-color="#ffd389"/><stop offset=".7" stop-color="#fff6c5"/></linearGradient>
+  <radialGradient id="glow"><stop stop-color="#fff9ba"/><stop offset="1" stop-color="#fff3ab" stop-opacity="0"/></radialGradient>
+  <path id="leaf" d="M0 0Q-35 -1 -37 -30Q-4 -28 0 0"/>
+  <g id="book"><rect width="40" height="8" rx="2" fill="currentColor"/><path d="M3 4H40" stroke="#ffedce" stroke-width="4"/></g>
+ </defs>
+ <path fill="url(#wall)" d="M0 0H560V210H0z"/>
+ <path fill="#fff5d4" opacity=".65" d="M320 0h65L154 172H90zm76 0h105L270 172H165z"/>
+ <path fill="#ce966c" d="M0 172h560v38H0z"/>
+ <path fill="#ffe2a9" d="M270 173H165L0 208h113zm-117 0H92L0 190v13z"/>
+ <path fill="#f1c499" d="M10 167h550v7H10z"/>
+ <ellipse cx="309" cy="199" rx="217" ry="18" fill="#f5d1a8"/>
+ <ellipse cx="312" cy="193" rx="199" ry="11" fill="#a86447" opacity=".26"/>
+ <!-- Recessed window and sunlit trees -->
+ <path d="M358 0H528V132H358z" fill="#bc8860"/>
+ <path d="M364 0H521V126H364z" fill="url(#window)"/>
+ <circle cx="422" cy="40" r="25" fill="#fffce5"/>
+ <path fill="#eac282" d="M364 94q28-33 66-21t91-18v71H364z"/>
+ <path fill="#bdb96e" d="M364 92q16-20 34 1 20-14 35 2 8-17 26-12 16-28 31-12 14-24 31-9v64H364z"/>
+ <path fill="#929c63" d="M364 102q25-12 37 6 33-17 50 8 27-29 41-22 17-22 29-9v41H364z"/>
+ <g id="evening">
+  <path fill="url(#dusk)" d="M364 0H521V126H364z"/>
+  <path fill="#fff6cc" d="M425 13a20 20 0 1 0 20 28 21 21 0 0 1-20-28"/>
+  <path fill="#fff" d="m395 19 1 4 4 1-4 1-1 4-1-4-4-1 4-1zm42 29 1 3 3 1-3 1-1 3-1-3-3-1 3-1zm36-26 1 4 4 1-4 1-1 4-1-4-4-1 4-1z"/>
+  <path fill="#766d82" d="M364 104q55-39 87-18t70-12v52H364z"/>
+  <path fill="#51576e" d="M364 110q19-18 54 0t51-4 52-9v29H364z"/>
+ </g>
+ <path d="M364 0v127h155V0M454 0v126M365 65h153" stroke="#fff6d6" stroke-width="6"/>
+ <path stroke="#ffedc6" stroke-width="10" d="M350 130h180"/>
+ <path fill="#ffedcb" d="M490 0h70v166q-19 6-30 0t-29 0l17-91Q497 59 490 0"/>
+ <path fill="#f4d1a5" d="M508 0q1 55 15 75l-8 87 16 4 1-91-15-75zm30 0 1 75 9 94h12V0z"/>
+ <path stroke="#bd8051" stroke-width="5" d="M516 75h44"/>
+ <!-- Framed print -->
+ <rect x="201" y="13" width="78" height="62" rx="2" fill="#c99772"/>
+ <rect x="203" y="14" width="73" height="58" fill="#fff6e2"/>
+ <path fill="#fad19a" d="M210 21h59v44h-59z"/>
+ <circle cx="248" cy="36" r="10" fill="#fff9d7"/>
+ <path fill="#d98452" d="M210 43q14-7 32 5t27 3v14h-59z"/>
+ <path fill="#73866a" d="M210 57q15 6 31-5t28-7v20h-59z"/>
+ <!-- Reading light -->
+ <circle cx="127" cy="74" r="72" fill="url(#glow)"/>
+ <path d="M126 49v140" stroke="#885838" stroke-width="4"/>
+ <ellipse cx="126" cy="188" rx="22" ry="4" fill="#885838"/>
+ <path d="M108 29h36l16 40H92z" fill="#efaa53"/>
+ <path d="M114 29h21l10 40h-42z" fill="#ffe29b"/>
+ <ellipse cx="126" cy="69" rx="34" ry="5" fill="#fff7ba"/>
+ <path d="M148 70v18" stroke="#a66a3c" stroke-width="1.5"/><circle cx="148" cy="89" r="2.5" fill="#b97b50"/>
+ <!-- Sofa, blanket and cushions -->
+ <path d="M170 172h16l-4 19h-10zm224 0h16l-2 19h-10z" fill="#804e36"/>
+ <rect x="161" y="86" width="259" height="94" rx="22" fill="#cb683e"/>
+ <rect x="166" y="86" width="124" height="78" rx="17" fill="url(#sofa)"/>
+ <rect x="291" y="86" width="124" height="78" rx="17" fill="url(#sofa)"/>
+ <path fill="#ffe2ac" opacity=".6" d="M345 86h50l-91 69h-51z"/>
+ <rect x="179" y="146" width="219" height="29" rx="10" fill="url(#seat)"/>
+ <path d="M291 147v25" stroke="#d68049" stroke-width="2"/>
+ <rect x="145" y="124" width="41" height="58" rx="14" fill="url(#sofa)"/>
+ <rect x="393" y="124" width="41" height="58" rx="14" fill="url(#sofa)"/>
+ <path d="M345 141q11-21 29-20h35q-18 2-20 24l-3 46q-20 4-51-1z" fill="#709786"/>
+ <path d="M352 139q9-14 18-15m-9 13-8 55m17-50-6 50" stroke="#afc6a4" stroke-width="4"/>
+ <path d="M331 104q18-10 41-1l-4 38q-20 6-43-5z" fill="#f8e4b9"/>
+ <path d="M177 106q13 0 34-10l15 43q-18 12-38 10z" fill="#547866"/>
+ <path d="M206 108q23 6 39 0-6 19 1 40h-44q7-23 4-40" fill="#fff1d6"/>
+ <path d="M211 119l8 5 8-5 9 5m-25 6 8 5 8-5 9 5" stroke="#dea363" stroke-width="3"/>
+ <!-- A sleeping ginger cat -->
+ <ellipse cx="286" cy="149" rx="45" ry="4" fill="#c9753e" opacity=".5"/>
+ <path d="M266 145c-1-29 48-36 57-10q5 16-15 16h-42z" fill="#bf632f"/>
+ <path d="M304 122c-14-7-29 2-33 14l-5 13h39q15-18-1-27" fill="#fff3db"/>
+ <path d="M250 136l-1-16 12 7q6-2 12 0l10-8 1 19q-2 14-17 13t-17-15" fill="#d9813d"/>
+ <path d="M252 141q9-1 15-11 3 10 14 11-1 11-15 10t-14-10" fill="#fff6df"/>
+ <path d="M255 137q3 3 6 0m11 0q3 3 6 0m-13 5h3" stroke="#583621" stroke-linecap="round" stroke-width="1.7"/>
+ <path d="M319 137q6 15-33 11" stroke="#e58d47" stroke-linecap="round" stroke-width="8"/>
+ <path d="M303 144v8m8-9 2 7m-23-6v8" stroke="#ae582a" stroke-width="3"/>
+ <!-- Potted fiddle-leaf fig -->
+ <g stroke="#526444" stroke-width="2.5"><path d="M483 152Q473 99 482 45M484 148l19-64m-23 41-31-45"/></g>
+ <g fill="#557a58"><use href="#leaf" x="479" y="86"/><use href="#leaf" transform="translate(496 108) scale(-1 1)"/><use href="#leaf" x="478" y="128"/></g>
+ <g fill="#829857"><use href="#leaf" transform="translate(480 67) rotate(29)"/><use href="#leaf" transform="translate(481 90) scale(-.86 1.2)"/><use href="#leaf" transform="translate(490 135) scale(-1 .8)"/></g>
+ <path d="M457 141h54l-8 45q-21 7-39 0z" fill="#b56344"/>
+ <path d="M457 141h35l-3 48q-16 1-25-3z" fill="#df875d"/>
+ <rect x="453" y="137" width="61" height="10" rx="3" fill="#f0a572"/>
+ <!-- Oak table, books and coffee -->
+ <path d="M193 177l-6 31m99-31 7 31" stroke="#895639" stroke-width="7"/>
+ <rect x="165" y="169" width="148" height="12" rx="6" fill="#ad6d45"/>
+ <ellipse cx="239" cy="170" rx="74" ry="5" fill="#e4a365"/>
+ <use href="#book" x="186" y="163" color="#55796b"/><use href="#book" x="190" y="155" color="#c55d3c"/>
+ <path d="M275 156q15-5 11 4-1 5-13 4" stroke="#fff8e6" stroke-width="3"/>
+ <path d="M253 151h25q0 19-7 19h-11q-6 0-7-19" fill="#fff8e6"/>
+ <ellipse cx="265" cy="152" rx="11" ry="2" fill="#835338"/>
+ <path fill="url(#fade)" d="M0 0h98v210H0z"/>
+</svg>

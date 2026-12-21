@@ -1,0 +1,9 @@
+{
+  "type": "light.dimmable",
+  "name": "智能调光灯",
+  "capabilities": {
+    "power": {"name":"开关", "type":"boolean", "default":false},
+    "brightness": {"name":"亮度", "type":"integer", "min":0, "max":100, "unit":"%", "default":70},
+    "temperature": {"name":"色温", "type":"integer", "min":2700, "max":6500, "unit":"K", "default":3500}
+  }
+}

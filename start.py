@@ -15,6 +15,7 @@ from urllib.request import ProxyHandler, build_opener
 ROOT = Path(__file__).resolve().parent
 ENV = ROOT / ".venv"
 FRONT = ROOT / "frontend"
+V2 = ROOT / "frontend-v2"
 
 
 def changed(path, stamp):
@@ -50,13 +51,15 @@ def prepare_python():
     return python
 
 
-def serve(python):
+def serve(python, legacy_only=False):
     web_port = int(os.environ.get("SMART_HOME_PORT", "8000"))
     gateway_port = int(os.environ.get("SMART_HOME_GATEWAY_PORT", "8011"))
-    if web_port == gateway_port:
-        sys.exit("Web and gateway need different ports.")
-    # Check both ports before the simulator opens its persistent station.
-    for port in (web_port, gateway_port):
+    v2_port = int(os.environ.get("SMART_HOME_V2_PORT", "8001"))
+    ports = (web_port, gateway_port) if legacy_only else (web_port, gateway_port, v2_port)
+    if len(set(ports)) != len(ports):
+        sys.exit("Web, V2 and gateway need different ports.")
+    # Check all ports before the simulator opens its persistent station.
+    for port in ports:
         with socket.socket() as probe:
             try:
                 probe.bind(("127.0.0.1", port))
@@ -64,6 +67,7 @@ def serve(python):
                 sys.exit(f"Cannot open local port {port}: {error}")
     web_url = f"http://127.0.0.1:{web_port}"
     gateway_url = f"http://127.0.0.1:{gateway_port}"
+    v2_url = f"http://127.0.0.1:{v2_port}"
     children = []
     try:
         children.append(subprocess.Popen([python, "-m", "backend.main"]))
@@ -71,6 +75,10 @@ def serve(python):
             python, "-m", "gateway.simulator", "--station", "home",
             "--backend", web_url, "--port", str(gateway_port),
         ]))
+        if not legacy_only:
+            children.append(subprocess.Popen([
+                "node", "node_modules/vite/bin/vite.js", "preview",
+            ], cwd=V2))
         client = build_opener(ProxyHandler({}))
         ready = False
         deadline = time.monotonic() + 60
@@ -82,13 +90,16 @@ def serve(python):
             if not ready:
                 try:
                     with client.open(gateway_url + "/status", timeout=2) as response:
-                        ready = json.load(response)["connected"]
+                        connected = json.load(response)["connected"]
+                    with client.open(web_url if legacy_only else v2_url, timeout=2) as response:
+                        ready = connected and response.status == 200
                 except OSError:
                     pass
                 if ready:
-                    print(f"Web: {web_url}   Gateway: {gateway_url}   (Ctrl+C to stop both)", flush=True)
+                    preview = "" if legacy_only else f"   V2: {v2_url}"
+                    print(f"Web: {web_url}{preview}   Gateway: {gateway_url}   (Ctrl+C to stop)", flush=True)
                 elif time.monotonic() >= deadline:
-                    sys.exit("Gateway failed to connect to the local Web service within 60 seconds.")
+                    sys.exit("Gateway or V2 failed to start within 60 seconds.")
             time.sleep(0.25)
     finally:
         for child in reversed(children):
@@ -110,18 +121,22 @@ def main():
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
         sys.exit("Please install Node.js 24 LTS with npm.")
-    stamp = FRONT / "node_modules/.home-lock"
-    digest = changed(FRONT / "package-lock.json", stamp)
-    if digest:
-        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=FRONT, check=True)
-        stamp.write_text(digest)
+    legacy_only = "--legacy-only" in sys.argv
+    for project in ((FRONT,) if legacy_only else (FRONT, V2)):
+        stamp = project / "node_modules/.home-lock"
+        digest = changed(project / "package-lock.json", stamp)
+        if digest:
+            subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=project, check=True)
+            stamp.write_text(digest)
+    if not legacy_only:
+        subprocess.run([npm, "run", "build"], cwd=V2, check=True)
     build = [npm, "run", "build"]
     if dist := os.environ.get("SMART_HOME_FRONTEND_DIST"):
         dist = str(Path(dist).resolve())
         os.environ["SMART_HOME_FRONTEND_DIST"] = dist
         build.extend(["--", "--outDir", dist])
     subprocess.run(build, cwd=FRONT, check=True)
-    return serve(python)
+    return serve(python, legacy_only)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,313 @@
+"""Run one household against one consistent snapshot per transaction."""
+import json
+import logging
+from datetime import datetime
+from time import time
+
+import devices
+from catalog import describe
+from db import ident
+from environment import clock, zone
+from rules import Rule, Action, evaluate
+from station import PENDING, log, linked, reason, alive
+
+
+class Context:
+    def __init__(self, db, home, view=None):
+        self.db,self.home=db,home
+        if view is None:
+            view=dict(houseId=home,role="owner",uid="")
+            devices.populate(db,view)
+        self.devices={d["id"]:d for d in view["devices"]}
+        self.rooms={r["id"]:r["name"] for r in db.rows("SELECT * FROM rooms WHERE home=?",home)}
+        self.env=view["environment"]
+        c=clock(db,home)
+        self.now,self.gen=c["stamp"],c["generation"]
+        h=db.one("SELECT mode,zone FROM homes WHERE id=?",home)
+        self.mode,self.tz=h["mode"],zone(h["zone"])
+        self.manual={e["device"]:e for e in db.rows("""SELECT e.device,e.id,e.stamp FROM events e
+            LEFT JOIN runs r ON e.run=r.id WHERE e.home=? AND (e.payload IS NOT NULL OR e.actor='墙壁开关')
+            AND (e.run IS NULL OR r.actor!='自动化') AND e.result IN ('成功','处理中') ORDER BY e.id""",home)}
+
+    def read(self,source,key):
+        if source=="home":
+            return self.mode
+        if source in self.rooms:
+            return self.env.get(source,{}).get(key,{}).get("value")
+        d=self.devices.get(source)
+        if d and not d["issue"]:
+            return d["values"].get(key)
+
+    def label(self,source):
+        return "家庭" if source=="home" else self.rooms.get(source) or self.devices.get(source,{}).get("name","已移除")
+
+    def alerts(self):
+        issues=[]
+        for d in self.devices.values():
+            for key in ("contact","open","locked"):
+                if key not in d["keys"]:
+                    continue
+                v=self.read(d["id"],key)
+                if v is None or v!=(key=="locked"):
+                    issues.append(d["name"]+(" · 无法确认" if v is None else " · 未锁" if key=="locked" else " · 未关"))
+        return issues
+
+
+def record(ctx,rid,r,summary,checks,actor="自动化",actions=(),mode=None,blocked=None):
+    db=ctx.db
+    details={"checks":checks,"targets":r.targets(),"issues":[]}
+    run=db.execute("""INSERT INTO runs(home,rule,name,actor,stamp,summary) VALUES(?,?,?,?,?,?)""",
+                   (ctx.home,rid,r.name,actor,ctx.now,summary)).lastrowid
+    for a in actions:
+        d=ctx.devices.get(a.device)
+        if not d:
+            details["issues"].append("目标设备已移除")
+            continue
+        dev=linked(db,a.device)
+        result=(blocked or {}).get(a.device) or reason(dev,alive(db)) or PENDING
+        eid=log(db,dev,actor,describe(a.values),result,ident(),json.dumps(a.values))
+        db.execute("UPDATE events SET run=? WHERE id=?",(run,eid))
+    if mode:
+        if (blocked or {}).get("home"):
+            details["issues"].append(blocked["home"])
+        elif ctx.mode=="度假" and actor=="自动化" and mode!="度假":
+            details["issues"].append("度假中 · 已保留原模式，请确认人员变化")
+        else:
+            db.execute("UPDATE homes SET mode=? WHERE id=?",(mode,ctx.home))
+            checks.append("家庭模式 → "+mode)
+    db.execute("UPDATE runs SET detail=? WHERE id=?",(json.dumps(details,ensure_ascii=False),run))
+    return run
+
+
+def due(ctx,r,s):
+    """Track a monotone watermark as well as the last local date (DST overlap)."""
+    now=ctx.now
+    prev=s.get("water",now)
+    s["water"]=max(prev,now)
+    if r.countdown:
+        target=s.setdefault("due",now+r.countdown)
+        return prev<target<=now
+    for minute in range(int(prev//60)+1,int(now//60)+1):
+        date=datetime.fromtimestamp(minute*60,ctx.tz)
+        day=date.date().isoformat()
+        if date.strftime("%H:%M")==r.at and day>s.get("day","") and (
+                r.date==day if r.date else date.weekday() in r.days):
+            s["day"]=day
+            return True
+    return False
+
+
+def overrides(ctx,r,s,active):
+    held=s.setdefault("held",{})
+    if active is False and r.takeover=="clear":
+        held.clear()
+    for target in r.targets():
+        e=ctx.manual.get(target)
+        if not e:
+            continue
+        seen=s.setdefault("seen",{})
+        if e["id"]>seen.get(target,s["baseline"]):
+            seen[target]=e["id"]
+            if r.takeover=="hour" or active is not False:
+                held[target]=e["stamp"]+3600 if r.takeover=="hour" else None
+                if r.ac==target:
+                    s.pop("cycle",None)
+        if held.get(target) is not None and ctx.now>=held[target]:
+            held.pop(target)
+            s.pop("heldReport",None)
+    return held
+
+
+def comfort(ctx,r,s,ready,checks,temp=None):
+    t=ctx.read(r.sensor,"air") if temp is None else temp
+    mid=(r.low+r.high)//2
+    cycle=s.get("cycle")
+    checks.append(f"{ctx.label(r.sensor)} · 室温 {t if t is not None else '未知'} · 舒适区 {r.low}–{r.high}℃")
+    if ready is None or t is None:
+        return []
+    if cycle:
+        if not ready or (t<=mid if cycle=="制冷" else t>=mid):
+            return [Action(device=r.ac,values={"power":False})]
+    elif ready and (t<r.low or t>r.high):
+        return [Action(device=r.ac,values={"power":True,"target":mid,"acMode":"制冷" if t>r.high else "制热"})]
+    return []
+
+
+def initialize(ctx,r,s):
+    last=max([e["id"] for e in ctx.manual.values()],default=0)
+    s.update(gen=ctx.gen,baseline=last,water=max(s.get("water",0),ctx.now))
+    if r.countdown:
+        s.setdefault("due",ctx.now+r.countdown)
+
+
+def plan(ctx,rid,r,s):
+    now=ctx.now
+    jumped=s.get("gen")!=ctx.gen
+    if jumped:
+        for k in ("since","waiting","prev","event","active","held","heldReport","guard","seen"):
+            s.pop(k,None)
+        initialize(ctx,r,s)
+    event,ready,checks=evaluate(ctx,r)
+    prev=s.get("prev")
+    edge=s.get("event") is False and event is True
+    s.update(prev=ready,event=event)
+    active=event if r.trigger else ready
+    if r.kind=="comfort" and r.takeover=="clear":
+        temp=ctx.read(r.sensor,"air")
+        if temp is not None and r.low<=temp<=r.high:
+            active=False
+    held=overrides(ctx,r,s,active)
+    actions=r.actions
+    title="条件满足"
+    if r.kind=="time" or r.kind=="event":
+        if r.trigger and r.trigger.key=="people" and not event and "waiting" in s:
+            s.pop("waiting")
+            record(ctx,rid,r,"人员状态已变，已跳过",checks)
+            return
+        fired=due(ctx,r,s) if r.kind=="time" else edge
+        if fired:
+            if s.pop("skip",False):
+                record(ctx,rid,r,"已跳过下一次",checks)
+                return
+            s["waiting"]=now+r.wait
+        if "waiting" not in s:
+            return
+        if now>s["waiting"] or not ready:
+            if now<s["waiting"]:
+                return
+            s.pop("waiting")
+            record(ctx,rid,r,"等待超时" if r.wait else "条件未满足，已跳过",checks)
+            return
+        s.pop("waiting")
+        title="计划到时" if r.kind=="time" else "事件发生"
+        if r.kind=="time":
+            checks.insert(0,"倒计时结束" if r.countdown else "家庭时间 "+r.at)
+        if r.trigger and r.trigger.key=="people" and ctx.mode=="度假":
+            record(ctx,rid,r,"度假期间人员变化，已提醒",checks)
+            return
+    elif r.kind=="when":
+        if ready is not True:
+            s.pop("since",None)
+            return
+        if prev is False or (r.hold and jumped):
+            s["since"]=now
+        if "since" not in s or now-s["since"]<r.hold:
+            return
+        s.pop("since")
+        if r.hold:
+            checks.append(f"已持续 {r.hold} 秒")
+    elif r.kind=="guard":
+        if not event:
+            s.pop("since",None)
+            if "guard" in s:
+                record(ctx,rid,r,"守护结束 · 已有人回家" if event is False else "守护中断 · 人数未知",checks)
+                s.pop("guard")
+            return
+        if now-s.setdefault("since",now)<180:
+            return
+        issues=ctx.alerts()
+        if "guard" in s:
+            if issues!=s["guard"]:
+                s["guard"]=issues
+                record(ctx,rid,r,"守护提醒" if issues else "守护异常已解除",checks+issues)
+            return
+        s["guard"]=issues
+        kept=[d["name"] for d in ctx.devices.values()
+              if "power" in d["keys"] and d["id"] not in r.targets()]
+        checks+=["全屋连续 3 分钟无人",*issues,"门锁仅检查，不操作"]
+        if kept:
+            checks.append("保留设备 · "+"、".join(kept))
+        title="守护开始"+(" · 请检查门窗" if issues else "")
+    elif r.kind=="comfort":
+        actions=comfort(ctx,r,s,ready,checks)
+        if not actions:
+            s.pop("heldReport",None)
+            s.pop("conflict",None)
+            return
+        if s.get("conflict") or held and s.get("heldReport"):
+            return
+        if ctx.devices[r.ac]["last"] and ctx.devices[r.ac]["last"]["result"]==PENDING:
+            return
+        if time()-s.get("retry",0)<2:
+            return
+        title="调至舒适区" if actions[0].values["power"] else "结束调节"
+    else:
+        return
+    if r.kind in ("event","when") and time()-s.get("last",0)<2:
+        record(ctx,rid,r,"防止循环 · 本轮已跳过",checks)
+        return
+    s["last"]=time()
+    return (rid,r,s,title,checks,actions,{k:"人工接管" for k in held})
+
+
+def dispatch(ctx,jobs):
+    # One decision per device. Resolve all candidates before writing any command.
+    groups={}
+    for rid,r,s,title,checks,actions,blocked in jobs:
+        for key,value in [(a.device,a.values) for a in actions]+([("home",r.mode)] if r.mode else []):
+            if key not in blocked:
+                groups.setdefault(key,[]).append((r.priority,value,blocked))
+    for key,group in groups.items():
+        top=max(p for p,_,_ in group)
+        tied=[v for p,v,_ in group if p==top]
+        for priority,values,blocked in group:
+            if priority<top:
+                blocked[key]="更高优先级已接管"
+            elif any(v!=values for v in tied):
+                blocked[key]="同级冲突 · 保留原状态"
+            elif len(tied)>1:
+                tied.pop()
+                blocked[key]="同一动作已合并"
+    for rid,r,s,title,checks,actions,blocked in jobs:
+        run=record(ctx,rid,r,title,checks,actions=actions,mode=r.mode,blocked=blocked)
+        if r.kind=="comfort":
+            s["conflict"]=blocked.get(r.ac,"").startswith(("同级","更高"))
+            s["heldReport"]=bool(blocked)
+            s["retry"]=time()
+            if not blocked:
+                s["pending"]=run
+
+
+def tick(ctx):
+    jobs=[]
+    states=[]
+    for row in ctx.db.rows("SELECT * FROM rules WHERE home=? AND enabled=1",ctx.home):
+        rid=row["id"]
+        r=Rule.model_validate_json(row["spec"])
+        if r.kind=="manual":
+            continue
+        s=json.loads(row["runtime"])
+        if any(k not in ctx.devices for k in r.targets()):
+            ctx.db.execute("UPDATE rules SET enabled=0 WHERE id=?",(rid,))
+            record(ctx,rid,r,"目标已移除，规则暂停",[])
+            continue
+        if "pending" in s:
+            e=ctx.db.one("SELECT result,payload FROM events WHERE run=?",s["pending"])
+            if e and e["result"]==PENDING:
+                continue
+            if e and e["result"]=="成功":
+                s["cycle"]=json.loads(e["payload"]).get("acMode")
+            else:
+                s["retry"]=time()+28
+            s.pop("pending")
+        job=plan(ctx,rid,r,s)
+        if job:
+            jobs.append(job)
+        states.append((rid,s,row["runtime"]))
+    dispatch(ctx,jobs)
+    for rid,s,before in states:
+        data=json.dumps(s)
+        if data!=before:
+            ctx.db.execute("UPDATE rules SET runtime=? WHERE id=?",(data,rid))
+
+
+def advance(db):
+    for row in db.rows("SELECT DISTINCT home FROM rules WHERE enabled=1"):
+        db.execute("SAVEPOINT household")
+        try:
+            tick(Context(db,row["home"]))
+        except Exception:
+            db.execute("ROLLBACK TO household")
+            logging.exception("家庭规则调度失败")
+        finally:
+            db.execute("RELEASE household")

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>客厅降温 · 栖居规则预演</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8f6f2;color:#322e29;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:1090px;margin:5vh auto;padding:0 28px 36px}
+header,.line,.controls,.heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.heading{justify-content:space-between}
+small,p{color:#6f645a;font-size:14px;margin:0}
+h1,h2,h3{margin:0;letter-spacing:-.02em}
+h1{font-size:30px} h2{font-size:19px} h3{font-size:15px;margin:20px 0 7px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px}
+section{background:#fff;border-radius:22px;border:1px solid #ebe6de;box-shadow:0 6px 20px #62400c06;padding:23px;min-width:0}
+select,button,input,.chip{font:inherit;color:#4d3826;border:0;border-radius:10px;background:#f4f0eb;padding:8px 10px;min-height:38px;max-width:100%}
+select,button{cursor:pointer}
+select:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid #2372ce;outline-offset:2px}
+button{color:#944915;background:#f5e8d8;font-weight:600}
+button:hover{background:#f1ddc3}
+input{width:75px}
+.line{margin:7px 0;gap:7px}
+.num{display:inline-grid;place-items:center;width:25px;height:25px;border-radius:50%;color:#995320;background:#f9e9d6;font-size:14px;margin-right:6px}
+#summary{margin:18px 0 0;padding:16px 18px;background:#fef6e9;border-radius:14px;color:#734118;min-height:78px}
+#explain{margin-top:10px}
+#case{width:100%;margin:15px 0 6px}
+#timeline{list-style:none;margin:6px 0;padding:0}
+li{display:flex;gap:13px;border-bottom:1px solid #f0ebe6;padding:14px 3px}
+time{font-variant-numeric:tabular-nums;color:#795d43}
+li b{font-weight:550}li.run b,li.run p,#result{color:#146440}
+#result{margin-top:14px;font-size:17px;font-weight:600}
+details{margin-top:14px} summary{cursor:pointer;color:#904417;font-weight:500}
+.comparison{margin-top:18px}
+#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px}
+#cards button{display:flex;flex-direction:column;align-items:start;text-align:left;border:1px solid #eae5dd;background:#fcfbfa;padding:13px}
+#cards button[aria-pressed=true],#cards button:hover{background:#fff5e5;border-color:#c38c5b}
+#cards span{color:#342e28;font-weight:400}
+[hidden]{display:none!important}
+@media(max-width:880px){.grid{grid-template-columns:1fr}#cards{grid-template-columns:1fr 1fr}main{padding:0 14px}section{padding:18px}}
+</style>
+<main>
+<header><div><small>栖居　/　自动化　/　规则预演</small><h1>客厅降温</h1></div><button id="reset">还原示例</button></header>
+<p>试试先升温、后回家。这里仅比较执行时机，所有结果都在本页模拟。</p>
+<div class="grid">
+<section>
+<h2>编辑规则</h2>
+<h3><span class="num">1</span>什么时候运行？</h3>
+<select id="when" aria-label="运行方式">
+<option value="all">以下条件刚好全部满足时</option>
+<option value="heat">室温升至设定值时，检查一次</option>
+<option value="arrive">家里从无人变为有人时，检查一次</option>
+<option value="wait">室温升至设定值后，等待有人回家</option>
+</select>
+<p id="explain"></p>
+<h3 id="label"></h3>
+<div class="line"><span class="chip">客厅温度</span> 达到或超过 <input type="number" id="threshold" aria-label="温度阈值" min="28" max="34" step="1" value="30"> ℃</div>
+<div class="line"><span class="chip">全屋人数</span> 至少 <select id="count" aria-label="人数阈值"><option>1</option><option>2</option></select> 人</div>
+<div id="limit" class="line" hidden>最长等待 <select id="duration" aria-label="等待上限"><option>5</option><option selected>30</option><option>60</option></select> 分钟</div>
+<h3><span class="num">3</span>执行什么？</h3>
+<div class="line"><span class="chip">客厅空调</span> 开启制冷，设为 <select id="target" aria-label="目标温度"><option>24</option><option>25</option><option selected>26</option></select> ℃</div>
+<div id="summary"></div>
+</section>
+<section>
+<h2>模拟检查</h2>
+<select id="case" aria-label="模拟情况">
+<option>先升温，10 分钟后回家</option>
+<option>先回家，10 分钟后升温</option>
+<option>先升温，40 分钟后回家</option>
+<option>先升温，回家前已经降温</option>
+<option>人数传感器离线后恢复</option>
+</select>
+<ol id="timeline"></ol>
+<div role="status" id="result"></div>
+<details><summary>查看预演说明</summary><p>假设空调初始关闭，设备在线，具备操作权限。首个样本仅建立初始状态。人数恢复上报时可重新检查当前条件，但不会凭空生成一次回家事件。等待期间若温度回落或读数失效，本轮取消。预演不模拟制冷后的室温变化。</p></details>
+</section>
+</div>
+<section class="comparison"><div class="heading"><h2>同一段家庭记录，四种执行时机</h2><small>点击切换规则</small></div><div id="cards"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const cases=[
+ [[0,27,0],[2,32,0],[12,32,1],[15,32,2]],
+ [[0,27,0],[2,27,1],[12,32,1],[15,32,2]],
+ [[0,27,0],[2,32,0],[42,32,1],[45,32,2]],
+ [[0,27,0],[2,32,0],[8,27,0],[12,27,1]],
+ [[0,27,0],[2,32,null],[12,32,1],[15,32,2]]
+]
+const modes={all:'条件全部满足',heat:'只在升温时检查',arrive:'只在回家时检查',wait:'升温后限时等待'}
+const clock=t=>'18:'+String(t).padStart(2,'0')
+function simulate(mode,temp,min,duration,events){
+ let active=false,deadline=null,first=null,prev
+ const steps=[]
+ for(const item of events){
+  const [t,v,n]=item,hot=v>=temp,enough=n!==null&&n>=min
+  const up=prev&&prev[1]<temp&&hot,arrival=prev&&prev[2]===0&&n!==null&&n>0
+  let run=false,why=''
+  if(!prev)why='记录初始状态'
+  else if(n===null){deadline=null;why='人数未知，暂停判断'}
+  else if(mode==='all'){
+    run=hot&&enough&&!active
+    why=active&&hot&&enough?'条件仍满足，无需重复执行':!hot?'温度尚未达到阈值':'人数不足'
+  }else if(mode==='wait'){
+    if(up)deadline=t+duration
+    if(deadline===null)why='没有正在等待的任务'
+    else if(!hot){why='温度已回落，取消等待';deadline=null}
+    else if(t>deadline){why='等待已超时';deadline=null}
+    else if(enough){run=true;deadline=null}
+    else why='等待全屋人数达到 '+min+' 人，最多 '+duration+' 分钟'
+  }else{
+    const trigger=mode==='heat'?up:arrival
+    run=trigger&&hot&&enough
+    why=!trigger?(mode==='heat'?'没有新发生的升温事件':'未检测到从无人到有人'):!hot?'此时室温偏低，本次跳过':'此时人数不足，本次跳过'
+  }
+  if(run){why='条件满足，开启制冷至 '+$('target').value+'℃';first??=clock(t)}
+  steps.push({t,v,n,why,run})
+  if(n!==null)active=hot&&enough
+  prev=item
+ }
+ return {steps,first}
+}
+function update(){
+ const mode=$('when').value, temp=+$('threshold').value, min=+$('count').value, duration=+$('duration').value
+ if(!$('threshold').value||!$('threshold').validity.valid){$('threshold').reportValidity();return}
+ const events=cases[$('case').selectedIndex]
+ const phrases={
+   all:'当客厅温度达到 '+temp+'℃ 且家里至少有 '+min+' 人，两项同时成立就执行一次',
+   heat:'当客厅升温至 '+temp+'℃，仅在此时家里至少有 '+min+' 人才执行',
+   arrive:'当家里从无人变为有人，若此时至少有 '+min+' 人且客厅达到 '+temp+'℃ 才执行',
+   wait:'当客厅升温至 '+temp+'℃，在接下来 '+duration+' 分钟内等到家里至少有 '+min+' 人且仍然够热时执行'
+ }
+ $('limit').hidden=mode!=='wait'
+ $('explain').textContent={all:'哪一项先满足都可以。',heat:'后来才回家，不会再次检查。',arrive:'后来才升温，不会再次检查。',wait:'有截止时间，降温后自动取消。'}[mode]
+ $('label').textContent='②　'+(mode==='all'?'需要同时满足':'检查哪些条件？')
+ $('summary').textContent=phrases[mode]+'，将客厅空调设为制冷 '+$('target').value+'℃。'
+ $('timeline').replaceChildren()
+ for(const [key,label] of Object.entries(modes)){
+   const {first,steps}=simulate(key,temp,min,duration,events)
+   const status=first?first+' 开启制冷':'本段未执行'
+   const b=$(key)
+   b.setAttribute('aria-pressed',String(mode===key))
+   b.querySelector('span').textContent=status
+   if(key!==mode)continue
+   $('result').textContent=status
+   for(const {t,v,n,why,run} of steps){
+     const li=document.createElement('li')
+     li.className=run?'run':''
+     li.innerHTML='<time>'+clock(t)+'</time><div><b>'+v+'℃　'+(n===null?'人数未知':n+' 人')+'</b><p>'+why+'</p></div>'
+     $('timeline').append(li)
+   }
+ }
+}
+for(const [key,label] of Object.entries(modes)){
+ const b=document.createElement('button')
+ b.id=key
+ b.innerHTML=label+'<span></span>'
+ b.onclick=()=>{$('when').value=key;update()}
+ $('cards').append(b)
+}
+document.querySelectorAll('select,input').forEach(el=>el.onchange=update)
+$('reset').onclick=()=>{
+ for(const el of document.querySelectorAll('select'))el.selectedIndex=0
+ $('threshold').value=30;$('duration').value=30;$('target').value=26;update()
+}
+update()
+</script></html>

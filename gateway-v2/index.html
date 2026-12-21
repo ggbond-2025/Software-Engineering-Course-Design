@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>栖居 · 模拟控制台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:970px;padding:5vw 4vw;background:#f7f5f0;color:#353028;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+h1,h2,p{margin:0} h1{font-size:28px;letter-spacing:-1px}h2{font-size:19px}small,p,label{color:#706554;font-size:14px}
+header,section,article,form,.row{display:flex;align-items:center;gap:14px;justify-content:space-between;flex-wrap:wrap}
+section{align-items:stretch;background:white;border-radius:24px;margin-top:22px;padding:25px;box-shadow:0 4px 14px #6844240a}
+section>*{width:100%}article,form{padding-top:16px;border-top:1px solid #eeeae2}
+article div,input[type=text]{flex:1;min-width:120px;overflow-wrap:anywhere}
+button,select,input{border:0;font:inherit;padding:10px 14px;border-radius:13px;background:#f4f1eb;color:#524733;cursor:pointer;accent-color:#ad5525}
+button:hover{filter:brightness(.95)}input{cursor:text}input[type=range]{cursor:pointer;display:block;width:128px;padding:0}
+.primary{background:#98471c;color:white}.on{background:#ffecbc;color:#734600}.danger{color:#a83222;background:#fff2ec}
+b{font-size:17px}strong{color:#985118;letter-spacing:2px;user-select:all}
+#message{margin-top:12px;color:#a83222}
+</style>
+<header><div><small>栖居　/　本机演示</small><h1>家庭模拟控制台</h1></div><button class="primary" id="new">创建模拟网关</button></header>
+<p>在这里拨动墙壁开关或模拟故障，观察家庭 App 中的变化。</p>
+<div id="message" role="status"></div><main></main>
+<script>
+const main=document.querySelector('main'),message=document.querySelector('#message')
+let previous='',seq=0
+async function call(path,data){
+ const res=await fetch(path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ const json=await res.json()
+ if(!res.ok)throw Error(json.message)
+ return json
+}
+async function act(path,data={}){
+ try{await call(path,data);message.textContent='';await refresh(true)}catch(e){message.textContent=e.message}
+}
+document.getElementById('new').onclick=()=>act('/gateways')
+function el(tag,text='',cls=''){
+ const e=document.createElement(tag);e.textContent=text;e.className=cls;return e
+}
+function button(text,handler,cls=''){
+ const e=el('button',text,cls);e.type='button';e.onclick=handler;return e
+}
+function field(name,v,options,save,min,max,step=1){
+ const group=el('label',name+' ')
+ const input=el(options?'select':'input')
+ if(options)for(const option of options)input.add(new Option(option,option))
+ else if(typeof v==='number'){input.type='number';input.min=min;input.max=max;input.step=step;input.style.width='88px'}
+ else input.type='datetime-local'
+ input.value=v
+ input.onchange=()=>{
+   if(!input.reportValidity()||!input.value)return
+   save(typeof v==='number'?+input.value:input.value)
+ }
+ group.append(input);return group
+}
+function climate(h){
+ const section=el('section'),row=el('div','','row'),path='/environment/'+h.home
+ const change=k=>v=>act(path,{[k]:v})
+ row.append(el('h2',h.name+' · 模拟环境'),el('small',h.zone+' · '+h.local.replace('T',' ')+' · '+(h.speed?h.speed+'×':'暂停')))
+ const clock=el('div','','row')
+ clock.append(field('跳到',h.local,null,change('local')),field('倍速',h.speed,[0,1,10,60,360],change('speed')),button('恢复真实时间',()=>act(path,{local:'now',speed:1})))
+ const ambient=el('div','','row')
+ ambient.append(field('天气',h.weather,['晴','多云','阴','雨','雪'],change('weather')),field('室外 ℃',h.outdoor,null,change('outdoor'),-60,60,.1),field('湿度 %',h.humidity,null,change('humidity'),0,100,.1),field('全屋人数',h.people,null,change('people'),0,100))
+ section.append(row,clock,ambient)
+ for(const r of h.rooms){
+  const item=el('article'),edit=k=>v=>act('/climate/'+r.room,{[k]:v})
+  item.append(el('b',r.name),field('温度 ℃',+r.air.toFixed(1),null,edit('air'),-40,60,.1),field('湿度 %',+r.humidity.toFixed(1),null,edit('humidity'),0,100,.1))
+  section.append(item)
+ }
+ return section
+}
+function card(g,data){
+ const section=el('section'),path='/gateways/'+g.id
+ const head=el('div','','row')
+ head.append(el('h2',g.name||'未绑定网关'),el('small','网关 '+g.id.slice(0,6)+(g.online?' · 在线':' · 断开')),el('strong',g.code?'配对码 '+g.code:''),button(g.online?'断开网关':'恢复网关',()=>act(path,{online:!g.online})))
+ section.append(head)
+ for(const l of data.lights.filter(l=>l.gateway===g.id)){
+  const a=el('article'),url='/lights/'+l.id,s=JSON.parse(l.state),title=el('div')
+  title.append(el('b',l.name),el('p',l.alias?'已接入 · '+l.alias:'待接入'))
+  a.append(title)
+  for(const k of data.catalog[l.kind].keys){
+   const v=s[k],c=data.caps[k],edit=x=>act(url,{[k]:x})
+   if(k==='people'||c.mode==='read')continue
+   if(c.mode==='action')a.append(button(c.name,()=>edit(true)))
+   else if(typeof v==='boolean')a.append(button(k==='power'?(l.kind==='lamp'||'brightness' in s?(v?'已开 · 关灯':'已关 · 开灯'):(v?'已开 · 关闭':'已关 · 打开')):c.name+(v?' · 是':' · 否'),()=>edit(!v),v?'on':''))
+   else if(k==='air'||k==='humidity')a.append(field(c.name+'偏差',+(v-c.default).toFixed(1),null,x=>edit(+(x+c.default).toFixed(1)),-30,30,.1))
+   else a.append(field(c.name+c.unit,v,c.options,edit,c.min,c.max))
+  }
+  a.append(field('设备故障',l.fault,['正常','离线','拒绝','无响应'],v=>act(url+'/fault',{fault:v})),button('删除',()=>{if(confirm('删除后已绑定的设备将失联。'))act(url+'/remove')},'danger'))
+  section.append(a)
+ }
+ const form=el('form'),kind=el('select'),name=el('input')
+ for(const [id,t] of Object.entries(data.catalog))kind.add(new Option(t.name,id))
+ name.type='text';name.placeholder='设备名称';name.maxLength=48
+ const saved=drafts[g.id]||{}
+ kind.value=saved.kind||'lamp';name.value=saved.name||''
+ form.oninput=()=>drafts[g.id]={kind:kind.value,name:name.value}
+ form.onsubmit=e=>{e.preventDefault();delete drafts[g.id];act(path+'/lights',{kind:kind.value,name:name.value||data.catalog[kind.value].name})}
+ form.append(kind,name,el('button','添加模拟设备'))
+ section.append(form)
+ return section
+}
+const drafts={}
+async function refresh(force=false){
+ const n=++seq
+ try{
+  const data=await call('/world')
+  if(n!==seq||(!force&&document.activeElement.matches('input,select')))return
+  const key=JSON.stringify(data,(k,v)=>['wall','stamp'].includes(k)?undefined:v)
+  if(!force&&previous===key)return
+  previous=key
+  const blocks=[]
+  for(const h of data.homes){
+    blocks.push(climate(h))
+    for(const g of data.gates.filter(x=>x.home===h.home))blocks.push(card(g,data))
+  }
+  main.replaceChildren(...data.gates.filter(g=>!g.home).map(g=>card(g,data)),...blocks)
+ }catch(e){message.textContent=e.message}
+}
+refresh()
+setInterval(()=>refresh(),750)
+</script></html>

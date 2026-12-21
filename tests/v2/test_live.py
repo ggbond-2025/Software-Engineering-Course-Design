@@ -1,0 +1,246 @@
+"""Integration tests against isolated, ephemeral loopback services."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from http.cookiejar import CookieJar
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener, ProxyHandler, HTTPCookieProcessor
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Client:
+    def __init__(self, url):
+        self.url = url
+        self.http = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
+
+    def call(self, path, data=None, status=200):
+        req = Request(self.url+path, None if data is None else json.dumps(data).encode(),
+                      {"Content-Type": "application/json"})
+        try:
+            res = self.http.open(req, timeout=5)
+        except HTTPError as exc:
+            res = exc
+        with res:
+            value = json.load(res)
+            if res.code != status:
+                raise AssertionError((path, res.code, status, value))
+            return value
+
+    def state(self):
+        return self.call("/api/state")
+
+
+class Live(unittest.TestCase):
+    def service(self, app):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        env = dict(os.environ, QI_DB=self.db, PYTHONPATH=os.pathsep.join(
+            str(ROOT / d) for d in ("backend-v2", "gateway-v2")))
+        proc = subprocess.Popen([sys.executable, "-m", "uvicorn", app+":app",
+                                 "--port", str(port), "--log-level", "warning"], cwd=ROOT, env=env)
+        self.addCleanup(proc.wait, timeout=5)
+        self.addCleanup(proc.terminate)
+        c = Client(f"http://127.0.0.1:{port}")
+        for _ in range(100):
+            try:
+                c.call("/health")
+                return c
+            except OSError:
+                time.sleep(.05)
+        self.fail("server start")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = tmp.name + "/test.sqlite"
+        self.a = self.service("api")
+        self.b = Client(self.a.url)
+        for user, name in [(self.a,"alice"),(self.b,"bob")]:
+            user.call("/api/register",dict(username=name,password="sample123"))
+        self.home = self.a.call("/api/homes",dict(name="家"))["houseId"]
+        self.path = "/api/homes/"+self.home+"/"
+        self.invite = self.a.call(self.path+"invite",{})
+        self.uid = self.b.call("/api/join", self.invite)["uid"]
+
+    def test_homes(self):
+        a,b,p = self.a,self.b,self.path
+        b.call("/api/join",self.invite)
+        self.assertEqual(len(a.state()["members"]),2)
+        b.call(p+"rooms",dict(name="客厅",kind="客厅"),403)
+        a.call(p+"members/"+self.uid,dict(action="admin"))
+        b.call(p+"members/"+a.state()["uid"],dict(action="member"),403)
+        room = dict(name="卧室",kind="卧室")
+        rid = b.call(p+"rooms",room)["id"]
+        a.call(p+"rooms",room,409)
+        a.call(p+"rooms/"+rid,dict(name="主卧",kind="卧室"))
+        self.assertEqual(b.state()["rooms"][0]["name"],"主卧")
+        other = b.call("/api/homes",dict(name="第二个家"))["houseId"]
+        b.call(p+"rooms",room,409)
+        b.call("/api/logout",{})
+        b.call("/api/state",status=401)
+        b.call("/api/login",dict(username="bob",password="sample123"))
+        self.assertEqual(b.state()["houseId"],other)
+        b.call(p+"select",{})
+        a.call(p+"members/"+self.uid,dict(action="member"))
+        a.call(p+"members/"+self.uid,dict(action="remove"))
+        self.assertIsNone(b.state()["houseId"])
+        b.call("/api/join",self.invite,400)
+
+    def light(self):
+        self.sim = self.service("simulator")
+        data = dict(name="客厅灯",room="whole",requestId="a")
+        self.did = self.a.call(self.path+"devices",data)["id"]
+        self.assertEqual(self.did,self.a.call(self.path+"devices",data)["id"])
+        self.device = self.path+"devices/"+self.did
+        world = self.sim.call("/world")
+        gid = next(g["id"] for g in world["gates"] if g["home"] == self.home)
+        self.hid = next(light["id"] for light in world["lights"] if light["gateway"] == gid)
+
+    def test_device(self):
+        self.light()
+        a,b,p = self.a,self.b,self.path
+        a.call(p+"devices",dict(name="台灯",room="unassigned",requestId="b"))
+        self.assertEqual(len([g for g in self.sim.call("/world")["gates"] if g["home"]==self.home]),1)
+        cmd = dict(requestId="c",values=dict(power=True,brightness=56,temperature=4200))
+        send = self.device+"/control"
+        first = b.call(send,cmd)
+        self.assertEqual(first["id"], b.call(send,cmd)["id"])
+        time.sleep(.65)
+        self.assertEqual(a.state()["devices"][0]["brightness"],56)
+        self.assertTrue(next(l for l in self.sim.call("/world")["lights"] if l["id"] == self.hid)["power"])
+        path = "/lights/"+self.hid
+        self.sim.call(path,dict(power=False))
+        self.assertFalse(b.state()["devices"][0]["power"])
+        for fault,msg in (("离线","设备离线"),("拒绝","设备拒绝执行"),("无响应","响应超时")):
+            self.sim.call(path+"/fault",dict(fault=fault))
+            b.call(send,dict(cmd,requestId=fault))
+            time.sleep(3.7 if fault=="无响应" else .7)
+            self.assertEqual(a.state()["devices"][0]["last"]["result"],msg)
+        self.sim.call(path+"/fault",dict(fault="正常"))
+        time.sleep(.5)
+        self.assertFalse(a.state()["devices"][0]["power"])
+        a.call(self.device+"/remove",{})
+        self.assertEqual(a.state()["available"][0]["id"],self.hid)
+
+    def test_pair(self):
+        sim=self.service("simulator")
+        gid=sim.call("/gateways",{})["id"]
+        path="/gateways/"+gid
+        hid=sim.call(path+"/lights",dict(name="灯"))["id"]
+        code = next(g["code"] for g in sim.call("/world")["gates"] if g["id"] == gid)
+        self.a.call(self.path+"pair",dict(code=code))
+        data=dict(name="灯",room="whole",hardware=hid,requestId="test")
+        self.a.call(self.path+"devices", data)
+        self.a.call(self.path+"devices", dict(data,requestId="again"),409)
+        sim.call(path,dict(online=False))
+        self.assertEqual(self.a.state()["devices"][0]["issue"],"网关离线")
+        self.a.call(self.path+"devices", dict(name="新灯",room="whole",requestId="blocked"),400)
+        self.assertEqual(self.a.state()["gateway"]["id"],gid)
+        sim.call(path,dict(online=True))
+        sim.call("/lights/"+hid+"/remove",{})
+        self.assertEqual(self.a.state()["devices"][0]["issue"],"设备已断开")
+
+    def test_grants(self):
+        self.light()
+        a,b,p=self.a,self.b,self.path
+        def grant(before,level):
+            return dict(cells=[dict(uid=self.uid,device=self.did,before=before,level=level)])
+        b.call(p+"permissions",grant(2,1),403)
+        a.call(p+"permissions",grant(2,1))
+        self.assertEqual(b.state()["devices"][0]["level"],1)
+        a.call(p+"permissions",grant(2,0),409)
+        cmd=dict(requestId="x",values=dict(power=True))
+        b.call(self.device+"/control",cmd,403)
+        a.call(p+"permissions",grant(1,2))
+        b.call(self.device+"/control",cmd)
+        a.call(p+"permissions",grant(2,0))
+        self.assertEqual(b.state()["devices"],[])
+        self.assertEqual(b.state()["logs"],[])
+
+    def test_package(self):
+        self.light()
+        a,b,p=self.a,self.b,self.path
+        a.call(p+"permissions",dict(cells=[dict(uid=self.uid,device=self.did,before=2,level=1)]))
+        snapshot=a.call(p+"package")
+        b.call(p+"package",status=403)
+        a.call(p+"reload",snapshot,403)
+        other=a.call("/api/import",snapshot)["houseId"]
+        q="/api/homes/"+other+"/"
+        self.assertNotEqual(self.home,other)
+        self.assertNotEqual(a.state()["devices"][0]["id"],self.did)
+        self.assertEqual(a.state()["pending"][0]["username"],"bob")
+        b.call("/api/join",a.call(q+"invite",{}))
+        self.assertEqual(b.state()["devices"][0]["level"],1)
+        a.call(q+"edit",dict(name="modified"))
+        a.call(q+"reload",dict(snapshot,devices=snapshot["devices"]*2),400)
+        self.assertEqual(a.state()["home"]["name"],"modified")
+        a.call(q+"reload",snapshot)
+        self.assertEqual(b.state()["devices"][0]["level"],1)
+        self.assertEqual(a.state()["home"]["name"],"家")
+        a.call(p+"select",{})
+        self.assertEqual(a.state()["devices"][0]["id"],self.did)
+
+    def test_latest_and_recovery(self):
+        self.light()
+        a,b,p=self.a,self.b,self.path
+        rid=a.call(p+"rooms",dict(name="客厅",kind="客厅"))["id"]
+        a.call(self.device,dict(name="灯",room=rid))
+        a.call(p+"rooms/"+rid,dict(name="书房",kind="书房"))
+        self.assertEqual(b.state()["devices"][0]["room"],rid)
+        a.call(p+"rooms/"+rid+"/remove",{})
+        self.assertEqual(a.state()["devices"][0]["room"],"unassigned")
+        a.call(self.device+"/control",dict(requestId="1",values={"power":True}))
+        b.call(self.device+"/control",dict(requestId="2",values={"power":False}))
+        time.sleep(.8)
+        self.assertFalse(a.state()["devices"][0]["power"])
+        self.assertEqual([e["result"] for e in a.state()["logs"][:2]],["成功","成功"])
+        a.call(p+"permissions",dict(cells=[dict(uid=self.uid,device=self.did,before=2,level=1)]))
+        again=self.service("api")
+        again.call("/api/login",dict(username="bob",password="sample123"))
+        self.assertEqual(again.state()["devices"][0]["level"],1)
+        self.assertEqual(again.state()["houseId"],self.home)
+        self.assertEqual(again.state()["devices"][0]["name"],"灯")
+
+    def test_reload_cancels_queued_commands(self):
+        self.light()
+        a,p=self.a,self.path
+        original=a.call(p+"package")
+        q="/api/homes/"+a.call("/api/import",original)["houseId"]+"/"
+        did=a.state()["devices"][0]["id"]
+        a.call(q+"devices/"+did+"/control",dict(requestId="r",values={"power":True}))
+        a.call(q+"reload",original)
+        time.sleep(.7)
+        now=a.state()
+        self.assertFalse(now["devices"][0]["power"])
+        self.assertNotEqual(now["devices"][0]["id"],did)
+        self.assertEqual(now["logs"],[])
+
+    def test_three_permissions(self):
+        self.light()
+        c=Client(self.a.url)
+        c.call("/api/register",dict(username="c",password="abcdef"))
+        c_id=c.call("/api/join",self.invite)["uid"]
+        d=Client(self.a.url)
+        d.call("/api/register",dict(username="d",password="abcdef"))
+        d_id=d.call("/api/join",self.invite)["uid"]
+        self.a.call(self.path+"permissions",dict(cells=[
+            dict(uid=c_id,device=self.did,before=2,level=1),
+            dict(uid=d_id,device=self.did,before=2,level=0)]))
+        self.assertEqual(self.b.state()["devices"][0]["level"],2)
+        self.assertEqual(c.state()["devices"][0]["level"],1)
+        self.assertEqual(d.state()["devices"],[])
+        self.a.call(self.device+"/remove",{})
+        self.assertEqual(self.b.state()["logs"][0]["action"],"移出家庭")
+        self.assertEqual(d.state()["logs"],[])
+        old_id=self.did
+        new_id=self.a.call(self.path+"devices",dict(name="客厅灯",room="whole",requestId="different"))["id"]
+        self.assertNotEqual(old_id,new_id)
+        self.assertEqual(self.a.state()["logs"][1]["device"],old_id)
