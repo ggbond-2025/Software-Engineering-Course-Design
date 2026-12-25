@@ -7,7 +7,7 @@ export type Home = {
 export type View = {
   username:string; uid:string; houseId:string|null; role:Role
   houses:{ houseId:string; name:string; city:string; count:number; role:Role }[]
-  home?:Home
+  home?:Home; plan?:import("./plan/geometry").Plan|null; planRevision?:string
   rooms:Room[]; kinds:string[]
   pending?:{username:string;role:Role}[]
   grants:Record<string,Record<string,number>>
@@ -18,7 +18,7 @@ export type View = {
   environment:Record<string,Record<string,{value:number|null;values:number[];sources:string[]}>>
   members:{uid:string;username:string;role:Role}[]; invite?:{code:string}
 }
-export type Post = (path:string, data?:object)=>Promise<boolean>
+export type Post = (path:string, data?:object, created?:(id:string)=>void)=>Promise<boolean>
 export type Props = {v:View; post:Post}
 export type Room={id:string;kind:string;name:string}
 export type Device = {

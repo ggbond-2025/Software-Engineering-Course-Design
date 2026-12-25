@@ -224,3 +224,26 @@ export function install(p:Plan,o:Opening){
   return {...p,openings:p.openings.filter(a=>a.id!==o.id).concat(o),items:p.items.map(i=>
     i.parent===o.id?{...i,x,y,r:angle(wall),w:i.kind==='curtain'?o.width:i.w}:i)}
 }
+
+// Sample the swept door leaf for a non-blocking clearance hint, not a construction measurement.
+export function doorWarning(p:Plan){
+  const boxes=p.items.filter(i=>!i.parent&&lib[i.kind].layer==='floor').map(i=>({i,poly:corners(i)}))
+  for(const o of p.openings){
+    if(o.kind!=='single'&&o.kind!=='double')continue
+    const w=p.walls.find(w=>w.id===o.wall)!
+    const [x,y]=at(w,o.t)
+    const len=o.kind==='double'?o.width/2:o.width
+    for(const dir of o.kind==='double'?[1,-1]:[o.flip?-1:1]){
+      const start=rotate([-dir*o.width/2,0],angle(w))
+      const hinge:Point=[x+start[0],y+start[1]]
+      for(let deg=5;deg<=90;deg+=5){
+        const [u,v]=rotate([len,0],deg)
+        const [dx,dy]=rotate([u*dir,v*o.side],angle(w))
+        const path:Point[]=[hinge,[hinge[0]+dx,hinge[1]+dy]]
+        const blocked=boxes.find(b=>overlaps(b.poly,path))
+        if(blocked)return lib[blocked.i.kind].name+'可能挡住开门，请留意门扇范围'
+      }
+    }
+  }
+  return ''
+}
