@@ -1,3 +1,4 @@
+import floors
 from rules import require_unused
 import json
 from typing import Annotated
@@ -106,6 +107,7 @@ def remove(request: Request, home: str, did: str):
         require_unused(db,home,did)
         db.execute("UPDATE devices SET removed=1,hardware=NULL WHERE id=?", (did,))
         db.execute("UPDATE events SET result='已取消' WHERE device=? AND result=?", (did, PENDING))
+        floors.prune(db,home,did)
         log(db, dev, user["username"], "移出家庭")
     return {"ok": True}
 

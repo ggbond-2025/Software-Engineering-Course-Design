@@ -1,4 +1,5 @@
 """Portable household snapshots. No local identities or secrets are trusted."""
+import floors
 from automation import put
 from engine import Context
 from rules import Rule
@@ -77,7 +78,8 @@ class SavedRule(Input):
 
 class Package(Input):
     rules: list[SavedRule]=[]
-    version: Literal[1,2]
+    version: Literal[1,2,3]
+    plan: floors.Plan | None = None
     simulation: World | None=None
     home: Home
     rooms: list[Location]
@@ -110,7 +112,8 @@ def export(db, home):
         world["climate"]=db.rows("SELECT c.* FROM climate c JOIN rooms r ON r.id=c.room WHERE r.home=?",home)
     rules=[SavedRule(rule=Rule.model_validate_json(r["spec"]),enabled=bool(r["enabled"]))
            for r in db.rows("SELECT * FROM rules WHERE home=?",home)]
-    return Package(version=2,rules=rules,simulation=world, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
+    _,plan=floors.read(db,home)
+    return Package(version=3 if plan else 2,plan=plan,rules=rules,simulation=world, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
 
 
 def restore(db, user, data, replace=None, seed=False):
@@ -161,6 +164,13 @@ def restore(db, user, data, replace=None, seed=False):
         db.execute("INSERT INTO devices VALUES(?,?,?,?,?,?,0,?,?,?)",
                    (devices[d.id],home,hid,d.name,rooms[d.room],d.source,ident(),d.kind,d.image))
     require(sum(m.role == "owner" for m in data.members) == 1, "家庭必须恰有一位所有者")
+    if data.plan:
+        plan=data.plan.model_copy(deep=True)
+        for obj in plan.items:
+            if obj.device:
+                require(obj.device in devices,"户型引用的设备不存在")
+                obj.device=devices[obj.device]
+        floors.write(db,home,plan)
     if data.rules:
         refs={**rooms,**devices,"home":"home"}
         require(len(refs)==len(rooms)+len(devices)+1,"设备和房间编号冲突")
