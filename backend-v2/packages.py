@@ -253,3 +253,11 @@ def phase4(request:Request):
     with transaction() as db:
         user=identity(db,request)
         return choose(db,request,user,restore(db,user,data))
+
+
+@router.post("/demo/phase5")
+def phase5(request:Request):
+    data=Package.model_validate_json((ROOT/"examples/phase5-home.json").read_bytes())
+    with transaction() as db:
+        user=identity(db,request)
+        return choose(db,request,user,restore(db,user,data))

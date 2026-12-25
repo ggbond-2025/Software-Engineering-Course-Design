@@ -50,3 +50,39 @@ class FloorAPI(unittest.TestCase):
         verify([wall,dict(wall,id="w2",b=[2000,2000])],[],[])
         verify([],[],[sofa,dict(sofa,id="s2",r=90)])
         verify([],[],[dict(sofa,parent="s")])
+
+    def test_demo_remap_and_authorization(self):
+        a,b=self.a,self.b
+        home=a.call("/api/demo/phase5",{})["houseId"]
+        prefix="/api/homes/"+home+"/"
+        b.call("/api/join",a.call(prefix+"invite",{}))
+        admin,member=a.state(),b.state()
+        self.assertEqual(len(admin["plan"]["items"]),69)
+        self.assertEqual(len([i for i in admin["plan"]["items"] if i["device"]]),24)
+        self.assertTrue(all(i["kind"] not in ("people","camera") for i in member["plan"]["items"]))
+        package=a.call(prefix+"package")
+        self.assertEqual(len(package["rules"]),7)
+        damaged=a.call(prefix+"package")
+        next(i for i in damaged["plan"]["items"] if i["device"])["device"]="other-home"
+        a.call(prefix+"reload",damaged,400)
+        self.assertEqual(a.state()["planRevision"],admin["planRevision"])
+        a.call(prefix+"reload",package)
+        after=a.state()
+        devices={d["id"] for d in after["devices"]}
+        self.assertFalse(devices & {d["id"] for d in admin["devices"]})
+        self.assertEqual(devices,{i["device"] for i in after["plan"]["items"] if i["device"]})
+        for entry in after["rules"]:
+            for action in entry["rule"]["actions"]:
+                self.assertIn(action["device"],devices)
+
+    def test_attachment_constraints(self):
+        p=self.path+"plan/preview"
+        desk=dict(kind="desk",id="desk",x=2000,y=2200,w=1600,h=800,z=750,r=45)
+        top=dict(kind="monitor",id="screen",parent="desk",x=2000,y=2200,w=500,h=200,z=450,r=45)
+        for obj,status in [(top,200),(dict(top,parent="absent"),400),(dict(top,x=3300),400)]:
+            self.a.call(p,dict(walls=[],openings=[],items=[desk,obj]),status)
+        wall=dict(id="w",a=[0,0],b=[4500,0])
+        hole=dict(id="o",wall="w",kind="window",width=1600,t=1500)
+        art=dict(kind="picture",id="pic",x=1500,y=0,w=600,h=100,z=450,parent="w")
+        self.a.call(p,dict(walls=[wall],openings=[hole],items=[art]),400)
+        self.a.call(p,dict(walls=[wall],openings=[hole],items=[dict(art,x=3500)]))

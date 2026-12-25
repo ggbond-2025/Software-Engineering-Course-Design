@@ -23,7 +23,8 @@ with tempfile.TemporaryDirectory(prefix="test-v2") as tmp:
                 time.sleep(.2)
         else:
             sys.exit("launcher timeout")
-        subprocess.run(["node","tests/v2/browser.mjs"], cwd=root, env=env, check=True)
+        for script in (["floor"] if "--floor" in sys.argv else ["browser", "floor"]):
+            subprocess.run(["node",f"tests/v2/{script}.mjs"], cwd=root, env=env, check=True)
     finally:
         if server.poll() is None:
             import signal

@@ -1,0 +1,1718 @@
+{
+  "version": 3,
+  "home": {
+    "name": "栖霞庭",
+    "city": "杭州",
+    "mode": "日常",
+    "cover": "暖阳",
+    "layout": true
+  },
+  "rooms": [
+    {
+      "id": "living",
+      "name": "客厅",
+      "kind": "客厅"
+    },
+    {
+      "id": "hall",
+      "name": "玄关",
+      "kind": "玄关"
+    },
+    {
+      "id": "bed",
+      "name": "主卧",
+      "kind": "卧室"
+    },
+    {
+      "id": "kitchen",
+      "name": "厨房",
+      "kind": "厨房"
+    },
+    {
+      "id": "study",
+      "name": "书房",
+      "kind": "书房"
+    },
+    {
+      "id": "bed2",
+      "name": "次卧",
+      "kind": "卧室"
+    },
+    {
+      "id": "bath",
+      "name": "卫生间",
+      "kind": "卫生间"
+    },
+    {
+      "id": "dining",
+      "name": "餐厅",
+      "kind": "餐厅"
+    },
+    {
+      "id": "balcony",
+      "name": "阳台",
+      "kind": "阳台"
+    }
+  ],
+  "devices": [
+    {
+      "id": "lamp",
+      "name": "客厅主灯",
+      "kind": "lamp",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hlamp"
+    },
+    {
+      "id": "floorLamp",
+      "name": "智能落地灯",
+      "kind": "floorLamp",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hfloorLamp"
+    },
+    {
+      "id": "airConditioner",
+      "name": "客厅空调",
+      "kind": "airConditioner",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hairConditioner"
+    },
+    {
+      "id": "climate",
+      "name": "温湿度传感器",
+      "kind": "climate",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hclimate"
+    },
+    {
+      "id": "lux",
+      "name": "窗边光照",
+      "kind": "lux",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hlux"
+    },
+    {
+      "id": "curtain",
+      "name": "电动窗帘窗纱",
+      "kind": "curtain",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hcurtain"
+    },
+    {
+      "id": "tv",
+      "name": "电视",
+      "kind": "tv",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "htv"
+    },
+    {
+      "id": "speaker",
+      "name": "智能音箱",
+      "kind": "speaker",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hspeaker"
+    },
+    {
+      "id": "purifier",
+      "name": "智能空气净化器",
+      "kind": "purifier",
+      "room": "living",
+      "source": "直接创建",
+      "hardware": "hpurifier"
+    },
+    {
+      "id": "recliner",
+      "name": "电动躺椅",
+      "kind": "recliner",
+      "room": "study",
+      "source": "直接创建",
+      "hardware": "hrecliner"
+    },
+    {
+      "id": "smartDoor",
+      "name": "智能入户门",
+      "kind": "smartDoor",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hsmartDoor"
+    },
+    {
+      "id": "contact",
+      "name": "阳台窗",
+      "kind": "contact",
+      "room": "balcony",
+      "source": "直接创建",
+      "hardware": "hcontact"
+    },
+    {
+      "id": "smartLock",
+      "name": "入户门锁",
+      "kind": "smartLock",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hsmartLock"
+    },
+    {
+      "id": "camera",
+      "name": "玄关摄像头",
+      "kind": "camera",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hcamera"
+    },
+    {
+      "id": "robotVacuum",
+      "name": "智能扫地机器人",
+      "kind": "robotVacuum",
+      "room": "hall",
+      "source": "直接创建",
+      "hardware": "hrobotVacuum"
+    },
+    {
+      "id": "night",
+      "name": "智能小夜灯",
+      "kind": "night",
+      "room": "bed",
+      "source": "直接创建",
+      "hardware": "hnight"
+    },
+    {
+      "id": "readingLamp",
+      "name": "阅读灯",
+      "kind": "readingLamp",
+      "room": "study",
+      "source": "直接创建",
+      "hardware": "hreadingLamp"
+    },
+    {
+      "id": "liftDesk",
+      "name": "电动升降桌",
+      "kind": "liftDesk",
+      "room": "study",
+      "source": "直接创建",
+      "hardware": "hliftDesk"
+    },
+    {
+      "id": "riceCooker",
+      "name": "电饭煲",
+      "kind": "riceCooker",
+      "room": "kitchen",
+      "source": "直接创建",
+      "hardware": "hriceCooker"
+    },
+    {
+      "id": "fridge",
+      "name": "智能冰箱",
+      "kind": "fridge",
+      "room": "kitchen",
+      "source": "直接创建",
+      "hardware": "hfridge"
+    },
+    {
+      "id": "exhaustFan",
+      "name": "排风扇",
+      "kind": "exhaustFan",
+      "room": "bath",
+      "source": "直接创建",
+      "hardware": "hexhaustFan"
+    },
+    {
+      "id": "plug",
+      "name": "智能插座",
+      "kind": "plug",
+      "room": "kitchen",
+      "source": "直接创建",
+      "hardware": "hplug"
+    },
+    {
+      "id": "feeder",
+      "name": "智能宠物喂食器",
+      "kind": "feeder",
+      "room": "dining",
+      "source": "直接创建",
+      "hardware": "hfeeder"
+    },
+    {
+      "id": "people",
+      "name": "毫米波人数探测器",
+      "kind": "people",
+      "room": "whole",
+      "source": "直接创建",
+      "hardware": "hpeople"
+    }
+  ],
+  "gateway": {
+    "online": true,
+    "lights": [
+      {
+        "id": "hlamp",
+        "name": "客厅主灯",
+        "kind": "lamp",
+        "fault": "正常",
+        "state": {
+          "power": true
+        }
+      },
+      {
+        "id": "hfloorLamp",
+        "name": "智能落地灯",
+        "kind": "floorLamp",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hairConditioner",
+        "name": "客厅空调",
+        "kind": "airConditioner",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hclimate",
+        "name": "温湿度传感器",
+        "kind": "climate",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hlux",
+        "name": "窗边光照",
+        "kind": "lux",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hcurtain",
+        "name": "电动窗帘窗纱",
+        "kind": "curtain",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "htv",
+        "name": "电视",
+        "kind": "tv",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hspeaker",
+        "name": "智能音箱",
+        "kind": "speaker",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hpurifier",
+        "name": "智能空气净化器",
+        "kind": "purifier",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hrecliner",
+        "name": "电动躺椅",
+        "kind": "recliner",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hsmartDoor",
+        "name": "智能入户门",
+        "kind": "smartDoor",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hcontact",
+        "name": "阳台窗",
+        "kind": "contact",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hsmartLock",
+        "name": "入户门锁",
+        "kind": "smartLock",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hcamera",
+        "name": "玄关摄像头",
+        "kind": "camera",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hrobotVacuum",
+        "name": "智能扫地机器人",
+        "kind": "robotVacuum",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hnight",
+        "name": "智能小夜灯",
+        "kind": "night",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hreadingLamp",
+        "name": "阅读灯",
+        "kind": "readingLamp",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hliftDesk",
+        "name": "电动升降桌",
+        "kind": "liftDesk",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hriceCooker",
+        "name": "电饭煲",
+        "kind": "riceCooker",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hfridge",
+        "name": "智能冰箱",
+        "kind": "fridge",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hexhaustFan",
+        "name": "排风扇",
+        "kind": "exhaustFan",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hplug",
+        "name": "智能插座",
+        "kind": "plug",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hfeeder",
+        "name": "智能宠物喂食器",
+        "kind": "feeder",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hpeople",
+        "name": "毫米波人数探测器",
+        "kind": "people",
+        "fault": "正常",
+        "state": {}
+      }
+    ]
+  },
+  "members": [
+    {
+      "username": "admin",
+      "role": "owner",
+      "grants": {}
+    },
+    {
+      "username": "member",
+      "role": "member",
+      "grants": {
+        "smartDoor": 1,
+        "smartLock": 0
+      }
+    }
+  ],
+  "simulation": {
+    "stamp": 1797762600.0,
+    "speed": 1,
+    "people": 0,
+    "outdoor": 29,
+    "humidity": 60,
+    "weather": "晴",
+    "climate": [
+      {
+        "room": "living",
+        "air": 26,
+        "humidity": 55
+      },
+      {
+        "room": "hall",
+        "air": 26,
+        "humidity": 55
+      },
+      {
+        "room": "bed",
+        "air": 26,
+        "humidity": 55
+      },
+      {
+        "room": "kitchen",
+        "air": 26,
+        "humidity": 55
+      },
+      {
+        "room": "study",
+        "air": 25,
+        "humidity": 58
+      },
+      {
+        "room": "bed2",
+        "air": 25,
+        "humidity": 58
+      },
+      {
+        "room": "bath",
+        "air": 25,
+        "humidity": 58
+      },
+      {
+        "room": "dining",
+        "air": 25,
+        "humidity": 58
+      },
+      {
+        "room": "balcony",
+        "air": 25,
+        "humidity": 58
+      }
+    ]
+  },
+  "rules": [
+    {
+      "rule": {
+        "name": "观影",
+        "kind": "manual",
+        "actions": [
+          {
+            "device": "lamp",
+            "values": {
+              "power": true,
+              "brightness": 18,
+              "kelvin": 3000
+            }
+          },
+          {
+            "device": "curtain",
+            "values": {
+              "curtain": 0
+            }
+          },
+          {
+            "device": "tv",
+            "values": {
+              "power": true,
+              "volume": 20
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "晚安",
+        "kind": "manual",
+        "mode": "夜晚",
+        "actions": [
+          {
+            "device": "lamp",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "tv",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "night",
+            "values": {
+              "power": true,
+              "brightness": 12
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "回家",
+        "kind": "event",
+        "trigger": {
+          "source": "people",
+          "key": "people",
+          "op": "gt",
+          "value": 0
+        },
+        "mode": "日常",
+        "actions": [
+          {
+            "device": "floorLamp",
+            "values": {
+              "power": true,
+              "brightness": 65
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "舒适温控",
+        "kind": "comfort",
+        "sensor": "living",
+        "ac": "airConditioner",
+        "conditions": [
+          {
+            "source": "people",
+            "key": "people",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "low": 22,
+        "high": 26
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "离家守护",
+        "kind": "guard",
+        "trigger": {
+          "source": "people",
+          "key": "people",
+          "op": "eq",
+          "value": 0
+        },
+        "mode": "离家",
+        "actions": [
+          {
+            "device": "tv",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "lamp",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "floorLamp",
+            "values": {
+              "power": false
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "天暗开灯",
+        "kind": "when",
+        "conditions": [
+          {
+            "source": "lux",
+            "key": "lux",
+            "op": "lt",
+            "value": 100
+          },
+          {
+            "source": "people",
+            "key": "people",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "actions": [
+          {
+            "device": "lamp",
+            "values": {
+              "power": true,
+              "brightness": 70
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "晚间合帘",
+        "kind": "time",
+        "at": "20:00",
+        "conditions": [
+          {
+            "source": "people",
+            "key": "people",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "wait": 600,
+        "actions": [
+          {
+            "device": "curtain",
+            "values": {
+              "curtain": 0
+            }
+          }
+        ]
+      },
+      "enabled": true
+    }
+  ],
+  "plan": {
+    "version": 1,
+    "floor": "ground",
+    "grid": 100,
+    "walls": [
+      {
+        "id": "n",
+        "a": [
+          0,
+          0
+        ],
+        "b": [
+          14400,
+          0
+        ]
+      },
+      {
+        "id": "s",
+        "a": [
+          0,
+          10200
+        ],
+        "b": [
+          14400,
+          10200
+        ]
+      },
+      {
+        "id": "e",
+        "a": [
+          14400,
+          0
+        ],
+        "b": [
+          14400,
+          10200
+        ]
+      },
+      {
+        "id": "w",
+        "a": [
+          0,
+          0
+        ],
+        "b": [
+          0,
+          10200
+        ]
+      },
+      {
+        "id": "mid",
+        "a": [
+          0,
+          4100
+        ],
+        "b": [
+          14400,
+          4100
+        ]
+      },
+      {
+        "id": "a",
+        "a": [
+          4800,
+          0
+        ],
+        "b": [
+          4800,
+          4100
+        ]
+      },
+      {
+        "id": "b",
+        "a": [
+          9600,
+          0
+        ],
+        "b": [
+          9600,
+          4100
+        ]
+      },
+      {
+        "id": "bath",
+        "a": [
+          11600,
+          4100
+        ],
+        "b": [
+          11600,
+          6900
+        ]
+      },
+      {
+        "id": "kitchen",
+        "a": [
+          10600,
+          6900
+        ],
+        "b": [
+          14400,
+          6900
+        ]
+      },
+      {
+        "id": "c",
+        "a": [
+          10600,
+          6900
+        ],
+        "b": [
+          10600,
+          10200
+        ]
+      },
+      {
+        "id": "balcony",
+        "a": [
+          0,
+          6400
+        ],
+        "b": [
+          2600,
+          6400
+        ]
+      },
+      {
+        "id": "d",
+        "a": [
+          2600,
+          4100
+        ],
+        "b": [
+          2600,
+          6400
+        ]
+      },
+      {
+        "id": "entry",
+        "a": [
+          2500,
+          8000
+        ],
+        "b": [
+          2500,
+          10200
+        ]
+      }
+    ],
+    "openings": [
+      {
+        "id": "front",
+        "wall": "s",
+        "t": 1400,
+        "width": 1100,
+        "kind": "single",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "west",
+        "wall": "w",
+        "t": 5250,
+        "width": 1700,
+        "kind": "window",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "bal",
+        "wall": "balcony",
+        "t": 1350,
+        "width": 1800,
+        "kind": "slide",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "hall",
+        "wall": "d",
+        "t": 1200,
+        "width": 1200,
+        "kind": "passage",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "cook",
+        "wall": "c",
+        "t": 1500,
+        "width": 1700,
+        "kind": "slide",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "wc",
+        "wall": "bath",
+        "t": 2050,
+        "width": 800,
+        "kind": "single",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "main",
+        "wall": "s",
+        "t": 5200,
+        "width": 3200,
+        "kind": "window",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "din",
+        "wall": "s",
+        "t": 9100,
+        "width": 1700,
+        "kind": "window",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "k",
+        "wall": "e",
+        "t": 8300,
+        "width": 1500,
+        "kind": "window",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "wcWin",
+        "wall": "e",
+        "t": 5400,
+        "width": 1100,
+        "kind": "window",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "door0",
+        "wall": "mid",
+        "t": 4050,
+        "width": 900,
+        "kind": "single",
+        "side": -1,
+        "flip": true
+      },
+      {
+        "id": "north0",
+        "wall": "n",
+        "t": 2400,
+        "width": 2100,
+        "kind": "window",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "door1",
+        "wall": "mid",
+        "t": 5500,
+        "width": 900,
+        "kind": "single",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "north1",
+        "wall": "n",
+        "t": 7200,
+        "width": 2100,
+        "kind": "window",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "door2",
+        "wall": "mid",
+        "t": 10400,
+        "width": 900,
+        "kind": "single",
+        "side": -1,
+        "flip": false
+      },
+      {
+        "id": "north2",
+        "wall": "n",
+        "t": 12000,
+        "width": 2100,
+        "kind": "window",
+        "side": -1,
+        "flip": false
+      }
+    ],
+    "items": [
+      {
+        "kind": "rug",
+        "x": 2200,
+        "y": 1900,
+        "r": 0,
+        "w": 3500,
+        "h": 2800,
+        "z": 15,
+        "id": "p0",
+        "color": "#b4bba7"
+      },
+      {
+        "kind": "doubleBed",
+        "x": 2100,
+        "y": 1300,
+        "r": 0,
+        "w": 1800,
+        "h": 2000,
+        "z": 450,
+        "id": "p1",
+        "color": "#a4b7ac"
+      },
+      {
+        "kind": "nightstand",
+        "x": 800,
+        "y": 600,
+        "r": 0,
+        "w": 500,
+        "h": 500,
+        "z": 490,
+        "id": "p2"
+      },
+      {
+        "kind": "night",
+        "x": 800,
+        "y": 600,
+        "r": 0,
+        "w": 300,
+        "h": 300,
+        "z": 170,
+        "id": "p3",
+        "device": "night",
+        "parent": "p2"
+      },
+      {
+        "kind": "nightstand",
+        "x": 3400,
+        "y": 600,
+        "r": 0,
+        "w": 500,
+        "h": 500,
+        "z": 490,
+        "id": "p4"
+      },
+      {
+        "kind": "wardrobe",
+        "x": 4300,
+        "y": 1800,
+        "r": 90,
+        "w": 2400,
+        "h": 600,
+        "z": 2100,
+        "id": "p5"
+      },
+      {
+        "kind": "plant",
+        "x": 500,
+        "y": 3400,
+        "r": 0,
+        "w": 600,
+        "h": 500,
+        "z": 750,
+        "id": "p6"
+      },
+      {
+        "kind": "dresser",
+        "x": 2100,
+        "y": 3600,
+        "r": 180,
+        "w": 1000,
+        "h": 500,
+        "z": 780,
+        "id": "p7"
+      },
+      {
+        "kind": "singleBed",
+        "x": 8500,
+        "y": 1300,
+        "r": 0,
+        "w": 1200,
+        "h": 1800,
+        "z": 450,
+        "id": "p8",
+        "color": "#c5a58e"
+      },
+      {
+        "kind": "rug",
+        "x": 6800,
+        "y": 1800,
+        "r": 0,
+        "w": 2000,
+        "h": 1600,
+        "z": 15,
+        "id": "p9"
+      },
+      {
+        "kind": "wardrobe",
+        "x": 8100,
+        "y": 3600,
+        "r": 180,
+        "w": 2300,
+        "h": 600,
+        "z": 2100,
+        "id": "p10"
+      },
+      {
+        "kind": "desk",
+        "x": 5900,
+        "y": 650,
+        "r": 0,
+        "w": 1200,
+        "h": 700,
+        "z": 740,
+        "id": "p11"
+      },
+      {
+        "kind": "chair",
+        "x": 5900,
+        "y": 1450,
+        "r": 0,
+        "w": 500,
+        "h": 500,
+        "z": 820,
+        "id": "p12"
+      },
+      {
+        "kind": "plant",
+        "x": 7400,
+        "y": 500,
+        "r": 0,
+        "w": 600,
+        "h": 500,
+        "z": 750,
+        "id": "p13"
+      },
+      {
+        "kind": "bookshelf",
+        "x": 13900,
+        "y": 2000,
+        "r": 90,
+        "w": 2800,
+        "h": 400,
+        "z": 1760,
+        "id": "p14"
+      },
+      {
+        "kind": "rug",
+        "x": 11700,
+        "y": 1900,
+        "r": 0,
+        "w": 2600,
+        "h": 2000,
+        "z": 15,
+        "id": "p15"
+      },
+      {
+        "kind": "liftDesk",
+        "x": 11800,
+        "y": 1000,
+        "r": 0,
+        "w": 1400,
+        "h": 700,
+        "z": 1200,
+        "id": "p16",
+        "device": "liftDesk"
+      },
+      {
+        "kind": "readingLamp",
+        "x": 11300,
+        "y": 1000,
+        "r": 0,
+        "w": 300,
+        "h": 300,
+        "z": 430,
+        "id": "p17",
+        "device": "readingLamp",
+        "parent": "p16"
+      },
+      {
+        "kind": "monitor",
+        "x": 12000,
+        "y": 1000,
+        "r": 0,
+        "w": 600,
+        "h": 200,
+        "z": 500,
+        "id": "p18",
+        "parent": "p16"
+      },
+      {
+        "kind": "office",
+        "x": 11800,
+        "y": 1800,
+        "r": 0,
+        "w": 600,
+        "h": 600,
+        "z": 900,
+        "id": "p19"
+      },
+      {
+        "kind": "recliner",
+        "x": 12900,
+        "y": 3100,
+        "r": 90,
+        "w": 900,
+        "h": 1400,
+        "z": 1020,
+        "id": "p20",
+        "device": "recliner"
+      },
+      {
+        "kind": "plant",
+        "x": 10100,
+        "y": 600,
+        "r": 0,
+        "w": 600,
+        "h": 500,
+        "z": 750,
+        "id": "p21"
+      },
+      {
+        "kind": "bathtub",
+        "x": 13800,
+        "y": 5450,
+        "r": 90,
+        "w": 1700,
+        "h": 800,
+        "z": 580,
+        "id": "p22"
+      },
+      {
+        "kind": "toilet",
+        "x": 12100,
+        "y": 4700,
+        "r": 0,
+        "w": 400,
+        "h": 700,
+        "z": 760,
+        "id": "p23"
+      },
+      {
+        "kind": "vanity",
+        "x": 12900,
+        "y": 4600,
+        "r": 0,
+        "w": 700,
+        "h": 500,
+        "z": 840,
+        "id": "p24"
+      },
+      {
+        "kind": "exhaustFan",
+        "x": 13200,
+        "y": 4100,
+        "r": 0,
+        "w": 400,
+        "h": 400,
+        "z": 180,
+        "id": "p25",
+        "device": "exhaustFan",
+        "parent": "mid"
+      },
+      {
+        "kind": "washer",
+        "x": 2100,
+        "y": 4600,
+        "r": 0,
+        "w": 600,
+        "h": 700,
+        "z": 850,
+        "id": "p26"
+      },
+      {
+        "kind": "plant",
+        "x": 600,
+        "y": 4600,
+        "r": 0,
+        "w": 600,
+        "h": 500,
+        "z": 750,
+        "id": "p27"
+      },
+      {
+        "kind": "plant",
+        "x": 600,
+        "y": 5800,
+        "r": 0,
+        "w": 600,
+        "h": 500,
+        "z": 750,
+        "id": "p28"
+      },
+      {
+        "kind": "smartDoor",
+        "x": 1400,
+        "y": 10200,
+        "r": 0,
+        "w": 900,
+        "h": 200,
+        "z": 2100,
+        "id": "p29",
+        "device": "smartDoor",
+        "parent": "front"
+      },
+      {
+        "kind": "smartLock",
+        "x": 1400,
+        "y": 10200,
+        "r": 0,
+        "w": 100,
+        "h": 100,
+        "z": 240,
+        "id": "p30",
+        "device": "smartLock",
+        "parent": "front"
+      },
+      {
+        "kind": "contact",
+        "x": 0,
+        "y": 5250,
+        "r": 90,
+        "w": 200,
+        "h": 100,
+        "z": 100,
+        "id": "p31",
+        "device": "contact",
+        "parent": "west"
+      },
+      {
+        "kind": "camera",
+        "x": 0,
+        "y": 9300,
+        "r": 90,
+        "w": 300,
+        "h": 300,
+        "z": 250,
+        "id": "p32",
+        "device": "camera",
+        "parent": "w"
+      },
+      {
+        "kind": "people",
+        "x": 1400,
+        "y": 7600,
+        "r": 0,
+        "w": 300,
+        "h": 300,
+        "z": 80,
+        "id": "p33",
+        "device": "people"
+      },
+      {
+        "kind": "shoeCabinet",
+        "x": 400,
+        "y": 7900,
+        "r": 90,
+        "w": 1800,
+        "h": 400,
+        "z": 1000,
+        "id": "p34"
+      },
+      {
+        "kind": "stool",
+        "x": 2100,
+        "y": 8800,
+        "r": 90,
+        "w": 800,
+        "h": 400,
+        "z": 430,
+        "id": "p35"
+      },
+      {
+        "kind": "mat",
+        "x": 1400,
+        "y": 9700,
+        "r": 0,
+        "w": 900,
+        "h": 600,
+        "z": 12,
+        "id": "p36"
+      },
+      {
+        "kind": "robotVacuum",
+        "x": 400,
+        "y": 9100,
+        "r": 0,
+        "w": 400,
+        "h": 400,
+        "z": 100,
+        "id": "p37",
+        "device": "robotVacuum"
+      },
+      {
+        "kind": "rug",
+        "x": 5100,
+        "y": 7600,
+        "r": 0,
+        "w": 3600,
+        "h": 3600,
+        "z": 15,
+        "id": "p38"
+      },
+      {
+        "kind": "sofa",
+        "x": 5000,
+        "y": 5900,
+        "r": 0,
+        "w": 2600,
+        "h": 1000,
+        "z": 800,
+        "id": "p39",
+        "color": "#b9c3aa"
+      },
+      {
+        "kind": "coffeeTable",
+        "x": 5000,
+        "y": 7450,
+        "r": 0,
+        "w": 1500,
+        "h": 700,
+        "z": 380,
+        "id": "p40"
+      },
+      {
+        "kind": "armchair",
+        "x": 6750,
+        "y": 7800,
+        "r": 270,
+        "w": 800,
+        "h": 800,
+        "z": 780,
+        "id": "p41"
+      },
+      {
+        "kind": "floorLamp",
+        "x": 3200,
+        "y": 5800,
+        "r": 0,
+        "w": 400,
+        "h": 400,
+        "z": 1580,
+        "id": "p42",
+        "device": "floorLamp"
+      },
+      {
+        "kind": "plant",
+        "x": 6800,
+        "y": 5800,
+        "r": 0,
+        "w": 600,
+        "h": 500,
+        "z": 750,
+        "id": "p43"
+      },
+      {
+        "kind": "lamp",
+        "x": 5100,
+        "y": 6750,
+        "r": 0,
+        "w": 500,
+        "h": 500,
+        "z": 100,
+        "id": "p44",
+        "device": "lamp"
+      },
+      {
+        "kind": "mediaConsole",
+        "x": 5100,
+        "y": 9300,
+        "r": 180,
+        "w": 2300,
+        "h": 500,
+        "z": 500,
+        "id": "p45"
+      },
+      {
+        "kind": "tv",
+        "x": 5100,
+        "y": 9300,
+        "r": 180,
+        "w": 1400,
+        "h": 300,
+        "z": 870,
+        "id": "p46",
+        "device": "tv",
+        "parent": "p45"
+      },
+      {
+        "kind": "speaker",
+        "x": 4200,
+        "y": 9300,
+        "r": 0,
+        "w": 200,
+        "h": 200,
+        "z": 240,
+        "id": "p47",
+        "device": "speaker",
+        "parent": "p45"
+      },
+      {
+        "kind": "airConditioner",
+        "x": 3100,
+        "y": 9600,
+        "r": 0,
+        "w": 500,
+        "h": 400,
+        "z": 1790,
+        "id": "p48",
+        "device": "airConditioner"
+      },
+      {
+        "kind": "climate",
+        "x": 3100,
+        "y": 8100,
+        "r": 0,
+        "w": 300,
+        "h": 300,
+        "z": 80,
+        "id": "p49",
+        "device": "climate"
+      },
+      {
+        "kind": "lux",
+        "x": 7100,
+        "y": 9700,
+        "r": 0,
+        "w": 300,
+        "h": 300,
+        "z": 80,
+        "id": "p50",
+        "device": "lux"
+      },
+      {
+        "kind": "curtain",
+        "x": 5200,
+        "y": 10200,
+        "r": 0,
+        "w": 3200,
+        "h": 300,
+        "z": 2400,
+        "id": "p51",
+        "device": "curtain",
+        "parent": "main"
+      },
+      {
+        "kind": "purifier",
+        "x": 7250,
+        "y": 6500,
+        "r": 0,
+        "w": 400,
+        "h": 400,
+        "z": 620,
+        "id": "p52",
+        "device": "purifier"
+      },
+      {
+        "kind": "dining",
+        "x": 9000,
+        "y": 7900,
+        "r": 90,
+        "w": 1600,
+        "h": 900,
+        "z": 750,
+        "id": "p53"
+      },
+      {
+        "kind": "chair",
+        "x": 8100,
+        "y": 7500,
+        "r": 90,
+        "w": 500,
+        "h": 500,
+        "z": 820,
+        "id": "p54"
+      },
+      {
+        "kind": "chair",
+        "x": 8100,
+        "y": 8300,
+        "r": 90,
+        "w": 500,
+        "h": 500,
+        "z": 820,
+        "id": "p55"
+      },
+      {
+        "kind": "chair",
+        "x": 9900,
+        "y": 7500,
+        "r": 270,
+        "w": 500,
+        "h": 500,
+        "z": 820,
+        "id": "p56"
+      },
+      {
+        "kind": "chair",
+        "x": 9900,
+        "y": 8300,
+        "r": 270,
+        "w": 500,
+        "h": 500,
+        "z": 820,
+        "id": "p57"
+      },
+      {
+        "kind": "plant",
+        "x": 10000,
+        "y": 9600,
+        "r": 0,
+        "w": 600,
+        "h": 500,
+        "z": 750,
+        "id": "p58"
+      },
+      {
+        "kind": "sideboard",
+        "x": 9200,
+        "y": 5700,
+        "r": 0,
+        "w": 1800,
+        "h": 500,
+        "z": 720,
+        "id": "p59"
+      },
+      {
+        "kind": "feeder",
+        "x": 10200,
+        "y": 6500,
+        "r": 0,
+        "w": 400,
+        "h": 500,
+        "z": 320,
+        "id": "p60",
+        "device": "feeder"
+      },
+      {
+        "kind": "cabinet",
+        "x": 11900,
+        "y": 7400,
+        "r": 0,
+        "w": 2000,
+        "h": 700,
+        "z": 870,
+        "id": "p61"
+      },
+      {
+        "kind": "riceCooker",
+        "x": 11300,
+        "y": 7400,
+        "r": 0,
+        "w": 400,
+        "h": 400,
+        "z": 280,
+        "id": "p62",
+        "device": "riceCooker",
+        "parent": "p61"
+      },
+      {
+        "kind": "microwave",
+        "x": 12400,
+        "y": 7400,
+        "r": 0,
+        "w": 500,
+        "h": 400,
+        "z": 290,
+        "id": "p63",
+        "parent": "p61"
+      },
+      {
+        "kind": "fridge",
+        "x": 13800,
+        "y": 7400,
+        "r": 0,
+        "w": 800,
+        "h": 800,
+        "z": 1820,
+        "id": "p64",
+        "device": "fridge"
+      },
+      {
+        "kind": "plug",
+        "x": 11100,
+        "y": 6900,
+        "r": 0,
+        "w": 200,
+        "h": 200,
+        "z": 80,
+        "id": "p65",
+        "device": "plug",
+        "parent": "kitchen"
+      },
+      {
+        "kind": "sink",
+        "x": 13700,
+        "y": 9500,
+        "r": 90,
+        "w": 800,
+        "h": 600,
+        "z": 850,
+        "id": "p66"
+      },
+      {
+        "kind": "stove",
+        "x": 12600,
+        "y": 9700,
+        "r": 0,
+        "w": 800,
+        "h": 600,
+        "z": 850,
+        "id": "p67"
+      },
+      {
+        "kind": "cabinet",
+        "x": 11400,
+        "y": 9600,
+        "r": 0,
+        "w": 1200,
+        "h": 700,
+        "z": 870,
+        "id": "p68"
+      }
+    ]
+  }
+}
