@@ -1,3 +1,4 @@
+import floors
 import automation
 import permissions
 import devices
@@ -91,6 +92,7 @@ def snapshot(db, request):
         view["rooms"] = db.rows("SELECT * FROM rooms WHERE home=? ORDER BY rowid", home)
         view["home"] = db.one("""SELECT h.*,u.username creator FROM homes h
                                 JOIN users u ON u.id=h.owner WHERE h.id=?""", home)
+        floors.populate(db,view)
     return view
 
 

@@ -1,3 +1,4 @@
+import floors
 from rules import require_unused
 import json
 from typing import Annotated
@@ -91,7 +92,8 @@ def edit(request: Request, home: str, did: str, data: Device):
         check_room(db, home, data.room)
         require(dev["kind"]!="people" or data.room=="whole","人数探测器只能归属全屋")
         require(not data.image or (dev["kind"]=="camera" and data.image in images()),"图片不可用")
-        db.execute("UPDATE devices SET name=?,room=?,image=? WHERE id=?", (data.name, data.room, data.image,did))
+        image=data.image if "image" in data.model_fields_set else dev["image"]
+        db.execute("UPDATE devices SET name=?,room=?,image=? WHERE id=?", (data.name,data.room,image,did))
         if dev["room"]!=data.room:
             db.execute("DELETE FROM samples WHERE device=?",(did,))
         log(db, dev, user["username"], "修改设备资料")
@@ -106,6 +108,7 @@ def remove(request: Request, home: str, did: str):
         require_unused(db,home,did)
         db.execute("UPDATE devices SET removed=1,hardware=NULL WHERE id=?", (did,))
         db.execute("UPDATE events SET result='已取消' WHERE device=? AND result=?", (did, PENDING))
+        floors.prune(db,home,did)
         log(db, dev, user["username"], "移出家庭")
     return {"ok": True}
 

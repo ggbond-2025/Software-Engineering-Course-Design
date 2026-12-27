@@ -39,6 +39,8 @@ export function Packages({v,post}:Props){
     }}/></label>
   }
   return <div className="stack">
+    <button className="accent" disabled={busy} onClick={async()=>{set(true);await post('demo/phase5');set(false)}}>新建户型演示家庭「栖霞庭」</button>
+    <small>三室两厅 · 24 台智能设备 · 7 条规则，含完整户型和家具。</small>
     <button className="soft" disabled={busy} onClick={async()=>{set(true);await post('demo/phase4');set(false)}}>新建演示家庭「晴川里」</button>
     <small>包含 24 台模拟设备和 7 条规则，保留原有家庭。</small>
     {upload('导入家庭 JSON')}

@@ -1,3 +1,4 @@
+import floors
 import asyncio
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
@@ -38,7 +39,7 @@ async def lifespan(app):
 
 
 app = service("家庭服务", lifespan)
-for module in (automation, accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions, packages):
+for module in (floors, automation, accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions, packages):
     app.include_router(module.router)
 
 

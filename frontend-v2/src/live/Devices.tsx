@@ -24,7 +24,7 @@ export function Gateway({v,post}:Props){
   </section>
 }
 
-export function AddDevice({v,post,d,close}:Props & {d?:Device;close:()=>void}){
+export function AddDevice({v,post,d,close,created}:Props & {d?:Device;close:()=>void;created?:(id:string,kind:string)=>void}){
   const [hardware,select]=useState(v.available[0]?.id||'')
   const [busy,set]=useState(false)
   const [id]=useState(()=>crypto.randomUUID())
@@ -35,7 +35,7 @@ export function AddDevice({v,post,d,close}:Props & {d?:Device;close:()=>void}){
     e.preventDefault()
     const fields=Object.fromEntries(new FormData(e.currentTarget))
     set(true)
-    if(await post(d?'devices/'+d.id:'devices',d?fields:{...fields,kind,hardware,requestId:id}))close()
+    if(await post(d?'devices/'+d.id:'devices',d?fields:{...fields,kind,hardware,requestId:id},newId=>created?.(newId,kind)))close()
     set(false)
   }}>
     {!d&&<label>设备来源<select value={hardware} onChange={e=>select(e.target.value)}>
@@ -136,9 +136,9 @@ export function Overview({v,post,show}:Props & Nav){
   </>
 }
 
-export function Detail({v,d,post,show}:Props & Nav & {d:Device}){
+export function Detail({v,d,post,show,locate}:Props & Nav & {d:Device;locate?:()=>void}){
   const {status,control,disabled}=useControl(d,post)
-  return <div className="stack">
+  return <div className="stack deviceDetail">
     <small>{locationName(v,d.room)} · 虚拟 · {d.source} · {v.catalog[d.kind].name}</small>
     {d.kind==='camera'&&<Photo d={d} v={v}/>}
     {d.keys.includes('power')?<button className={d.power?'accent':'soft'} disabled={disabled} onClick={()=>control({power:!d.power})}>{status} {d.level===1?'· 仅查看':!disabled?(d.power?'· 点击关闭':'· 点击开启'):''}</button>:
@@ -156,6 +156,7 @@ export function Detail({v,d,post,show}:Props & Nav & {d:Device}){
           onKeyUp={e=>{if(+e.currentTarget.value!==val)control({[k]:+e.currentTarget.value})}}/>
       </label>
     })}
+    {locate&&<button className="soft" onClick={locate}>在户型中查看</button>}
     {d.sampled&&<Trend v={v} d={d}/>}
     {v.role!=='member'&&<button className="soft" onClick={()=>show('编辑/'+d.id)}>编辑设备</button>}
   </div>
