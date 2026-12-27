@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 ENV = ROOT / ".venv"
 FRONT = ROOT / "frontend"
 V2 = ROOT / "frontend-v2"
+LOCAL_AI = ROOT / ".local-ai"
 
 
 def changed(path, stamp):
@@ -49,6 +50,29 @@ def prepare_python():
         subprocess.run(install, check=True)
         stamp.write_text(hashlib.sha256(requirements.read_bytes()).hexdigest())
     return python
+
+
+MODEL_FILE = LOCAL_AI / "qwen3-4b-instruct.gguf"
+INFERENCE = LOCAL_AI / "runtime" / "llama-server.exe"
+
+
+def local_ai_installed():
+    return MODEL_FILE.is_file() and INFERENCE.is_file()
+
+
+def start_local_ai(ai_port):
+    return subprocess.Popen(
+        [str(INFERENCE), "--model", str(MODEL_FILE), "--alias", "housekeeper-local",
+         "--host", "127.0.0.1", "--port", str(ai_port), "--ctx-size", "4096",
+         "--gpu-layers", "99", "--parallel", "1", "--reasoning", "off",
+         "--reasoning-budget", "0",
+         "--no-webui", "--offline", "--log-disable"],
+        cwd=LOCAL_AI / "runtime",
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}),
+    )
 
 
 def serve(python, legacy_only=False):

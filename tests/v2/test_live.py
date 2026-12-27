@@ -244,3 +244,156 @@ class Live(unittest.TestCase):
         new_id=self.a.call(self.path+"devices",dict(name="客厅灯",room="whole",requestId="different"))["id"]
         self.assertNotEqual(old_id,new_id)
         self.assertEqual(self.a.state()["logs"][1]["device"],old_id)
+
+    def test_housekeeper_visible_facts_and_read_only(self):
+        self.light()
+        a, b, p = self.a, self.b, self.path
+        path = p+"housekeeper/"
+        question = {"question": "客厅灯开着吗？"}
+        b.call(path+"ask", {"question":"   "}, 422)
+        b.call(path+"ask", {"question":"问"*501}, 422)
+        before = b.state()
+        answer = b.call(path+"ask", question)
+        self.assertIn("客厅灯", answer["evidence"][0])
+        self.assertEqual(answer["devices"][0]["id"], self.did)
+        self.assertIn("无可见门锁", b.call(path+"ask", {"question":"出门前帮我检查一下"})["answer"])
+        b.call(path+"ask", {"question":"关闭客厅灯"})
+        self.assertEqual(before["logs"], b.state()["logs"])
+        a.call(p+"permissions", dict(cells=[dict(uid=self.uid,device=self.did,before=2,level=0)]))
+        self.assertEqual(b.call(path+"ask", question)["evidence"], [])
+        self.assertNotIn(self.did, str(b.state()["departure"]))
+        b.call(path+"ask", dict(question="色温呢？",focus=self.did),409)
+        self.assertEqual(b.call(path+"ask", {"question":"出门前检查"})["devices"], [])
+        self.assertNotIn("客厅灯", str(b.call(path+"summary")))
+        self.assertIn("客厅灯", str(a.call(path+"summary")))
+        b.call("/api/homes",dict(name="其他家庭"))
+        b.call(path+"ask",question,409)
+
+    def test_housekeeper_departure(self):
+        self.light()
+        a, p = self.a, self.path
+        def ask(q):
+            return a.call(p+"housekeeper/ask", {"question":q})
+        door = a.call(p+"devices",dict(name="入户门",room="whole",kind="smartDoor",requestId="door"))["id"]
+        self.assertIn("1 把已锁", ask("门锁好了吗？")["answer"])
+        a.call(p+"devices/"+door+"/control", dict(requestId="unlock",values=dict(locked=False,open=True)))
+        time.sleep(.75)
+        result = ask("出门前检查")
+        self.assertIn("1 把未锁", result["answer"])
+        self.assertIn("1 处打开", result["answer"])
+        self.assertEqual([d["id"] for d in result["devices"]], [door])
+        self.sim.call("/lights/"+self.hid,dict(power=True))
+        self.assertEqual(ask("哪些灯开着？")["devices"], [dict(id=self.did,status="灯具 亮着")])
+        self.sim.call("/lights/"+self.hid+"/fault",dict(fault="离线"))
+        self.assertEqual(ask("哪些设备离线？")["devices"][0]["id"], self.did)
+        self.assertIn("待核实", ask("哪些灯开着？")["answer"])
+        self.assertNotIn("亮着", ask("客厅灯开着吗？")["answer"])
+
+    def test_keeper_member_presence_read_and_watch(self):
+        self.light()
+        a, b, p = self.a, self.b, self.path+"housekeeper/"
+        def mark(c, state, rev, status=200):
+            c.call(p+"presence", dict(state=state,revision=rev), status)
+        mark(a, "离家", 0)
+        mark(a, "确认无人", 1, 409)
+        mark(b, "离家", 0, 409)
+        mark(b, "离家", 1)
+        mark(a, "确认无人", 2, 409)
+        self.assertTrue(b.state()["keeper"]["confirm"])
+        mark(b, "确认无人", 2)
+        self.sim.call("/lights/"+self.hid, {"power":True})
+        view = a.state()
+        self.assertIsNotNone(view["keeper"]["watch"])
+        self.assertEqual(view["keeper"]["alerts"][0]["id"], self.did)
+        before = view["logs"]
+        a.call(p+"read", dict(through=before[0]["id"]))
+        self.assertEqual(a.state()["keeper"]["seen"], before[0]["id"])
+        self.assertEqual(b.state()["keeper"]["seen"], 0)
+        self.assertTrue(a.state()["keeper"]["alerts"])
+        self.assertEqual(a.state()["logs"], before)
+        data = dict(started=view["keeper"]["watch"]["started"],device=self.did,event=before[0]["id"],keep=True)
+        a.call(p+"keep",data)
+        self.assertFalse(b.state()["keeper"]["alerts"])
+        self.assertEqual(b.state()["keeper"]["retained"],[self.did])
+        a.call(p+"keep",dict(data,keep=False))
+        self.assertTrue(b.state()["keeper"]["alerts"])
+        mark(a, "在家", 2)
+        self.assertIsNone(b.state()["keeper"]["watch"])
+        self.assertFalse(b.state()["keeper"]["alerts"])
+        mark(b, "确认无人", 2, 409)
+
+    def test_keeper_suppression_and_exception(self):
+        self.light()
+        a, b, p = self.a, self.b, self.path+"housekeeper/"
+        a.call(p+"presence", dict(state="离家",revision=0))
+        b.call(p+"presence", dict(state="离家",revision=1))
+        b.call(p+"presence", dict(state="确认无人",revision=2))
+        def create(name,mode):
+            rule = dict(name=name,kind="time",mode=mode,countdown=2)
+            return a.call(self.path+"rules",dict(rule=rule))["id"]
+        off = create("默认跳过","离家")
+        on = create("允许执行","夜晚")
+        b.call(p+"exception",dict(rule=off,allow=True),403)
+        a.call(p+"exception",dict(rule=on,allow=True))
+        time.sleep(3.2)
+        view = a.state()
+        self.assertEqual(view["home"]["mode"],"夜晚")
+        self.assertIn("已跳过", next(r for r in view["reports"] if r["rule"]==off)["summary"])
+        a.call(p+"presence", dict(state="在家",revision=2))
+        time.sleep(.7)
+        self.assertEqual(len(a.state()["reports"]),2)
+
+    def test_keeper_confirmed_preferences(self):
+        self.light()
+        a, b, p = self.a, self.b, self.path+"housekeeper/"
+        def dim(n):
+            return b.call(self.device+"/control", dict(requestId=str(n),values=dict(brightness=n)))["id"]
+        for value in [60,40,50]:
+            eid = dim(value)
+        time.sleep(.85)
+        data = dict(device=self.did,event=eid)
+        a.call(p+"preference", data, 409)
+        b.call(p+"preference", data)
+        self.assertEqual(b.state()["keeper"]["preferences"][self.did], 50)
+        self.assertEqual(a.state()["keeper"]["preferences"], {})
+        self.assertEqual(b.call(p+"learning")["brightness"][self.did]["value"], 50)
+        self.assertEqual(a.call(p+"learning")["brightness"], {})
+        self.sim.call("/lights/"+self.hid+"/fault", dict(fault="拒绝"))
+        eid = dim(90)
+        time.sleep(.7)
+        b.call(p+"preference",dict(data,event=eid),409)
+        self.assertEqual(b.state()["keeper"]["preferences"][self.did],50)
+        a.call(self.path+"permissions",dict(cells=[dict(uid=self.uid,device=self.did,before=2,level=1)]))
+        self.assertEqual(b.state()["keeper"]["preferences"], {})
+        self.assertEqual(b.call(p+"learning")["brightness"], {})
+        b.call(p+"preference",data,403)
+
+    def test_keeper_scenes_and_plans(self):
+        import sqlite3
+        from contextlib import closing
+        self.light()
+        a, b, p = self.a, self.b, self.path+"housekeeper/"
+        tv = a.call(self.path+"devices",dict(name="电视",room="whole",requestId="tv",kind="tv"))["id"]
+        stamp = a.state()["clock"]["stamp"]
+        with closing(sqlite3.connect(self.db)) as db, db:
+            for day in (1,2,3):
+                for did,values in [(self.did,dict(brightness=35)),(tv,dict(power=True))]:
+                    db.execute("""INSERT INTO events(home,device,actor,action,stamp,result,payload,created)
+                        VALUES(?,?,?,'模拟操作',?,'成功',?,?)""",
+                        (self.home,did,"alice",stamp-86400*day,json.dumps(values),time.time()))
+        suggestion = a.call(p+"learning")["scenes"][0]
+        self.assertEqual(suggestion["draft"]["name"],"家庭观影")
+        self.assertEqual(len(suggestion["dates"]),3)
+        self.assertEqual(b.call(p+"learning")["scenes"],[])
+        choice = dict(key=suggestion["key"],action="明天再看")
+        b.call(p+"choices",choice,403)
+        before = a.state()["logs"]
+        a.call(p+"choices",choice)
+        self.assertFalse(a.call(p+"learning")["scenes"])
+        a.call(self.path+"rules",dict(rule=suggestion["draft"]))
+        self.assertEqual(before,a.state()["logs"])
+        for seconds in (600,300):
+            rule = dict(name=str(seconds),kind="time",mode="夜晚",countdown=seconds)
+            a.call(self.path+"rules",dict(rule=rule))
+        self.assertEqual([item["name"] for item in a.state()["keeper"]["plans"]],["300","600"])
+        self.assertEqual(b.state()["keeper"]["plans"],[])

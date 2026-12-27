@@ -116,7 +116,7 @@ function Actions({v,r,patch}:{v:View;r:Rule;patch:(p:Partial<Rule>)=>void}){
     <small>达到 {Math.floor((r.low+r.high)/2)}℃ 时结束本轮。只关闭由本规则启动的空调。</small>
   </>
   if(r.kind==='guard')return <>
-    <p>连续 3 分钟无人时检查门窗与门锁，只提醒异常。有人回家时结束守护。</p>
+    <p>连续 3 分钟无人后检查门窗与门锁，仅在本次离家开始时执行所选动作。读数中断时保留守护，恢复后不重复操作。确认有人回家后结束。</p>
     <b>离家时关掉</b>
     {v.devices.filter(d=>d.keys.includes('power')).map(d=><label key={d.id}><input type="checkbox" checked={r.actions.some(a=>a.device===d.id)}
       onChange={e=>patch({actions:e.target.checked?[...r.actions,{device:d.id,values:{power:false}}]:r.actions.filter(a=>a.device!==d.id)})}/> {sourceName(v,d)}</label>)}
@@ -152,7 +152,7 @@ function Actions({v,r,patch}:{v:View;r:Rule;patch:(p:Partial<Rule>)=>void}){
 }
 
 type Draft={id?:string;rule:Rule}
-function Editor({v,post,draft,close}:Props&{draft:Draft;close:()=>void}){
+export function Editor({v,post,draft,close}:Props&{draft:Draft;close:()=>void}){
   const [r,set]=useState(draft.rule)
   const [assume,hypothesize]=useState<Record<string,Value>>({})
   const [preview,result]=useState('')

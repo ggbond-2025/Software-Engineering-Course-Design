@@ -19,6 +19,7 @@ frontend/dist/
 .env.*
 !.env.example
 /data/
+/.local-ai/
 *.log
 *.sqlite
 *.sqlite-*

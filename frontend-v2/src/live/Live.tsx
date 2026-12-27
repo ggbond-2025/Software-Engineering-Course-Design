@@ -1,4 +1,5 @@
 import { Floor } from './plan/Floor'
+import { Housekeeper } from './Housekeeper'
 import { Automations } from './Automations'
 import { Packages } from "./Packages"
 import { Logs } from './Journal'
@@ -18,6 +19,7 @@ import './live.css'
 export function Live() {
   const [v,set] = useState<View|null>()
   const [error,fail] = useState('')
+  const [connected,setConnected] = useState(false)
   const epoch = useRef(0)
   const load = useCallback(async()=>{
     const i=++epoch.current
@@ -41,10 +43,11 @@ export function Live() {
         if(!alive)return
         const data=JSON.parse(e.data)
         if(data.uid!==v?.uid||data.houseId!==v?.houseId){load();return}
+        setConnected(true)
         set(data)
       }
       ws.onclose=()=>{
-        if(alive){load();timer=window.setTimeout(connect,1800)}
+        if(alive){setConnected(false);load();timer=window.setTimeout(connect,1800)}
       }
     }
     connect()
@@ -63,12 +66,12 @@ export function Live() {
   }
   if(v===undefined)return <main className="access">{error||'正在连接家庭服务…'}{error&&<button onClick={load}>重试</button>}</main>
   if(!v)return <Login change={load}/>
-  return <Workspace key={v.uid+v.houseId+v.role} v={v} post={post} error={error} clear={()=>fail('')}/>
+  return <Workspace key={v.uid+v.houseId+v.role} v={v} connected={connected} post={post} error={error} clear={()=>fail('')}/>
 }
 
 const tabs=[['管家',Sparkles],['概览',House],['户型',PanelsTopLeft],['自动化',LayoutGrid],['日志',History],['设置',Settings]] as const
 
-function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
+function Workspace({v,post,error,clear,connected}:Props & {error:string;clear:()=>void;connected:boolean}) {
   const [tab,go]=useState('概览')
   const [locate,pin]=useState('')
   const [fold,toggle]=useState(innerWidth<=800)
@@ -100,9 +103,11 @@ function Workspace({v,post,error,clear}:Props & {error:string;clear:()=>void}) {
     </aside>
     <main><div className="content">
       <div className="row">{fold&&<button aria-label="展开侧栏" onClick={()=>toggle(false)}><PanelLeft/></button>}<h1 className="grow">{tab}</h1>
+        {tab==='概览'&&<button className="soft ask-entry" onClick={()=>go('管家')}><Sparkles size={17}/>问管家</button>}
       </div>
       {!panel&&tab!=='户型'&&warning}
-      {tab==='概览'?<>
+      {tab==='管家'?<Housekeeper v={v} show={show} connected={connected} post={here} go={go}
+        key={JSON.stringify([v.devices.map(d=>[d.id,d.level]),v.rules.filter(r=>r.rule).map(r=>r.id)])}/>:tab==='概览'?<>
         <section className={'welcome '+(h.cover==='暮色'?'evening':h.cover==='松林'?'forest':'')}>
           <h2>{h.name}</h2><p className="mt-3">{h.city||'我的家'} · {h.mode}模式</p>
         </section>

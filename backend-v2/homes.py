@@ -4,6 +4,8 @@ import permissions
 import devices
 import members
 import rooms
+import keeper_state
+from departure import checks
 from time import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Literal
@@ -82,6 +84,7 @@ def snapshot(db, request):
     home = view["houseId"]
     if home:
         devices.populate(db, view)
+        view["departure"] = checks(view["devices"])
         view["members"] = members.list_members(db, home)
         permissions.history(db, view)
         automation.populate(db,view)
@@ -93,6 +96,7 @@ def snapshot(db, request):
         view["home"] = db.one("""SELECT h.*,u.username creator FROM homes h
                                 JOIN users u ON u.id=h.owner WHERE h.id=?""", home)
         floors.populate(db,view)
+        keeper_state.populate(db, view)
     return view
 
 

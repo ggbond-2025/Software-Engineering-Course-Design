@@ -1,5 +1,7 @@
 """End-to-end cases using the same simulated hardware and clock as the demo."""
 import sys
+import sqlite3
+from contextlib import closing
 import time
 import unittest
 import test_live
@@ -47,6 +49,40 @@ class Contracts(unittest.TestCase):
         self.assertFalse(due(C,r,s))
 
 
+class PresetTime(unittest.TestCase):
+    service=test_live.Live.service
+    setUp=test_live.Live.setUp
+
+    def test_live_presets_and_snapshot_clocks(self):
+        homes=[]
+        for phase in ("phase4","phase5"):
+            start=time.time()
+            home=self.a.call("/api/demo/"+phase,{})["houseId"]
+            homes.append(home)
+            package=self.a.call("/api/homes/"+home+"/package")
+            self.assertLessEqual(start,package["simulation"]["stamp"])
+            self.assertLessEqual(package["simulation"]["stamp"],time.time())
+        yesterday=time.time()-86400
+        package["simulation"].update(stamp=yesterday,speed=0)
+        paused=self.a.call("/api/import",package)["houseId"]
+        with closing(sqlite3.connect(self.db)) as db, db:
+            # Emulate a shutdown with one synchronized clock and one manual clock.
+            db.execute("UPDATE simulation SET stamp=?,wall=? WHERE home=?",(yesterday,yesterday,homes[0]))
+            db.execute("UPDATE simulation SET stamp=?,wall=? WHERE home=?",(yesterday-3600,yesterday,homes[1]))
+        sim=self.service("simulator")
+        def clocks():
+            return {h["home"]:h for h in sim.call("/world")["homes"]}
+        world=clocks()
+        self.assertEqual(world[homes[0]]["stamp"],world[homes[0]]["wall"])
+        self.assertEqual(world[homes[0]]["generation"],1)
+        self.assertAlmostEqual(world[homes[1]]["stamp"],yesterday-3600,delta=2)
+        self.assertEqual(world[paused]["stamp"],yesterday)
+        sim.call("/environment/"+paused,dict(local="now",speed=1))
+        synced=clocks()[paused]
+        self.assertEqual(synced["stamp"],synced["wall"])
+        self.assertAlmostEqual(synced["stamp"],time.time(),delta=2)
+
+
 class NewHome(unittest.TestCase):
     service=test_live.Live.service
 
@@ -56,7 +92,8 @@ class NewHome(unittest.TestCase):
         self.home=self.a.call("/api/demo/phase4",{})["houseId"]
         self.path="/api/homes/"+self.home+"/"
         self.world="/environment/"+self.home
-        self.sim.call(self.world,{"speed":0})
+        # Only the scripted scenarios require a fixed date and time.
+        self.sim.call(self.world,{"local":"2026-12-20T18:30","speed":0})
         self.wait(lambda v: "people" in self.device(v,"people")["values"])
         self.room=self.device(self.a.state(),"airConditioner")["room"]
         self.pack=self.a.call(self.path+"package")

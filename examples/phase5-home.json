@@ -439,7 +439,7 @@
     }
   ],
   "simulation": {
-    "stamp": 1797762600.0,
+    "stamp": "now",
     "speed": 1,
     "people": 0,
     "outdoor": 29,

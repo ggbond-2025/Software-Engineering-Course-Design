@@ -62,7 +62,7 @@ class Climate(Input):
 
 
 class World(Input):
-    stamp: float=Field(ge=0,le=4133980800)
+    stamp: Annotated[float, Field(ge=0,le=4133980800)] | Literal["now"]
     speed: Literal[0,1,10,60,360]
     outdoor: float=Field(ge=-60,le=60)
     humidity: float=Field(ge=0,le=100)
@@ -132,8 +132,9 @@ def restore(db, user, data, replace=None, seed=False):
     if data.simulation:
         setup(db)
         w=data.simulation
-        db.execute("UPDATE simulation SET stamp=?,speed=?,outdoor=?,humidity=?,weather=?,people=? WHERE home=?",
-                   (w.stamp,w.speed,w.outdoor,w.humidity,w.weather,w.people,home))
+        # Presets use the wall time captured by setup. Exported snapshots keep their saved instant.
+        db.execute("UPDATE simulation SET stamp=coalesce(?,wall),speed=?,outdoor=?,humidity=?,weather=?,people=? WHERE home=?",
+                   (None if w.stamp=="now" else w.stamp,w.speed,w.outdoor,w.humidity,w.weather,w.people,home))
         for item in w.climate:
             require(item.room in rooms and item.room not in ("whole","unassigned"),"环境引用有误")
             db.execute("UPDATE climate SET air=?,humidity=? WHERE room=?", (item.air,item.humidity,rooms[item.room]))
