@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowUpRight, CalendarDays, House, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowUpRight, CalendarDays, House, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "../api/client";
 import { observeVisible } from "../stores/useDevices";
 import { describe, stamp, statuses } from "./Household";
@@ -36,11 +36,35 @@ export function Briefing({ info, devices, registry, go, locate, ask }) {
   const { houseId: house, role, username } = info;
   const [revision, refresh] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [localSummary, setLocalSummary] = useState(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryRevision, setSummaryRevision] = useState(0);
+  const [summaryError, setSummaryError] = useState("");
   const [error, setError] = useState("");
   const {data: guard, error: guardError} = useReport(house, "guard");
   const {data: report, error: feedError} = useReport(house, "house/briefing", 10000, revision);
   const {data: agenda, error: plansError} = useReport(house, "house/plans", 30000);
   const {data: ideas, error: ideaError} = useReport(house, role === "admin" ? "house/learning" : null, 60000);
+  useEffect(() => {
+    let active = true;
+    let retry;
+    setLocalSummary(null);
+    setSummaryError("");
+    setSummaryLoading(true);
+    const load = async () => {
+      try {
+        const data = await api("house/briefing/summary", {house});
+        if (!active) return;
+        setLocalSummary(data);
+        setSummaryLoading(data.mode === "pending");
+        if (data.mode === "pending") retry = setTimeout(load, 5000);
+      } catch (e) {
+        if (active) { setSummaryError(e.message); setSummaryLoading(false); }
+      }
+    };
+    load();
+    return () => { active = false; clearTimeout(retry); };
+  }, [house, username, revision, summaryRevision]);
   const issues = groupRows((guard?.events || []).filter(e=>e.reminded && !e.solvedAt && !e.archived && !e.kept), e=>e.kind + e.deviceId);
   const activity = groupRows((report?.items || []).filter(r=>r.category !== "guard"), r=>
     r.category === 'state' && r.source !== 'physical' ? 'reports/'+Math.floor(r.at/60) :
@@ -56,6 +80,16 @@ export function Briefing({ info, devices, registry, go, locate, ask }) {
   const online = devices.filter(d=>d.online).length;
   const summary = !guard ? (guardError ? "守护状态暂不可用" : "正在查看家中情况…") : issues.length ? "有 " + issues.length + " 项提醒需要查看" :
     guard.confirmation ? "离家前，请确认家中无人" : guard.trip ? "离家守护中" : guard.hint ? "到了常用离家时段" : "目前没有待处理的守护提醒";
+  async function regenerateSummary() {
+    setSummaryLoading(true);
+    setSummaryError("");
+    try {
+      const data = await api("house/briefing/summary", {house, method:"POST"});
+      setLocalSummary(data);
+      if (data.mode === "pending") setSummaryRevision(n=>n+1);
+      else setSummaryLoading(false);
+    } catch (e) { setSummaryError(e.message); setSummaryLoading(false); }
+  }
   async function markRead() {
     setSaving(true);
     setError("");
@@ -72,6 +106,39 @@ export function Briefing({ info, devices, registry, go, locate, ask }) {
       <button onClick={()=>go(issues.length ? "alerts" : "guard")}><ShieldCheck size={17}/>{issues.length ? "处理提醒" : "查看守护"}</button>
     </section>
     <ErrorNotice error={guardError}/>
+    <section className="service-card house-ai-summary" aria-live="polite" aria-busy={summaryLoading}>
+      <div className="house-ai-heading">
+        <h2><Sparkles size={19}/>家庭近况总结</h2>
+        <button className="house-ai-refresh" onClick={regenerateSummary} disabled={summaryLoading}>
+          <RefreshCw size={15} className={summaryLoading ? "house-ai-spinning" : ""}/>
+          {summaryLoading ? "正在整理…" : "重新总结"}
+        </button>
+      </div>
+      {summaryError ? <p role="status">{summaryError}。原有简报和家庭记录仍可正常查看。</p>
+        : summaryLoading && !localSummary ? <p>正在本机整理家庭动态…</p>
+        : localSummary && <>
+          <p className="house-ai-overview">{localSummary.overview}</p>
+          {!!localSummary.highlights?.length && <div className="house-ai-highlights">
+            {localSummary.highlights.map(item=><button key={item.id} onClick={()=>go('journal')}>
+              <span>{item.text || item.detail}</span>
+              <small>{stamp(item.at)} · {statuses[item.status] || item.status}</small>
+            </button>)}
+          </div>}
+          <div className="house-ai-bottom">
+            <small>{localSummary.mode === "local-model" ? "Qwen3 4B · 本机离线推理" :
+              localSummary.mode === "pending" ? "Qwen3 4B 正在本地整理 · 可继续使用其他功能" :
+                "本机规则摘要 · 本地模型未就绪"}
+              {localSummary.highlights?.length ? " · 已核对 "+localSummary.highlights.length+" 条依据" : ""}
+              {localSummary.metrics?.truncated ? " · 近期记录超过展示范围" : ""}
+            </small>
+            <span className="house-ai-metrics">
+              {localSummary.metrics?.successfulCommands} 次成功操作
+              {" · "}{localSummary.metrics?.unresolvedReminders} 项待处理提醒
+              {" · "}{localSummary.metrics?.onlineDevices}/{localSummary.metrics?.visibleDevices} 台在线
+            </span>
+          </div>
+        </>}
+    </section>
     <div className="brief-columns"><div>
       {!!issues.length && <section className="service-card">
         <h2>优先关注</h2>

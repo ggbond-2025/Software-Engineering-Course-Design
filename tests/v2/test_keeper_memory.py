@@ -88,6 +88,44 @@ class Memory(unittest.TestCase):
         self.assertEqual(self.a.state()["logs"],logs)
         self.assertEqual(self.a.state()["keeper"]["presets"][self.ac]["target"],27)
 
+    def test_discoveries_are_independent_and_private(self):
+        p = self.p
+        lamp = self.device(self.a.state(),"lamp")["id"]
+        self.b.call("/api/join",self.a.call(self.path+"invite",{}))
+        stamp = self.a.state()["clock"]["stamp"]
+        with closing(sqlite3.connect(self.db)) as db,db:
+            for day in (1,2,3):
+                for did,values in [(lamp,dict(brightness=40)),(self.ac,dict(target=25))]:
+                    db.execute("""INSERT INTO events(home,device,actor,action,stamp,result,payload,created)
+                                 VALUES(?,?,?,'手动操作',?,'成功',?,?)""",
+                               (self.home,did,"alice",stamp-86400*day,json.dumps(values),time.time()))
+        def cards():
+            return self.a.call(p+"learning")
+        initial = cards()
+        ac_key = initial["preferenceKeys"][self.ac]
+        lamp_key = initial["preferenceKeys"][lamp]
+        self.assertNotEqual(lamp_key,ac_key)
+        self.assertEqual(len(initial["scenes"]),1)
+        self.b.call(p+"choices",dict(key=lamp_key,action="忽略"),403)
+        self.a.call(p+"choices",dict(key=lamp_key,action="忽略"))
+        self.assertEqual(cards()["preferenceKeys"],{self.ac:ac_key})
+        self.assertEqual(cards()["scenes"],initial["scenes"])
+        self.a.call(p+"choices",dict(key=lamp_key,action="恢复"))
+        self.assertEqual(cards()["preferenceKeys"],initial["preferenceKeys"])
+        before=self.device(self.a.state(),"lamp")["values"]
+        self.a.call(p+"preference",dict(device=lamp,values=dict(brightness=40)))
+        self.assertEqual(cards()["preferenceKeys"],{self.ac:ac_key})
+        self.assertEqual(self.device(self.a.state(),"lamp")["values"],before)
+        self.assertEqual(len(cards()["suggestions"][lamp]["brightness"]["evidence"]),3)
+        self.a.call(self.path+"rules",dict(rule=initial["scenes"][0]["draft"]))
+        self.assertFalse(cards()["scenes"])
+        self.assertEqual(cards()["preferenceKeys"],{self.ac:ac_key})
+        self.a.call(p+"choices",dict(key=ac_key,action="明天再看"))
+        self.assertFalse(cards()["preferenceKeys"])
+        self.a.call(p+"insight",status=409)
+        self.sim.call(self.world,dict(local="2026-12-21T18:30",speed=0))
+        self.assertEqual(cards()["preferenceKeys"],{self.ac:ac_key})
+
     def test_recheck_environment_before_applying(self):
         p = self.p
         for r in self.a.state()["rules"]:

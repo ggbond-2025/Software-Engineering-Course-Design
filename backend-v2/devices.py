@@ -184,7 +184,8 @@ def populate(db, view):
                 level=level, issue=issue, last=event))
     view["environment"]=summarize(view["devices"])
     c=clock(db,home)
-    view["clock"]=dict(stamp=int(c["stamp"]),speed=c["speed"],weather=c["weather"])
+    view["clock"]=dict(stamp=int(c["stamp"]),speed=c["speed"],weather=c["weather"],
+                       outdoor=c["outdoor"],outdoorHumidity=c["humidity"])
 
 
 @router.get("/devices/{did}/image")

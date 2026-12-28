@@ -78,9 +78,17 @@
 .live .run small{padding-left:18px}
 .live .keeper{max-width:900px;margin-inline:auto}
 .live .keeper .brief{background:linear-gradient(120deg,#fff3df,#fffaf4);border-color:#edd7b9}
-.live .habit-counts{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;font-size:14px;color:var(--ink);padding:6px 0}
-.live .habit-counts span+span{border-left:1px solid #eadac6}
-.live .habit-counts b{display:block;color:var(--accent);font-size:26px;line-height:1.35;font-variant-numeric:tabular-nums}
+.live .discoveries{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+.live .discoveries article{gap:10px;line-height:1.6;overflow-wrap:anywhere}
+.live .discoveries article>small:first-child{display:flex;align-items:center;gap:6px;color:var(--accent);font-weight:550}
+.live .discoveries article>b{font-size:18px}
+.live .discoveries article>p{color:var(--ink);font-size:15px}
+.live .discoveries details{font-size:14px}
+.live .discoveries details[open]>div{margin-top:8px}
+.live .discoveries .suggestions{margin-top:auto;padding-top:6px}
+.live .keeper .memory-fold{padding:17px 20px}
+.live .keeper .memory-fold>summary{font-weight:550;color:inherit}
+.live .keeper .memory-fold>section{margin-top:14px}
 .live .keeper .memory-item{border-top:var(--line);padding-top:14px;overflow-wrap:anywhere}
 .live .keeper .memory-item small{margin-top:3px;line-height:1.6}
 .live .keeper .memory-item .suggestions,.live .keeper .memory-item details{margin-top:9px}
@@ -90,7 +98,7 @@
 .live .keeper .habit-field :disabled{opacity:.55}
 .live .keeper .habit-field select{margin:0}
 .live .keeper [role=switch][aria-checked=true]{background:#e4efe4;color:#315b3c}
-@media(max-width:500px){.live .habit-counts{font-size:12px}.live .keeper form.habit-edit{padding:10px}.live .keeper .habit-field{gap:4px}}
+@media(max-width:500px){.live .keeper form.habit-edit{padding:10px}.live .keeper .habit-field{gap:4px}}
 .live .keeper h2,.live .keeper button,.live .ask-entry{display:inline-flex;align-items:center;gap:8px}
 .live .keeper h2 svg{color:var(--accent);flex:none}
 .live .keeper-result{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
@@ -121,6 +129,30 @@
 .live .keeper form button{padding:12px}
 .live .keeper .answer{border-top:var(--line);padding-top:18px}
 .live .keeper .command-preview{border-left:3px solid var(--accent);padding-left:14px}
+.live .scene-options{display:flex;align-items:stretch;flex-wrap:wrap;gap:10px}
+.live .scene-options .choice{flex:1 1 245px;justify-content:space-between;min-width:0;line-height:1.55}
+.live .scene-options .choice small{margin-top:4px}
+.live .scene-options .choice svg{color:var(--accent);flex:none}
+.live .scene-options .soft{align-self:center}
+.live .keeper .need-summary{color:var(--accent);line-height:1.6;font-weight:600;overflow-wrap:anywhere}
+.live .care-tip{border:1px solid #e8d9c6;background:#fffbf5;gap:9px}
+.live .care-tip b{display:flex;align-items:center;gap:7px;color:var(--accent)}
+.live .care-tip p{font-size:15px;line-height:1.65}
+.live .keeper .care-guide{font-size:14px;line-height:1.65}
+.live .keeper .care-guide>summary{width:fit-content;color:var(--accent)}
+.live .keeper .care-guide>div{margin-top:10px;border:var(--line);border-radius:16px;background:#fffdf9;padding:16px;gap:10px}
+.live .keeper .care-guide a{color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+.live .keeper .care-guide ol{list-style:decimal;padding-left:18px}
+.live .keeper .care-guide li{border:0;padding:4px 0}
+.live .care-tip .row{justify-content:flex-start;gap:10px;flex-wrap:wrap}
+.live .care-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px}
+.live .care-list .care-tip .row{margin-top:auto}
+.live .care-list .deferred{grid-column:1/-1;justify-content:flex-start;flex-wrap:wrap}
+.live .linked-rule{outline:2px solid var(--accent);outline-offset:3px}
+.live .welcome+.care-tip,.live .welcome+.care-list,.live .care-tip+.care-list{margin-top:15px}
+.live .keeper .reply-list label.reply-item{grid-template-columns:20px minmax(0,1fr) fit-content(46%);cursor:pointer}
+.live .keeper .reply-list label.reply-item:has(:checked){background:#fff7ed}
+.live .keeper .reply-list label.reply-item input{accent-color:var(--accent);margin:0;width:17px;height:17px}
 .live .keeper .command-actions{padding:12px 14px;border-radius:14px;background:#f6f1eb;gap:10px}
 .live .keeper details[open]{width:100%}
 .live .keeper .row{flex-wrap:wrap}

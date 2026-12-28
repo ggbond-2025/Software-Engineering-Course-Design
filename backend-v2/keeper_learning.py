@@ -65,7 +65,7 @@ def learned(db,v):
               for row in db.rows("""SELECT * FROM keeper_choices WHERE home=? AND uid=?
                                     AND until_day>? ORDER BY rowid DESC""",home,uid,today)
               if all(did in targets for did in json.loads(row["targets"]))]
-    result = dict(hidden=hidden,scenes=[],suggestions={},brightness={},fields=FIELDS)
+    result = dict(hidden=hidden,scenes=[],suggestions={},preferenceKeys={},brightness={},fields=FIELDS)
     if not v["keeper"]["learning"]:
         return result
     events = db.rows("""SELECT id,stamp,device,payload FROM events WHERE home=? AND actor=?
@@ -96,6 +96,11 @@ def learned(db,v):
             result["brightness"][did] = suggestion
 
     muted = {row["key"] for row in hidden}
+    # Keep the evidence available for editing. Only unsaved, visible devices need a card.
+    for did in result["suggestions"]:
+        key = hashlib.sha256(("preference:"+did).encode()).hexdigest()
+        if key not in muted and did not in v["keeper"]["presets"]:
+            result["preferenceKeys"][did] = key
     existing = [{a["device"]:a["values"] for a in r["rule"]["actions"]} for r in v["rules"]
                 if r["rule"] and r["rule"]["kind"] in ("manual","time")]
     for signature,slot,dates,at,regular in patterns(events,tz):
@@ -124,38 +129,39 @@ def learning(request:Request,home:str):
         return learned(db,snapshot(db,request))
 
 
-def insights(request,home):
+def insights(request,home,handled=()):
     with transaction(False) as db:
         uid = access(db,request,home)["uid"]
         v = snapshot(db,request)
         data = learned(db,v)
     devices = {d["id"]:d["name"] for d in v["devices"]}
-    facts = [(a["title"]+"。",a["why"]) for a in v["keeper"]["advice"]]
+    facts = [(a["title"]+"。",a["why"]) for a in v["keeper"]["advice"] if a["key"] not in handled]
     for scene in data["scenes"]:
+        if scene["key"] in handled:
+            continue
         actions = "、".join(devices[a["device"]]+describe(a["values"]) for a in scene["draft"]["actions"])
         when = scene["draft"]["at"]+"左右" if scene["regular"] else ""
         title = "可以将这组操作保存为场景。" if v["role"]!="member" else "你最近有一项重复的生活习惯。"
         facts.append((title,f'近 90 天有 {len(scene["dates"])} 天在{when}重复这些操作。'+actions))
-    for did,fields in data["suggestions"].items():
+    for did in data["preferenceKeys"]:
+        fields = data["suggestions"][did]
         values = {k:s["value"] for k,s in fields.items()}
-        if all(v["keeper"]["presets"].get(did,{}).get(k)==x for k,x in values.items()):
-            title = devices[did]+"近期的操作和已保存的偏好一致。"
-        else:
-            title = "建议为"+devices[did]+"保存个人偏好。"
+        title = "建议为"+devices[did]+"保存个人偏好。"
         facts.append((title,"按每项最近三次成功操作统计，"+describe(values)+"。"))
     return uid,[dict(id=str(i),type="activity",text=text,reason=reason)
                 for i,(text,reason) in enumerate(facts[:5])]
 
 
 @router.get("/insight")
-def insight(request:Request,home:str):
-    uid,facts = insights(request,home)
+def insight(request:Request,home:str,handled:str=""):
+    done = set(handled.split(","))
+    uid,facts = insights(request,home,done)
     require(facts,"目前没有足够的记录或环境建议。",409)
     if os.getenv("QI_LOCAL_AI")=="1":
         # Only accept the model's selection. Saved/applied status and the
         # explanation always come from the revalidated household evidence.
         _,refs,source = answer_from_facts("优先考虑安全和当前环境，再看生活习惯。只选一项最有用的建议，引用其唯一编号，回答限十字。",{},facts)
-        require((uid,facts)==insights(request,home),"建议已更新，请重新分析。",409)
+        require((uid,facts)==insights(request,home,done),"建议已更新，请重新分析。",409)
         if source=="local-model" and refs:
             return dict(text=refs[0]["text"],basis=[refs[0]["reason"]],source=source)
     return dict(text=facts[0]["text"]+facts[0]["reason"],basis=[],source="fallback")
@@ -175,8 +181,11 @@ def choice(request:Request,home:str,data:Choice):
             db.execute("DELETE FROM keeper_choices WHERE home=? AND uid=? AND suggestion=?",(home,uid,data.key))
             return {"ok":True}
         v = snapshot(db,request)
-        scenes = learned(db,v)["scenes"]
-        labels = {s["key"]:(s["draft"]["name"],[a["device"] for a in s["draft"]["actions"]]) for s in scenes}
+        findings = learned(db,v)
+        labels = {s["key"]:(s["draft"]["name"],[a["device"] for a in s["draft"]["actions"]]) for s in findings["scenes"]}
+        keys = findings["preferenceKeys"]
+        labels.update({keys[d["id"]]:(d["name"]+"的偏好建议",[d["id"]])
+                       for d in v["devices"] if d["id"] in keys})
         labels.update({a["key"]:(a["title"],[a["device"]]) for a in v["keeper"]["advice"]})
         require(data.key in labels,"建议已变化",403 if user["role"]=="member" else 409)
         day = datetime.fromtimestamp(v["clock"]["stamp"],zone(v["home"]["zone"])).date()
@@ -197,6 +206,7 @@ def memory(request:Request,home:str,data:Memory):
         uid = access(db,request,home)["uid"]
         db.execute("INSERT OR IGNORE INTO keeper_members(home,uid) VALUES(?,?)",(home,uid))
         if data.action=="清除记录":
+            db.execute("DELETE FROM keeper_selections WHERE home=? AND uid=?", (home,uid))
             db.execute("""UPDATE keeper_members SET learned_after=coalesce(
                 (SELECT max(id) FROM events WHERE home=?),0) WHERE home=? AND uid=?""",(home,home,uid))
         else:

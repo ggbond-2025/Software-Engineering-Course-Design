@@ -43,22 +43,54 @@ class Departure(unittest.TestCase):
             v["logs"] = [dict(log,stamp=now-i) for i in range(8)]
             self.assertEqual(len(ask("最近有哪些操作？")["rows"]),8)
 
-    def test_summary_uses_compact_visible_totals(self):
+    def test_summary_does_not_repeat_live_totals_or_invent_activity(self):
         from unittest.mock import patch
         import housekeeper
         lamp = dict(device("lamp","阅读灯",power=True),level=2)
         v = dict(uid="user",role="member",clock={"stamp":1780000000},home={"zone":"UTC"},rooms=[],
                  devices=[lamp],rules=[],logs=[],reports=[],keeper=dict(watch=None,plans=[],alerts=[],reminders=[]))
-        def answer(prompt, context, evidence):
-            self.assertEqual(len(evidence),1)
-            self.assertIn("1 盏灯亮着",evidence[0]["text"])
-            self.assertNotIn("阅读灯",str(evidence))
-            return "有一盏灯亮着。",evidence,"local-model"
+        v["keeper"]["plans"]=[dict(name="晚间合帘",id="p",stamp=v["clock"]["stamp"]+60,skip=False)]
         with patch.dict("os.environ", QI_LOCAL_AI="1"), patch.object(housekeeper,"current",return_value=v), \
-                patch.object(housekeeper,"answer_from_facts",side_effect=answer):
+                patch.object(housekeeper,"answer_from_facts") as model:
             reply = housekeeper.respond(None,"home")
+            model.assert_not_called()
+            self.assertIn("暂无可见的操作记录",reply["answer"])
+            self.assertEqual(reply["evidence"],[])
+            self.assertEqual(reply["devices"],[])
+            self.assertNotIn("在线",reply["answer"])
+            self.assertNotIn("亮着",reply["answer"])
+
+    def test_summary_separates_activity_from_current_state_and_alerts(self):
+        from unittest.mock import patch
+        import housekeeper
+        now=1780000000
+        lamp=dict(device("night","小夜灯",power=True),level=2)
+        fan=dict(device("exhaustFan","排风扇",power=True),level=2)
+        entry=dict(stamp=now-3,device=lamp["id"],name=lamp["name"],action="电源 开",result="成功",run=7)
+        latest=dict(entry,stamp=now,device=fan["id"],name=fan["name"],run=None)
+        v=dict(uid="x",role="owner",clock={"stamp":now},home={"zone":"UTC"},rooms=[],
+               devices=[lamp,fan],rules=[],logs=[latest,dict(latest,stamp=now-1,action="电源 关"),entry],
+               reports=[dict(id=7,stamp=now-3,name="晚安",summary="手动运行",result="完成")],
+               keeper=dict(watch=None,plans=[],alerts=[dict(id=fan["id"],status="离家期间仍在运行")],reminders=[]))
+        with patch.dict("os.environ", QI_LOCAL_AI="1"), patch.object(housekeeper,"current",return_value=v), \
+                patch.object(housekeeper,"answer_from_facts") as model:
+            fallback=housekeeper.respond(None,"home",use_model=False)
+            self.assertEqual(len(fallback["evidence"]),2)
+            self.assertIn("排风扇",fallback["answer"])
+            self.assertNotIn("小夜灯",str(fallback))
+            self.assertEqual(fallback["devices"],[])
+            for text in ("有一盏灯亮着。","2 台设备在线，已完成晚安。","排风扇已开启。"):
+                model.side_effect=lambda prompt,context,refs:(text,refs,"local-model")
+                self.assertEqual(housekeeper.respond(None,"home"),fallback)
+            def recap(prompt,context,refs):
+                self.assertNotIn("亮灯数",context)
+                self.assertEqual([r["type"] for r in refs],["activity","activity"])
+                return "排风扇操作成功。",refs[:1],"local-model"
+            model.side_effect=recap
+            reply=housekeeper.respond(None,"home")
             self.assertEqual(reply["mode"],"local-model")
-            self.assertIn("1 台在线",reply["evidence"][0])
+            self.assertEqual(reply["devices"],[])
+            self.assertEqual(len(housekeeper.respond(None,"home","最近有哪些操作？",use_model=False)["rows"]),4)
 
     def test_partial_readings_and_unconfirmed_commands(self):
         devices = [

@@ -27,6 +27,7 @@ class Action(Input):
 
 class Rule(Input):
     name: str = Field(min_length=1,max_length=48)
+    usage: str = Field(default="",max_length=96)
     kind: Literal["manual","when","time","event","comfort","guard"]
     conditions: list[Condition] = Field(default=[],max_length=20)
     trigger: Condition | None = None

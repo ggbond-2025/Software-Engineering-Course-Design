@@ -1,5 +1,6 @@
 import json
 import guard_state
+import scene_usage
 from datetime import date,datetime,timedelta
 from fastapi import APIRouter, Request, Query
 from accounts import access
@@ -24,13 +25,15 @@ class Draft(Input):
 def put(db,ctx,r,rid="",enabled=True):
     r.validate_for(ctx)
     state={}
-    if r.kind!="manual":
+    if r.kind=="manual":
+        state["uses"]=scene_usage.infer(r,ctx.devices)
+    else:
         # Establish the baseline with the current measurements, never synthesize an arrival.
         plan(ctx,rid,r,state)
     if rid:
         require(db.execute("UPDATE rules SET spec=?,runtime=? WHERE home=? AND id=?",
                    (r.model_dump_json(),json.dumps(state),ctx.home,rid)).rowcount,"找不到规则",404)
-        db.execute("DELETE FROM keeper_allowed WHERE rule=?", rid)
+        db.execute("DELETE FROM keeper_allowed WHERE rule=?",(rid,))
     else:
         rid=ident()
         db.execute("INSERT INTO rules VALUES(?,?,?,?,?)",
@@ -147,6 +150,11 @@ def populate(db,v):
         v["rules"].append(dict(id=row["id"],name=r.name,enabled=bool(row["enabled"]),
             guard=guard_state.status(s) if r.kind=="guard" and row["enabled"] else None,
             rule=r.model_dump() if allowed else None,skip=bool(s.get("skip")),status=status,due=s.get("due")))
+        if admin and r.kind=="time":
+            v["rules"][-1].update(water=s.get("water",0),lastDay=s.get("day",""))
+        if allowed and r.kind=="manual":
+            uses=s.get("uses") or scene_usage.infer(r,devices)
+            v["rules"][-1]["uses"]=list(dict.fromkeys(uses+s.get("aiUses",[])))
     v["reports"]=reports(db,home) if admin else []
     if not admin:
         # Expose only the member's own manual runs and only while all targets are still authorized.

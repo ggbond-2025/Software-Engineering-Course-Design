@@ -10,6 +10,7 @@ import homes
 import housekeeper
 import keeper_state
 import keeper_learning
+import scene_usage
 import packages
 from db import migrate, transaction
 from station import expire
@@ -33,12 +34,13 @@ async def lifespan(app):
     migrate()
     accounts.samples()
     packages.seed_demo()
-    task = asyncio.create_task(clock())
+    tasks = [asyncio.create_task(clock()),asyncio.create_task(scene_usage.worker())]
     try:
         yield
     finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks,return_exceptions=True)
 
 
 app = service("家庭服务", lifespan)

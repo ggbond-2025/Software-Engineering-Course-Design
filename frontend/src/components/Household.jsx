@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { BookOpen, Tv } from "lucide-react";
+import { Example, Examples } from "./Examples";
+import { useReferenceDevices } from "./SpatialMap";
 import { SceneForm } from "./SceneForm";
 import { ErrorNotice, Field } from "./ui";
 
@@ -89,6 +92,37 @@ export function Journal({ info, devices, registry, locate, go }) {
   </div>;
 }
 
+// 仅供演示的三日样本，不写入命令历史、学习反馈或个人偏好。
+const habits = [
+  { name: "晚间观影", icon: Tv, times: ["20:28", "20:30", "20:33"],
+    actions: { "living-tv": { power: true, volume: 18 }, "living-floor-lamp": { power: true, brightness: 25 } } },
+  { name: "晨间阅读", icon: BookOpen, times: ["07:12", "07:15", "07:18"],
+    actions: { "child-curtain": { curtain: 100, sheer: 100 }, "child-light": { power: true, brightness: 85 } } },
+];
+
+function LearningExamples({ registry, edit, busy }) {
+  const slots = useReferenceDevices();
+  return <Examples title="学习示例" hint="模拟同一成员周一至周三的操作，与家庭记录分开显示">
+    {habits.map(({ name, icon, times, actions }) => {
+      const steps = Object.entries(actions).map(([slot, values]) => ({ device: slots[slot], values }));
+      const available = steps.every(({device, values}) => device && Object.keys(values).every(
+        key => device.capabilities[key]?.access === "readWrite"));
+      return <Example key={name} icon={icon} title={name} action="编辑为场景" disabled={busy || !available}
+        detail={available ? `模拟 3 天 · 通常在 ${times[1]} 左右` : "请先布放并接入参考户型中的对应设备"}
+        onClick={() => edit({ example: true, name, clock: times[1], weekdays: [0, 1, 2],
+          actions: steps.map(({device, values}) => ({ deviceId: device.deviceId, values })) })}>
+        {available && <>
+          <ol>{steps.map(({device, values}) => <li key={device.deviceId}>{device.name} · {describe(values, registry)}</li>)}</ol>
+          <details><summary>查看模拟依据</summary>
+            {times.map((time, index) => <p key={time}>{weekdays[index]}　{time} 开始，2 分钟内完成以上操作</p>)}
+            <p>同一组操作在 3 个不同日期重复，达到建议条件。</p>
+          </details>
+        </>}
+      </Example>;
+    })}
+  </Examples>;
+}
+
 export function Learning({ info, devices, registry, schedule }) {
   const [revision, refresh] = useState(0);
   const [proposals, setProposals] = useState(null);
@@ -107,7 +141,14 @@ export function Learning({ info, devices, registry, schedule }) {
     setBusy(true);
     setError("");
     try {
-      const result = await api("house/learning/" + item.id, { house, method: "POST", body: { decision, scene } });
+      let result;
+      if (item.example) {
+        const scenes = await api("scenes", { house });
+        if (scenes.some(saved => saved.name === scene.name.trim())) throw new Error("已有同名场景，请修改名称后再保存。");
+        result = await api("scenes", { house, method: "POST", body: scene });
+      } else {
+        result = await api("house/learning/" + item.id, { house, method: "POST", body: { decision, scene } });
+      }
       if (result.id) setSaved({ ...item, id: result.id, name: scene.name });
       setEditing(null);
       refresh((n) => n + 1);
@@ -122,7 +163,7 @@ export function Learning({ info, devices, registry, schedule }) {
     <ErrorNotice error={error} />
     {saved && <section className="service-card" role="status">已保存「{saved.name}」　<button onClick={() => schedule(saved)}>设置周期计划</button></section>}
     {!proposals && !error && <p>正在分析操作记录…</p>}
-    {proposals?.length === 0 && <section className="service-card"><h2>暂无新的组合</h2><p>例如，连续几天打开电视后调暗落地灯，这里就会出现一条可编辑的场景建议。</p></section>}
+    {proposals?.length === 0 && <p className="service-meta">家庭记录中暂无新的组合。</p>}
     {proposals?.map((item) => <section className="service-card" key={item.id}>
       <h2>{item.name}</h2><p>在 {item.count} 天出现过 · {item.weekdays.map((i) => weekdays[i]).join("、")} {item.clock && ` · 通常在 ${item.clock} 左右`}</p>
       <ol>{item.actions.map((a) => <li key={a.deviceId}>{devices.find((d) => d.deviceId === a.deviceId)?.name}　{describe(a.values, registry)}</li>)}</ol>
@@ -131,6 +172,7 @@ export function Learning({ info, devices, registry, schedule }) {
         <button disabled={busy} onClick={() => review(item, "later")}>明天再看</button>
         <button disabled={busy} onClick={() => review(item, "ignore")}>忽略此组合</button></div>
     </section>)}
+    <LearningExamples registry={registry} edit={setEditing} busy={busy} />
     {editing && <SceneForm scene={{ name: editing.name, actions: editing.actions }} devices={devices} rooms={info.rooms}
       registry={registry} close={() => setEditing(null)} save={(scene) => review(editing, "save", scene)} />}
   </div>;

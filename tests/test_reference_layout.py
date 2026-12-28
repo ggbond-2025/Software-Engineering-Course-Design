@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi import Request, Response
 
 from backend.api.auth import digest
+from backend.api.automation import add_scene_examples
 from backend.api.houses import export_layout, import_layout, import_reference_layout, layout
 from backend.api.houses import preview_reference_layout, save_layout
 from backend.core.database import initialize, transaction
@@ -50,6 +51,44 @@ class ReferenceLayoutTests(unittest.TestCase):
         value, tag = preview
         body = {"validationToken": value["validationToken"], "selections": selections or {}}
         return import_reference_layout("home", self.request(tag), Response(), body)
+
+    def test_scene_examples_use_current_slots_preserve_edits_and_never_run(self):
+        with self.assertRaises(Problem) as missing:
+            add_scene_examples(self.request())
+        self.assertEqual(missing.exception.status, 409)
+        self.submit()
+        self.assertEqual(len(add_scene_examples(self.request())["unavailable"]), 5)
+        with transaction(True) as db:
+            db.execute("INSERT INTO gateways VALUES ('g','conn',9999999999,NULL,NULL,'[]')")
+            db.execute("INSERT INTO bindings VALUES ('bind','home','g',1)")
+            db.execute("""INSERT INTO mappings(id,binding,childId,deviceId)
+                          SELECT deviceId,'bind',itemId,deviceId FROM devices WHERE houseId='home'""")
+            db.execute("UPDATE furniture SET enabled=0 WHERE itemId='reference-living-curtain'")
+            db.execute("UPDATE furniture SET name='改名后的客厅灯' WHERE itemId='reference-living-light'")
+        result = add_scene_examples(self.request())
+        self.assertEqual(result["unavailable"], ["客厅观影"])
+        self.assertEqual(len(result["added"]), 4)
+        with transaction(True) as db:
+            db.execute("UPDATE furniture SET enabled=1 WHERE itemId='reference-living-curtain'")
+            scene = db.execute("SELECT * FROM scenes WHERE name='家长回家'").fetchone()
+            actions = json.loads(scene["actions"])
+            lamp = db.execute("SELECT deviceId FROM devices WHERE itemId='reference-living-light'").fetchone()[0]
+            self.assertEqual(actions[0], {"deviceId": lamp, "values": {"power": True, "brightness": 80}})
+            self.assertEqual(actions[1]["climate"], {"season": "summer"})
+            actions[0]["values"]["brightness"] = 45
+            db.execute("UPDATE scenes SET actions=? WHERE id=?", (json.dumps(actions), scene["id"]))
+        self.assertEqual(add_scene_examples(self.request())["added"], ["客厅观影"])
+        self.assertEqual(add_scene_examples(self.request())["added"], [])
+        with transaction(True) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM scenes WHERE houseId='home'").fetchone()[0], 5)
+            updated = db.execute("SELECT actions FROM scenes WHERE id=?", (scene["id"],)).fetchone()
+            self.assertEqual(json.loads(updated[0]), actions)
+            for table in ("scene_runs", "commands", "triggers", "scene_timers", "household_plans"):
+                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+            db.execute("UPDATE sessions SET username='member'")
+        with self.assertRaises(Problem) as denied:
+            add_scene_examples(self.request())
+        self.assertEqual(denied.exception.status, 403)
 
     def test_full_reference_layout_roundtrip_without_gateway_state(self):
         preview = self.preview()

@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {Clock3, Play, Plus, SlidersHorizontal, Thermometer, ShieldCheck, X} from 'lucide-react'
 import {request} from '../auth'
 import {local,display,locationName,type View,type Props,type Cap,type Condition,type Rule,type Value,type Action,type Device,type Saved} from './model'
@@ -179,6 +179,9 @@ export function Editor({v,post,draft,close}:Props&{draft:Draft;close:()=>void}){
       <button className="accent" disabled={busy} onClick={()=>submit(false)}>保存规则</button></div>
     <section className="paper stack">
       <label>名称<input maxLength={48} placeholder="例如，傍晚开灯" value={r.name} onChange={e=>patch({name:e.target.value})}/></label>
+      {r.kind==='manual'&&<label>什么时候用这个场景？<input maxLength={96} placeholder="留空由管家判断，例如，写作业、复习功课"
+        value={r.usage??''} onChange={e=>patch({usage:e.target.value})}/>
+        <small>可填日常说法，用顿号分隔。填写后管家优先按这些用途推荐。</small></label>}
       <p className="sentence">{phrase(v,r)||'添加条件和动作，看看它会如何运行。'}</p>
     </section>
     {event&&<section className="paper stack"><h2>什么时候检查</h2><Schedule v={v} r={r} patch={patch}/>
@@ -214,8 +217,10 @@ export function Editor({v,post,draft,close}:Props&{draft:Draft;close:()=>void}){
   </div>
 }
 
-export function Automations({v,post,show}:Props&{show:(p:string)=>void}){
+export function Automations({v,post,show,ruleId}:Props&{show:(p:string)=>void;ruleId?:string}){
   const [draft,edit]=useState<Draft>()
+  const linked=useRef<HTMLElement>(null)
+  useEffect(()=>{linked.current?.scrollIntoView({block:'center'})},[ruleId,draft])
   const [adding,create]=useState(false)
   const [busy,mark]=useState('')
   const can=v.role!=='member'
@@ -247,10 +252,11 @@ export function Automations({v,post,show}:Props&{show:(p:string)=>void}){
           const r=s.rule
           const Icon=icons[r?.kind||'manual']
           const report=v.reports.find(x=>x.rule===s.id)
-          return <article key={s.id} className="paper stack">
+          return <article key={s.id} ref={s.id===ruleId?linked:undefined} className={'paper stack'+(s.id===ruleId?' linked-rule':'')}>
             <div className="row"><span className="bulb"><Icon size={21}/></span><b className="grow">{s.name}</b>
               {can&&<button aria-label={s.name+'启用'} role="switch" aria-checked={s.enabled} disabled={!!busy} className="toggle" onClick={()=>act(s,'toggle')}/>}</div>
             <p>{r?phrase(v,r):'该场景包含超出你权限的操作'}</p>
+            {!!s.uses?.length&&<small>{r?.usage?'指定用途':'管家识别的用途'} · {s.uses.join('、')}</small>}
             <small>{!s.enabled?'已暂停':s.status||'已启用'}{s.skip?' · 下次跳过':''}{s.due?' · '+local(v,s.due):''}</small>
             {report&&<small>上次 · {report.summary} · {report.result}</small>}
             <div className="options mt-auto">

@@ -40,17 +40,19 @@ def upcoming(view):
             continue
         due = item["due"]
         if not rule["countdown"]:
+            start = max(today,datetime.fromtimestamp(item.get("water",0),tz).date())
             dates = ([datetime.fromisoformat(rule["date"]).date()] if rule["date"]
-                     else [today + timedelta(days=n) for n in range(8)])
+                     else [start + timedelta(days=n) for n in range(8)])
             due = None
             for day in dates:
                 if not rule["date"] and day.weekday() not in rule["days"]:
                     continue
                 at = datetime.fromisoformat(f'{day}T{rule["at"]}').replace(tzinfo=tz)
-                if at.timestamp() > now and datetime.fromtimestamp(at.timestamp(), tz) == at:
+                if (at.timestamp() > max(now,item.get("water",0)) and day.isoformat()>item.get("lastDay","")
+                        and datetime.fromtimestamp(at.timestamp(), tz) == at):
                     due = at.timestamp()
                     break
-        if due and due > now:
+        if due and due > max(now,item.get("water",0)):
             plans.append(dict(id=item["id"], name=item["name"], stamp=due, skip=item["skip"]))
     return sorted(plans, key=lambda p: p["stamp"])
 
@@ -80,6 +82,22 @@ def household_guard(db, v, rows, watch):
         return auto if auto and auto["phase"]=="守护中" else dict(
             phase="守护中", level="提示", since=watch["started"], detail="成员已确认离家，正在手动巡检。")
     return auto or dict(phase="未开启", level="提示", since=None, detail="全员标记离家后，最后一人可确认开启手动巡检。")
+
+
+def empty_long(db,v,rows):
+    """Require uninterrupted, visible whole-home samples even without a guard rule."""
+    sensor = next((d for d in v["devices"] if d["kind"]=="people"),None)
+    if not sensor or uncertain(sensor) or sensor["values"].get("people")!=0 or any(
+            row["state"]=="在家" for row in rows):
+        return False
+    now = last = v["clock"]["stamp"]
+    for row in db.rows("SELECT stamp,readings FROM samples WHERE device=? ORDER BY id DESC LIMIT 16",sensor["id"]):
+        if not -1<=last-row["stamp"]<=90 or json.loads(row["readings"]).get("people")!=0:
+            return False
+        last = row["stamp"]
+        if now-last>=600:
+            return True
+    return False
 
 
 def populate(db, v):
@@ -132,11 +150,15 @@ def populate(db, v):
                        allowed=allowed, retained=retained,
                        watch=watch, seen=member["seen"] if member else 0, plans=upcoming(v),
                        learning=bool(member["learning"]) if member else True, presets=presets,
+                       emptyLong=empty_long(db,v,rows),
                        preferences={did:p["brightness"] for did,p in presets.items() if "brightness" in p})
     day = datetime.fromtimestamp(v["clock"]["stamp"],zone(v["home"]["zone"])).date().isoformat()
-    muted = {r["suggestion"] for r in db.rows(
-        "SELECT suggestion FROM keeper_choices WHERE home=? AND uid=? AND until_day>?",home,uid,day)}
-    v["keeper"]["advice"] = [item for item in recommendations(v) if item["key"] not in muted]
+    muted = {r["suggestion"]:r["until_day"] for r in db.rows(
+        "SELECT suggestion,until_day FROM keeper_choices WHERE home=? AND uid=? AND until_day>?",home,uid,day)}
+    tips = recommendations(v)
+    v["keeper"]["advice"] = [item for item in tips if item["key"] not in muted]
+    v["keeper"]["deferred"] = [dict(key=t["key"],title=t["title"]) for t in tips
+                               if t["key"] in muted and muted[t["key"]]!="9999-12-31"]
 
 
 class Presence(Input):

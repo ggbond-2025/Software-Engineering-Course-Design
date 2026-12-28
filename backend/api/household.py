@@ -6,7 +6,7 @@ from backend.models import journal_store
 from backend.api.auth import session
 from backend.core.database import transaction
 from backend.models.validation import check
-from backend.services import journal, learning, planning
+from backend.services import briefing_summary, journal, learning, planning
 
 router = APIRouter(prefix='/api/house')
 
@@ -60,6 +60,23 @@ def briefing(request: Request):
         recent = journal.history(db, info, dict(category='', actor='', room='', device='',
                                                  status='', since=since, until=now, offset=0))
         return {**recent, 'since': since, 'asOf': now, 'first': not read}
+
+
+def make_summary(request, refresh=False):
+    with transaction() as db:
+        info = session(db, request)
+        facts, since = briefing_summary.prepare(db, info)
+    return briefing_summary.summarize(facts, info, since, refresh)
+
+
+@router.get('/briefing/summary')
+def briefing_summary_view(request: Request):
+    return make_summary(request)
+
+
+@router.post('/briefing/summary')
+def refresh_briefing_summary(request: Request):
+    return make_summary(request, refresh=True)
 
 
 @router.post('/briefing/read')

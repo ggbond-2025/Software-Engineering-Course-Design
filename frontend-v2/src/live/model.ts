@@ -27,12 +27,13 @@ export type View = {
     preferences:Partial<Record<string,number>>
     learning:boolean
     presets:Partial<Record<string,Record<string,Value>>>
-    advice:{key:string;device:string;title:string;why:string;values:Record<string,Value>|null}[]
+    advice:{key:string;device:string;title:string;why:string;values:Record<string,Value>|null;question?:string|null;ruleId?:string;sceneId?:string;draft?:Rule;goal?:string;hasScene?:boolean}[]
+    deferred:{key:string;title:string}[]
     alerts:{id:string;status:string;level:'紧急'|'一般'}[]; reminders:string[]
     allowed:string[]; retained:string[]
   }
   caps:Record<string,Cap>; catalog:Record<string,{name:string;keys:string[];level:number}>
-  images:string[]; clock:{stamp:number;speed:number;weather:string}
+  images:string[]; clock:{stamp:number;speed:number;weather:string;outdoor:number;outdoorHumidity:number}
   environment:Record<string,Record<string,{value:number|null;values:number[];sources:string[]}>>
   members:{uid:string;username:string;role:Role}[]; invite?:{code:string}
 }
@@ -61,10 +62,11 @@ export type Report={id:number;rule:string;name:string;actor:string;stamp:number;
 export type Condition={source:string;key:string;op:string;value:Value;upper?:number}
 export type Action={device:string;values:Record<string,Value>}
 export type Rule={
+  usage?:string
   name:string; kind:'manual'|'when'|'time'|'event'|'comfort'|'guard'
   trigger?:Condition; conditions:Condition[]; any:boolean; hold:number; wait:number
   at:string; date:string; days:number[]; countdown:number
   actions:Action[]; mode:string|null; priority:number; takeover:'hour'|'clear'
   ac:string; sensor:string; low:number; high:number
 }
-export type Saved={id:string;name:string;enabled:boolean;rule:Rule|null;skip:boolean;status:string;due?:number}
+export type Saved={id:string;name:string;enabled:boolean;rule:Rule|null;skip:boolean;status:string;due?:number;uses?:string[]}

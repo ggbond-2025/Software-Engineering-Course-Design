@@ -11,6 +11,7 @@ from automation import run_manual
 from base import require
 from catalog import CAPS, LIGHTS, TYPES, describe, valid
 from db import ident, transaction
+from departure import uncertain
 from devices import Control, submit
 from homes import snapshot
 from rooms import KINDS
@@ -35,7 +36,12 @@ class Plan:
     mode: str | None = None
     skipped: int = 0
     advice: str = ""
+    origin: str = ""
     preset: bool = False
+    # A selectable subset of the scene's device actions. Never applies its household mode.
+    source: dict | None = None
+    # Only the server builds a recipe. Clients may narrow its device IDs.
+    recipe: tuple = ()
 
 
 ALIASES = {
@@ -274,17 +280,22 @@ def plan(v, question, focus):
             item = choices[0]
             if not item["enabled"]:
                 raise Clarify("这个场景已暂停，请先在「自动化」中启用。")
-            devices = {d["id"]:d for d in v["devices"]}
-            rule = item["rule"]
-            targets = [target(v,devices[a["device"]],a["values"]) for a in rule["actions"]]
-            return Plan(targets,item,v["home"]["mode"] if rule["mode"] else None)
+            return scene_plan(v,item)
         if q.startswith(("执行","运行","进入")) or q.endswith("场景"):
             raise Clarify("没有找到可运行的同名手动场景，请检查名称或权限。")
     # A compound instruction is previewed only if every clause resolves cleanly.
+    # “卫生间开灯和排风扇” and “把卫生间的灯和排风扇打开” share a verb.
+    _,prefix=room_scope(v,q,prefix=True)
+    if prefix and re.search("和|、",q):
+        q=re.sub(rf"^{re.escape(prefix)}({SWITCH})",lambda m:m[1]+prefix,q)
     clauses = re.split(rf"(?:,?(?:然后|同时|并且|并|再)|,|和|、)(?=(?:{SWITCH}|把|将)(?!大|小|一点|点|些))",q)
     shared = re.fullmatch(rf"({SWITCH})([^,]+(?:和|、)[^,]+)",q)
-    if shared and len(clauses)==1:
-        clauses = [shared[1]+name for name in re.split("和|、",shared[2])]
+    suffix = re.fullmatch(rf"([^,]+(?:和|、)[^,]+?)({SWITCH})",q)
+    if len(clauses)==1 and (shared or suffix):
+        verb,names=shared.groups() if shared else (suffix[2],suffix[1])
+        parts=re.split("和|、",names)
+        _,room=room_scope(v,parts[0],prefix=True)
+        clauses=[verb+(room if room and not room_scope(v,name,prefix=True)[1] else "")+name for name in parts]
     if len(clauses)>1:
         targets = []
         skipped = 0
@@ -321,8 +332,23 @@ _pending = {}
 _lock = Lock()
 
 
+def scene_plan(v,item,individual=False):
+    devices = {d["id"]:d for d in v["devices"]}
+    rule = item["rule"]
+    targets = [target(v,devices[a["device"]],a["values"]) for a in rule["actions"]]
+    saved = {k:item[k] for k in ("id","name","rule","enabled")}
+    if individual:
+        return Plan(targets,source=saved)
+    return Plan(targets,saved,v["home"]["mode"] if rule["mode"] else None)
+
+
 def advice_plan(v,key):
     tip = next((a for a in v["keeper"]["advice"] if a["key"]==key),None)
+    if tip and tip.get("sceneId"):
+        item = next(r for r in v["rules"] if r["id"]==tip["sceneId"])
+        action = scene_plan(v,item)
+        action.advice = key
+        return action
     require(tip and tip["values"],"当前环境或建议已变化，请重新查看。",409)
     device = next(d for d in v["devices"] if d["id"]==tip["device"])
     return Plan([target(v,device,tip["values"])],advice=key)
@@ -376,6 +402,128 @@ def personal(v,question,focus,intent):
     return confirmable(v,question,focus,action)
 
 
+AIR_REQUEST = re.compile(r"通(?:通|一下|一?点儿?|个|一会儿?)?风|换(?:换|一下|一?点儿?|个|一会儿?)?气(?!扇)|"
+                         r"透(?:透|一下|口|一?点儿?)?气|散(?:散|一下|一?点儿?)?(?:异味|味儿?|气味)|让空气流通|"
+                         r"通一通风|换一换气|透一透气|散一散味")
+WINDOW_REQUEST = re.compile(r"(?:打开|开一下|推开|拉开|开个|开点|开)[^,。?]{0,12}窗(?!帘|纱)|"
+                            r"窗(?:户|扇|子)?(?:给我|帮我|稍微|再)?(?:打开|推开|拉开|开一点|开一下|开条缝)")
+ODOR = re.compile(r"臭|异味|怪味|有股.{0,5}味|有味道|味道(?:很|好|太|有点)?(?:大|重|不太好)|难闻|散味|散散味|反味|返味")
+STUFFY = re.compile(r"闷(?:得慌|热|死|得|啊|呀|了|的|又|还|也|而且|并且|,|\?|$)|不透气|空气(?:不流通|不好|浑浊)")
+GAS = re.compile("燃气|煤气|天然气|漏气|瓦斯")
+
+
+def window_advice(v,room_ids,goal):
+    """A contact sensor is evidence, not an actuator. Never treat a door or curtain as a window."""
+    windows = [d for d in v["devices"] if d["kind"]=="contact" and "窗" in d["name"] and "门" not in d["name"]]
+    candidates = [d for d in windows if room_ids is None or d["room"] in room_ids]
+    condition = ""
+    if room_ids and not candidates and any(r["id"] in room_ids and r.get("kind",r["name"])=="客厅" for r in v["rooms"]):
+        balconies = {r["id"] for r in v["rooms"] if r.get("kind",r["name"])=="阳台"}
+        candidates = [d for d in windows if d["room"] in balconies]
+        condition = "客厅和阳台相通且"
+    if len(candidates)!=1:
+        return f"如果室外空气适宜，可以手动打开附近的窗户{goal}。"
+    window = candidates[0]
+    name = window["name"]
+    opened = window["values"].get("contact")
+    if uncertain(window) or type(opened) is not bool:
+        return f"{name}的开关状态暂时无法确认。请先现场查看，如果{condition}室外空气适宜，可以手动开窗{goal}。"
+    if opened:
+        return f"{name}已经打开。如果{condition}室外空气适宜，可以保持通风。"
+    return f"{name}目前关闭，我只能查看开关状态。如果{condition}室外空气适宜，可以手动打开{name}{goal}。"
+
+
+def air_options(v,reply,room_ids,room,headline,goal,offer):
+    notes = [headline,window_advice(v,room_ids,goal)]
+    purifiers = [d for d in v["devices"] if d["room"] in room_ids and d["kind"]=="purifier"]
+    for d in purifiers:
+        if reason:=uncertain(d):
+            notes.append(f"{d['name']}目前{reason}，暂时无法调节。")
+            continue
+        speed = d["values"].get("fan")
+        on = d["values"].get("power")
+        if type(on) is not bool or (on and type(speed) is not int):
+            continue
+        state = f"正在以 {speed} 档运行" if on else "已关闭"
+        notes.append(f"{room}的{d['name']}{state}。它可以辅助过滤室内空气，但不能换气。")
+        if offer and len(purifiers)==1 and d["level"]==2:
+            reply["focusId"] = d["id"]
+            if not on:
+                reply["alternative"] = f"打开{room}净化器"
+            elif speed<CAPS["fan"]["max"]:
+                reply["alternative"] = f"把{room}净化器风速调到{speed+1}档"
+            if "alternative" in reply:
+                notes.append("要不要我帮你"+reply["alternative"]+"？")
+    return dict(reply,answer="\n".join(notes))
+
+
+def ventilation(v,question,focus,intent):
+    """Resolve an air-exchange goal in the original room, never in a model-selected room."""
+    q = compact(question)
+    explicit = AIR_REQUEST.search(q)
+    window = WINDOW_REQUEST.search(q)
+    odor = ODOR.search(q)
+    symptom = odor or STUFFY.search(q)
+    air_goal = intent and (intent.intent=="通风" or intent.intent=="方案" and intent.text=="换气")
+    if not (explicit or window or symptom or air_goal or GAS.search(q) and re.search(r"味|泄漏|漏气|泄露",q)):
+        return None
+    reply = dict(mode="fallback",stamp=v["clock"]["stamp"],evidence=[],rows=[],devices=[])
+    if GAS.search(q):
+        return dict(reply,answer="如怀疑燃气泄漏，请勿操作电器或开关。尽快撤离，到室外联系燃气应急服务。")
+    if restricted(q) or re.search(r"先不|暂不|停止|关掉|关闭|过会|晚点|(?:没(?:有)?|不)(?:臭|闷|难闻|异味|怪味)|味道散了",q):
+        return dict(reply,answer="没有启动通风或调整设备。")
+    if not explicit and not odor and re.search(r"开了|开着|开没开|关了|关着|状态|打开没|是否打开",q):
+        return None
+    if not explicit and not window and re.search(r"净化器|排风扇|排气扇|换气扇|窗帘|窗纱|空调",q):
+        return None
+    if re.search(r"然后|同时|顺便|并且|再把|所有|全部|全屋|\d+|调到|调高|调低",q):
+        return dict(reply,answer="请单独说出想通风的房间，其他操作可以分开发送。")
+    room_ids,_ = room_scope(v,q)
+    goal = "散味" if odor else "换气"
+    if window:
+        return dict(reply,answer="我无法远程开窗，当前没有接入可控制的开窗设备。\n"+
+                    window_advice(v,room_ids,goal))
+    if room_ids is None:
+        return dict(reply,answer="想给哪个房间通风？直接告诉我房间名就好。",needsRoom=True)
+    if len(room_ids)!=1:
+        return dict(reply,answer="想给哪个房间通风？请说一个房间名，比如「客厅通通风」。")
+    room = next(r["name"] for r in v["rooms"] if r["id"] in room_ids)
+    local = [d for d in v["devices"] if d["room"] in room_ids and (not focus or d["id"]==focus)]
+    fans = [d for d in local if d["kind"]=="exhaustFan"]
+    check = inspection(q.rstrip("?") if symptom else q) or re.search(
+        "怎么通|如何通|能否|能不能通|能通风|记录|刚才|之前|昨天|什么时候|计划|预约",q)
+    if fans:
+        if len(fans)>1:
+            return dict(reply,answer=f"{room}有多台排风扇，想用哪一台？",choices=[d["id"] for d in fans])
+        fan = fans[0]
+        label = room+"的"+fan["name"]
+        if reason:=uncertain(fan):
+            return air_options(v,reply,room_ids,room,f"{label}目前{reason}，我暂时无法用它换气。",goal,False)
+        if type(fan["values"].get("power")) is not bool:
+            return dict(reply,answer=f"{label}的开关状态暂时无法确认，请先现场查看。")
+        if fan["values"]["power"]:
+            note = "如果异味持续，建议检查地漏和垃圾桶。" if odor else ""
+            return dict(reply,answer=f"{label}已经开启。"+note,focusId=fan["id"])
+        if fan["level"]!=2:
+            return air_options(v,reply,room_ids,room,f"{label}目前关闭，当前账号只能查看，不能开启。",goal,False)
+        if check or not (explicit or symptom or air_goal and not inspection(q)):
+            return dict(reply,answer=f"{label}目前关闭，可以用它换气。",focusId=fan["id"])
+        if intent and re.search("全部|所有|全屋|全家|都",intent.text):
+            return dict(reply,answer=f"请确认只需要打开{label}。")
+        draft = preview(v,"它打开",fan["id"])
+        if draft and draft.get("ticket"):
+            draft["answer"] = f"{room}的{fan['name']}目前关闭。要不要我帮你打开{fan['name']}{goal}？"
+            if odor:
+                draft["answer"] += "\n我无法判断异味来源。如果通风后仍有异味，建议现场检查。"
+            draft["confirmLabel"] = "打开"+fan["name"]
+        return draft
+
+    headline = f"{room}目前没有我能直接用来换气的设备。"
+    if odor and re.search("怎么|为什么|哪来|原因",q):
+        headline += "我也无法判断异味的来源。"
+    return air_options(v,reply,room_ids,room,headline,goal,not check)
+
+
 def preview(v,question,focus,normalized=""):
     reply = dict(mode="fallback",stamp=v["clock"]["stamp"],evidence=[],rows=[],devices=[])
     try:
@@ -409,9 +557,8 @@ def preview(v,question,focus,normalized=""):
             if action and rooms is not None and any(
                     d["room"] not in rooms for d in v["devices"] if any(t["id"]==d["id"] for t in action.targets)):
                 raise Clarify("指定房间内没有找到匹配的设备，请核对房间和设备名称。")
-            if action and action.scene and not (action.scene["name"] in question or
-                    (action.scene["name"]=="观影" and "电影" in question)):
-                raise Clarify("要运行哪个手动场景？请说出场景名称。")
+            if action and action.scene:
+                raise Clarify("请明确选择要运行的手动场景。")
             if action and not action.scene:
                 ids = {t["id"] for t in action.targets}
                 named = {d["id"] for d in v["devices"] if d["name"] in question}
@@ -456,7 +603,8 @@ def confirmable(v,question,focus,action):
     return reply
 
 
-def decide(request,home,key,confirm):
+def decide(request,home,key,confirm,selected=None):
+    import keeper_planner
     with transaction() as db:
         user = access(db,request,home)
         with _lock:
@@ -468,22 +616,53 @@ def decide(request,home,key,confirm):
         expires,_,_,question,focus,original = entry
         require(monotonic()<expires,"预览已过期，请重新发送指令。",409)
         v = snapshot(db,request)
+        if original.origin:
+            require(any(t["key"]==original.origin for t in v["keeper"]["advice"]),
+                    "当前环境或建议已变化，请重新查看。",409)
         try:
-            if original.advice:
+            if original.recipe:
+                targets,_ = keeper_planner.build(v,original.recipe)
+                action = Plan(targets,recipe=original.recipe)
+            elif original.advice:
                 action = advice_plan(v,original.advice)
+            elif original.source or original.scene and not question:
+                saved = original.source or original.scene
+                item = next((r for r in v["rules"] if r["id"]==saved["id"]),None)
+                require(item and item["enabled"] and item["rule"]==saved["rule"],
+                        "场景或权限已变化，请重新选择。",409)
+                action = scene_plan(v,item,individual=bool(original.source))
             elif original.preset:
                 action = preset_plan(v,question,focus)
             else:
                 action = plan(v,question,focus)
         except Clarify:
             action = None
+        if action:
+            action.origin=original.origin
         require(action==original,"设备、场景或权限已变化，请重新发送指令。",409)
+        if selected is not None:
+            require((original.recipe or original.source) and selected and len(selected)==len(set(selected)) and
+                    set(selected).issubset(t["id"] for t in original.targets),"请只选择预览中的设备。",422)
+        if action.source:
+            from engine import Context
+            from rules import evaluate
+            require(selected,"请先勾选设备。",422)
+            r = Rule.model_validate(action.source["rule"])
+            if r.conditions:
+                _,ready,_ = evaluate(Context(db,home,v),r)
+                require(ready,"当前不满足场景条件，未执行操作。",409)
         if action.scene:
             r = Rule.model_validate(action.scene["rule"])
             run = run_manual(db,user,home,action.scene["id"],r)
             return dict(run=run,events=[])
         events = []
+        observations = []
         for t in action.targets:
+            if selected is not None and t["id"] not in selected:
+                continue
             result = submit(db,user,home,t["id"],Control(requestId=ident(),values=t["values"]))
             events.append(result["id"])
-        return dict(run=None,events=events)
+            if item:=keeper_planner.observation(v,t,result["id"]):
+                observations.append(item)
+        keeper_planner.remember(db,v,action,events)
+        return dict(run=None,events=events,observations=observations,stamp=v["clock"]["stamp"])

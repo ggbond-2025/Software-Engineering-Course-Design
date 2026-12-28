@@ -79,9 +79,15 @@ def serve(python, legacy_only=False):
     web_port = int(os.environ.get("SMART_HOME_PORT", "8000"))
     gateway_port = int(os.environ.get("SMART_HOME_GATEWAY_PORT", "8011"))
     v2_port = int(os.environ.get("SMART_HOME_V2_PORT", "8001"))
-    ports = (web_port, gateway_port) if legacy_only else (web_port, gateway_port, v2_port)
+    ai_port = int(os.environ.get("SMART_HOME_AI_PORT", "8012"))
+    ai_enabled = local_ai_installed()
+    ports = [web_port, gateway_port]
+    if not legacy_only:
+        ports.append(v2_port)
+    if ai_enabled:
+        ports.append(ai_port)
     if len(set(ports)) != len(ports):
-        sys.exit("Web, V2 and gateway need different ports.")
+        sys.exit("Web, gateway, V2 preview and local AI need distinct ports when enabled.")
     # Check all ports before the simulator opens its persistent station.
     for port in ports:
         with socket.socket() as probe:
@@ -94,6 +100,11 @@ def serve(python, legacy_only=False):
     v2_url = f"http://127.0.0.1:{v2_port}"
     children = []
     try:
+        if ai_enabled:
+            children.append(start_local_ai(ai_port))
+        else:
+            print("Local AI model not installed; the housekeeper will use its private rule-based fallback.",
+                  flush=True)
         children.append(subprocess.Popen([python, "-m", "backend.main"]))
         children.append(subprocess.Popen([
             python, "-m", "gateway.simulator", "--station", "home",
@@ -121,7 +132,9 @@ def serve(python, legacy_only=False):
                     pass
                 if ready:
                     preview = "" if legacy_only else f"   V2: {v2_url}"
-                    print(f"Web: {web_url}{preview}   Gateway: {gateway_url}   (Ctrl+C to stop)", flush=True)
+                    local = f"   Local AI: http://127.0.0.1:{ai_port}" if ai_enabled else ""
+                    print(f"Web: {web_url}{preview}   Gateway: {gateway_url}{local}   (Ctrl+C to stop all)",
+                          flush=True)
                 elif time.monotonic() >= deadline:
                     sys.exit("Gateway or V2 failed to start within 60 seconds.")
             time.sleep(0.25)

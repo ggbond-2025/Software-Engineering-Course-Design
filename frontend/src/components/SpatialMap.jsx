@@ -51,6 +51,19 @@ export function FloorLayer({ layout, roomName, unit, activeItem, devices, onRoom
 }
 
 const Floor = createContext(null);
+
+// 参考户型可能复用屋内已有的电器，按布放时保留的物品编号定位。
+export function useReferenceDevices() {
+  const { plan, devices } = useContext(Floor);
+  const byItem = new Map(Array.from(devices.values(), device => [device.itemId, device]));
+  const result = {};
+  for (const [slot, item] of Object.entries(plan?.referenceSlots ?? {})) {
+    const device = byItem.get(item);
+    if (device?.enabled && device.placed && device.mapping && device.roomId) result[slot] = device;
+  }
+  return result;
+}
+
 export function FloorProvider({ house, items, types, devices, children }) {
   const [layout, setLayout] = useState(null);
   const [error, setError] = useState("");

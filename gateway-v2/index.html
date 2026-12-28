@@ -53,6 +53,7 @@ function field(name,v,options,save,min,max,step=1){
 }
 function climate(h){
  const section=el('section'),row=el('div','','row'),path='/environment/'+h.home
+ section.id=h.home
  const change=k=>v=>act(path,{[k]:v})
  row.append(el('h2',h.name+' · 模拟环境'),el('small',h.zone+' · '+h.local.replace('T',' ')+' · '+(h.speed?h.speed+'×':'暂停')))
  const clock=el('div','','row')
@@ -103,7 +104,8 @@ async function refresh(force=false){
  const n=++seq
  try{
   const data=await call('/world')
-  if(n!==seq||(!force&&document.activeElement.matches('input,select')))return
+  // A previous save may finish while the next field is already being edited.
+  if(n!==seq||document.activeElement.matches('input,select'))return
   const key=JSON.stringify(data,(k,v)=>['wall','stamp'].includes(k)?undefined:v)
   if(!force&&previous===key)return
   previous=key
@@ -112,7 +114,9 @@ async function refresh(force=false){
     blocks.push(climate(h))
     for(const g of data.gates.filter(x=>x.home===h.home))blocks.push(card(g,data))
   }
+  const first=!main.childElementCount
   main.replaceChildren(...data.gates.filter(g=>!g.home).map(g=>card(g,data)),...blocks)
+  if(first&&location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView()
  }catch(e){message.textContent=e.message}
 }
 refresh()

@@ -1,5 +1,6 @@
 import { Floor } from './plan/Floor'
 import { Housekeeper } from './Housekeeper'
+import { Care, Effects, type Tracking } from './Care'
 import { Automations } from './Automations'
 import { Packages } from "./Packages"
 import { Logs } from './Journal'
@@ -72,7 +73,10 @@ export function Live() {
 const tabs=[['管家',Sparkles],['概览',House],['户型',PanelsTopLeft],['自动化',LayoutGrid],['日志',History],['设置',Settings]] as const
 
 function Workspace({v,post,error,clear,connected}:Props & {error:string;clear:()=>void;connected:boolean}) {
-  const [tab,go]=useState('概览')
+  const [tab,setTab]=useState('概览')
+  const [ruleId,focusRule]=useState('')
+  function go(name:string,rule=''){focusRule(rule);setTab(name)}
+  const [tracking,observe]=useState<Tracking>()
   const [locate,pin]=useState('')
   const [fold,toggle]=useState(innerWidth<=800)
   const [roomId,room]=useState('')
@@ -106,13 +110,13 @@ function Workspace({v,post,error,clear,connected}:Props & {error:string;clear:()
         {tab==='概览'&&<button className="soft ask-entry" onClick={()=>go('管家')}><Sparkles size={17}/>问管家</button>}
       </div>
       {!panel&&tab!=='户型'&&warning}
-      {tab==='管家'?<Housekeeper v={v} show={show} connected={connected} post={here} go={go}
-        key={JSON.stringify([v.devices.map(d=>[d.id,d.level]),v.rules.filter(r=>r.rule).map(r=>r.id)])}/>:tab==='概览'?<>
+      {tab==='管家'?<Housekeeper v={v} show={show} connected={connected} post={here} go={go} observe={observe} tracking={tracking}/>:tab==='概览'?<>
         <section className={'welcome '+(h.cover==='暮色'?'evening':h.cover==='松林'?'forest':'')}>
           <h2>{h.name}</h2><p className="mt-3">{h.city||'我的家'} · {h.mode}模式</p>
         </section>
+        {connected&&v.keeper&&<><Effects v={v} tracking={tracking}/><Care v={v} post={here} busy={false} openRule={id=>go('自动化',id)}/></>}
         <Overview v={v} post={here} show={show}/>
-      </>:tab==="户型"?<Floor v={v} post={here} show={show} locate={locate} error={panel?'':error} clear={clear}/>:tab==="自动化"?<Automations v={v} post={here} show={show}/>:tab==="日志"?<Logs v={v} show={show}/>:tab==="设置"?<div className="stack mt-6">
+      </>:tab==="户型"?<Floor v={v} post={here} show={show} locate={locate} error={panel?'':error} clear={clear}/>:tab==="自动化"?<Automations v={v} post={here} show={show} ruleId={ruleId}/>:tab==="日志"?<Logs v={v} show={show}/>:tab==="设置"?<div className="stack mt-6">
         <section className="paper stack"><div className="row"><h2>{h.name}</h2>{manage&&<button className="soft" onClick={()=>show('家庭资料')}>编辑资料</button>}</div>
           <p>{h.city||'未设置城市'} · {h.zone} · {h.mode}模式 · 户型{h.layout?'开启':'关闭'}</p>
           <small>{h.creator} 创建于 {new Date(h.created*1000).toLocaleDateString()}</small></section>

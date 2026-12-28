@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { ErrorNotice, Field } from "./ui";
 import { observeVisible } from "../stores/useDevices";
 import { candidateLabel, eligibleDevice, unavailableDeviceReason } from "./deviceEligibility";
 import { mismatchMessage } from "./deviceFeedback";
 
-import { SpatialMap } from "./SpatialMap";
+import { Fan, LampDesk, Thermometer } from "lucide-react";
+import { SpatialMap, useReferenceDevices } from "./SpatialMap";
+import { Example, Examples } from "./Examples";
 
 const metrics = [
   ["temperature", "室温", "℃"],
@@ -33,7 +35,20 @@ const limits = [
 ];
 const occupations = { present: "有人", vacant: "无人", unknown: "未知" };
 
-function RoomRules({ initial, devices, choices, roomId, save, saving }) {
+const examples = [
+  { title: "书房补光", icon: LampDesk, slot: "study-light", group: "lights",
+    settings: { luxBelow: 120, brightness: 80 }, detail: "有人且照度低于 120 lx，补光至至少 80%" },
+  { title: "浴后排风", icon: Fan, slot: "bath-fan", group: "fans",
+    settings: { humidityAbove: 75 }, detail: "相对湿度高于 75%，开启排风扇" },
+  { title: "夏季温控", icon: Thermometer, slot: "living-ac", group: "climate",
+    settings: { season: "summer", fixedTarget: null, humidityAbove: 80 }, detail: "有人时自动调温，湿度高于 80% 优先除湿" },
+];
+
+function RoomRules({ initial, devices, choices, roomId, save, saving, example, cancel }) {
+  const preview = useRef(null);
+  useEffect(() => {
+    if (example) preview.current?.scrollIntoView({ block: "center" });
+  }, [example]);
   const [selected, setSelected] = useState(() => Object.fromEntries(ruleGroups.map(([key]) => [key, initial[key]])));
 
   function toggle(key, deviceId, checked) {
@@ -51,6 +66,11 @@ function RoomRules({ initial, devices, choices, roomId, save, saving }) {
     save(output);
   }
   return <form className="room-rules" onSubmit={submit}>
+    {example && <div className="example-preview" ref={preview}>
+      <strong>{example.title} · {example.device.name}</strong>
+      <p>已预填，保存后作用于本房间勾选的设备。{example.detail}。</p>
+      <button type="button" onClick={cancel} disabled={saving}>取消预览</button>
+    </div>}
     {ruleGroups.map(([key, label, valid]) => {
       const eligible = choices.filter(valid);
       const unavailable = selected[key].filter((id) => !eligible.some((device) => device.deviceId === id));
@@ -90,7 +110,15 @@ function RoomRules({ initial, devices, choices, roomId, save, saving }) {
 export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom, onRoomFocus, registry }) {
   const house = info.houseId;
   const roomId = rooms.some((room) => room.roomId === focusedRoom) ? focusedRoom : rooms[0]?.roomId;
-  const [reading, setReading] = useState(null);
+  const slots = useReferenceDevices();
+  const [preview, setPreview] = useState(null);
+  const [loaded, setLoaded] = useState(null);
+  const reading = loaded?.roomId === roomId ? loaded : null;
+  const example = preview?.device.roomId === roomId ? preview : null;
+  function focus(id) {
+    setPreview(null);
+    onRoomFocus(id);
+  }
   const [action, setAction] = useState("on");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -113,10 +141,10 @@ export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom
   useEffect(() => {
     if (!roomId) return;
     let active = true;
-    setReading(null);
+    setLoaded(null);
     function load() {
       return api("house/rooms/" + encodeURIComponent(roomId) + "/environment", { house })
-        .then((result) => { if (active) setReading(result); })
+        .then((result) => { if (active) setLoaded({ ...result, roomId }); })
         .catch((failure) => { if (active) setError(failure.message); });
     }
     const stop = observeVisible(load, 1800);
@@ -131,6 +159,7 @@ export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom
     try {
       await task();
       setNotice(message);
+      setPreview(null);
       refresh((value) => value + 1);
     } catch (failure) {
       setError(failure.message);
@@ -158,16 +187,31 @@ export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom
       <header className="service-title"><h1>环境策略</h1></header>
       <ErrorNotice error={error} />
       {notice && <p role="status" className="notice">{notice}</p>}
+      {roomId && <Examples title="策略示例" hint="选择示例后可修改房间规则，保存后生效">
+        {examples.map(item => {
+          const device = slots[item.slot];
+          const valid = ruleGroups.find(([key]) => key === item.group)[2];
+          const available = device && valid(device) && rooms.some(room => room.roomId === device.roomId);
+          return <Example key={item.slot} icon={item.icon} title={item.title} action="预览规则"
+            detail={available ? `${device.name} · ${item.detail}` : "请先接入参考户型中的对应设备"}
+            disabled={saving || !available} onClick={() => {
+              setNotice("");
+              setError("");
+              onRoomFocus(device.roomId);
+              setPreview({ ...item, device });
+            }} />;
+        })}
+      </Examples>}
       {roomId ? <>
         <section className="service-card">
           <ErrorNotice error={overview.error}/>
-          {overview.readings && <SpatialMap title="各房间环境" roomMode focus={roomId} onPick={row=>onRoomFocus(row.id)} entries={rooms.map(r=>{
+          {overview.readings && <SpatialMap title="各房间环境" roomMode focus={roomId} onPick={row=>focus(row.id)} entries={rooms.map(r=>{
             const values = (r.roomId===roomId && reading ? reading.readings : overview.readings[r.roomId]) || {};
             const text = metrics.filter(([k])=>values[k]!=null).map(([k,label,unit])=>label+' '+values[k]+unit).join(' · ');
             return {id:r.roomId,roomId:r.roomId,name:r.name,text:text || '暂无读数'};
           })}/>}
           <h2>规则与读数</h2>
-          <Field label="房间"><select aria-label="房间" value={roomId} onChange={(event) => onRoomFocus(event.target.value)}>
+          <Field label="房间"><select aria-label="房间" value={roomId} onChange={(event) => focus(event.target.value)}>
             {rooms.map((room) => <option key={room.roomId} value={room.roomId}>{room.name}</option>)}
           </select></Field>
           <dl className="reading-grid">{metrics.map(([key, label, unit]) => (
@@ -185,7 +229,10 @@ export function RoomEnvironment({ info, devices, rooms = info.rooms, focusedRoom
         </section>
         {reading?.rules && <section className="service-card">
           <h2>房间自适应</h2>
-          <RoomRules key={roomId} initial={reading.rules} devices={devices} choices={local} roomId={roomId} saving={saving}
+          <RoomRules key={roomId + "/" + (example?.slot ?? "")} example={example} cancel={() => setPreview(null)}
+            initial={example ? { ...reading.rules, ...example.settings,
+              [example.group]: [...new Set([...reading.rules[example.group], example.device.deviceId])] } : reading.rules}
+            devices={devices} choices={local} roomId={roomId} saving={saving}
             save={(body) => update(() => api("house/rooms/" + encodeURIComponent(roomId) + "/environment",
               { house, method: "PUT", body }), "已保存房间规则")} />
           <details className="equipment-disclosure">
