@@ -81,6 +81,9 @@ def edit(request: Request, home: str, data: Home):
 def snapshot(db, request):
     user = identity(db, request)
     view = session(db, user)
+    view["demos"] = {row["phase"]: row["home"] for row in db.rows("""
+        SELECT d.phase,m.home FROM demo_homes d LEFT JOIN members m
+        ON m.home=d.home AND m.uid=?""", user["uid"])}
     home = view["houseId"]
     if home:
         devices.populate(db, view)
@@ -104,3 +107,23 @@ def snapshot(db, request):
 def state(request: Request):
     with transaction(False) as db:
         return snapshot(db, request)
+
+
+class DeleteHome(Input):
+    name: str
+
+
+@router.post("/homes/{home}/delete")
+def delete_home(request: Request, home: str, data: DeleteHome):
+    with transaction() as db:
+        user = access(db, request, home)
+        require(user["role"] == "owner", "仅所有者可删除家庭", 403)
+        require(db.one("SELECT id FROM homes WHERE id=? AND name=?", home, data.name),
+                "家庭名称不匹配，请重新确认", 409)
+        db.execute("DELETE FROM homes WHERE id=?", (home,))
+        for table, column, uid in (("sessions", "home", "uid"), ("users", "last_home", "id")):
+            db.execute(f"""UPDATE {table} SET {column}=(
+                SELECT m.home FROM members m JOIN homes h ON h.id=m.home
+                WHERE m.uid={table}.{uid} ORDER BY h.created LIMIT 1
+            ) WHERE {column}=?""", (home,))
+    return {"ok": True}

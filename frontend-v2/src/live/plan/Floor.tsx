@@ -198,7 +198,7 @@ export function Floor({v,post,show,locate,error,clear}:Options){
     </div>
     {dialog&&<Modal title={dialog} close={()=>{panel('');clear()}}>
       {dialog==='户型模板'?<div className="stack">
-        <small>模板仅包含建筑结构，可编辑后再保存。完整演示住宅请从设置新建「栖霞庭」。</small>
+        <small>模板仅包含建筑结构，可编辑后再保存。完整演示住宅请从「房屋设置 → 家庭数据」新建「栖霞庭 8-1602」。</small>
         {[one,two].map((template,index)=><button className="choice row" key={index} onClick={()=>load(template)}>
           <svg width="136" viewBox="-200 -200 9400 7400">{template.walls.map(w=><line key={w.id} x1={w.a[0]} y1={w.a[1]} x2={w.b[0]} y2={w.b[1]} stroke="#84654e" strokeWidth="140"/>)}</svg>
           <b>{index?'两室一厅':'一室一厅'}</b><Plus size={18}/></button>)}</div>:

@@ -57,8 +57,8 @@ class FloorAPI(unittest.TestCase):
         prefix="/api/homes/"+home+"/"
         b.call("/api/join",a.call(prefix+"invite",{}))
         admin,member=a.state(),b.state()
-        self.assertEqual(len(admin["plan"]["items"]),69)
-        self.assertEqual(len([i for i in admin["plan"]["items"] if i["device"]]),24)
+        self.assertEqual(len(admin["plan"]["items"]),70)
+        self.assertEqual(len([i for i in admin["plan"]["items"] if i["device"]]),25)
         self.assertTrue(all(i["kind"] not in ("people","camera") for i in member["plan"]["items"]))
         package=a.call(prefix+"package")
         self.assertEqual(len(package["rules"]),7)

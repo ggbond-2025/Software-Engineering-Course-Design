@@ -1,4 +1,5 @@
 import hashlib
+import os
 import secrets
 from time import time
 
@@ -8,7 +9,8 @@ from base import require
 from db import ident, transaction
 
 router = APIRouter(prefix="/api")
-COOKIE = "qiju2"
+# Browsers share cookies across ports on the same host.
+COOKIE = "qiju2_integration" if os.getenv("QI_INTEGRATION") == "1" else "qiju2"
 LIFETIME = 604800
 SAMPLES = {"admin": "HomeAdmin123", "member": "HomeMember123", "other": "OtherAdmin123"}
 

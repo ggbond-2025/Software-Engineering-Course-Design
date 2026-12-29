@@ -4,12 +4,11 @@ import { Care, Effects, type Tracking } from './Care'
 import { Automations } from './Automations'
 import { Packages } from "./Packages"
 import { Logs } from './Journal'
-import { Permissions } from "./Permissions"
-import { AddDevice, Detail, Overview, Gateway } from './Devices'
-import { Members } from './Members'
-import { RoomIcon, RoomForm } from './Rooms'
+import { HouseSettings } from "./HouseSettings"
+import { AddDevice, Detail, Overview } from './Devices'
+import { RoomForm } from './Rooms'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { House, History, LayoutGrid, PanelLeft, PanelsTopLeft, Settings, Sparkles, ChevronsUpDown } from 'lucide-react'
+import { House, Plus, History, LayoutGrid, PanelLeft, PanelsTopLeft, Settings, Sparkles, ChevronsUpDown } from 'lucide-react'
 import { Login } from '../Account'
 import { request } from '../auth'
 import { Modal } from '../ui'
@@ -70,7 +69,7 @@ export function Live() {
   return <Workspace key={v.uid+v.houseId+v.role} v={v} connected={connected} post={post} error={error} clear={()=>fail('')}/>
 }
 
-const tabs=[['管家',Sparkles],['概览',House],['户型',PanelsTopLeft],['自动化',LayoutGrid],['日志',History],['设置',Settings]] as const
+const tabs=[['管家',Sparkles],['概览',House],['户型',PanelsTopLeft],['自动化',LayoutGrid],['日志',History],['房屋设置',Settings]] as const
 
 function Workspace({v,post,error,clear,connected}:Props & {error:string;clear:()=>void;connected:boolean}) {
   const [tab,setTab]=useState('概览')
@@ -84,17 +83,16 @@ function Workspace({v,post,error,clear,connected}:Props & {error:string;clear:()
   const close=()=>{clear();show('')}
   const target=v.devices?.find(d=>d.id===panel.split('/')[1])
   const h=v.home
-  const manage=v.role!=='member'
   const here:Post=(path,data,created)=>post('homes/'+v.houseId+'/'+path,data,created)
   const warning=error&&<button role="alert" onClick={clear}>{error} ×</button>
-  const accounts=<div className="stack">
+  const accounts=(includePackages=true)=><div className="stack">
     {v.houses.map(a=><button className="row choice" key={a.houseId} disabled={a.houseId===v.houseId}
       onClick={()=>post('homes/'+a.houseId+'/select')}>
       <span>{a.name}<small>{a.city||'未设置城市'} · {a.count} 人 · {roles[a.role]}</small></span>
       {a.houseId===v.houseId?'当前':'切换'}</button>)}
     <button className="accent" onClick={()=>show('创建家庭')}>创建家庭</button>
     <button className="soft" onClick={()=>show('加入家庭')}>凭邀请码加入家庭</button>
-    <Packages v={v} post={post}/>
+    {includePackages&&<Packages v={v} post={post}/>}
     <button className="soft" onClick={()=>post('logout')}>退出登录</button>
   </div>
   return <div className={'live shell '+(fold?'collapsed':'')}>
@@ -108,6 +106,10 @@ function Workspace({v,post,error,clear,connected}:Props & {error:string;clear:()
     <main><div className="content">
       <div className="row">{fold&&<button aria-label="展开侧栏" onClick={()=>toggle(false)}><PanelLeft/></button>}<h1 className="grow">{tab}</h1>
         {tab==='概览'&&<button className="soft ask-entry" onClick={()=>go('管家')}><Sparkles size={17}/>问管家</button>}
+        {tab==='概览'&&v.role!=='member'&&<>
+          <button className="soft" onClick={()=>show('添加房间')}>添加房间</button>
+          <button className="accent flex items-center gap-1" onClick={()=>show('添加设备')}><Plus size={17}/>添加设备</button>
+        </>}
       </div>
       {!panel&&tab!=='户型'&&warning}
       {tab==='管家'?<Housekeeper v={v} show={show} connected={connected} post={here} go={go} observe={observe} tracking={tracking}/>:tab==='概览'?<>
@@ -116,27 +118,18 @@ function Workspace({v,post,error,clear,connected}:Props & {error:string;clear:()
         </section>
         {connected&&v.keeper&&<><Effects v={v} tracking={tracking}/><Care v={v} post={here} busy={false} openRule={id=>go('自动化',id)}/></>}
         <Overview v={v} post={here} show={show}/>
-      </>:tab==="户型"?<Floor v={v} post={here} show={show} locate={locate} error={panel?'':error} clear={clear}/>:tab==="自动化"?<Automations v={v} post={here} show={show} ruleId={ruleId}/>:tab==="日志"?<Logs v={v} show={show}/>:tab==="设置"?<div className="stack mt-6">
-        <section className="paper stack"><div className="row"><h2>{h.name}</h2>{manage&&<button className="soft" onClick={()=>show('家庭资料')}>编辑资料</button>}</div>
-          <p>{h.city||'未设置城市'} · {h.zone} · {h.mode}模式 · 户型{h.layout?'开启':'关闭'}</p>
-          <small>{h.creator} 创建于 {new Date(h.created*1000).toLocaleDateString()}</small></section>
-        <section className="paper stack"><div className="row"><h2>房间管理</h2>{manage&&<button className="soft" onClick={()=>show('添加房间')}>添加房间</button>}</div>
-          {v.rooms.map(r=><div className="row" key={r.id}><RoomIcon kind={r.kind}/><span className="grow">{r.name}</span><small>{r.kind}</small>
-          {manage&&<button className="soft" onClick={()=>{room(r.id);show('编辑房间')}}>编辑</button>}</div>)}</section>
-        {manage&&<Gateway v={v} post={here}/>}
-        <Members v={v} post={here}/>
-        {manage&&<Permissions v={v} post={here}/>}
-        <section className="paper stack"><h2>我的家庭</h2>{accounts}</section>
-      </div>:<p className="hint">{tab}将在后续阶段开放</p>}
+      </>:tab==="户型"?<Floor v={v} post={here} show={show} locate={locate} error={panel?'':error} clear={clear}/>:tab==="自动化"?<Automations ruleId={ruleId} v={v} post={here} show={show}/>:tab==="日志"?<Logs v={v} show={show}/>:tab==="房屋设置"?<HouseSettings
+        v={v} post={here} show={show} editRoom={id=>{room(id);show('编辑房间')}}
+        accounts={accounts(false)} packages={<Packages v={v} post={post}/>}/>:<p className="hint">{tab}将在后续阶段开放</p>}
     </div></main></>:<main className="access stack">
       <section className="welcome"><h2>欢迎，{v.username}</h2><p>从一个家开始</p></section>
-      <section className="paper stack">{!panel&&warning}{accounts}</section>
+      <section className="paper stack">{!panel&&warning}{accounts()}</section>
     </main>}
-    {panel&&<Modal key={panel} title={panel.startsWith('详情/')?target?.name||'设备不可用':panel.startsWith('编辑/')?'编辑设备':panel} close={close}>
+    {panel&&<Modal key={panel} anchorId={tab==='概览'&&panel.startsWith('详情/')?target?.id:undefined} title={panel.startsWith('详情/')?target?.name||'设备不可用':panel.startsWith('编辑/')?'编辑设备':panel} close={close}>
       {panel.includes('/')&&!target?<p>设备已移除或不再可见</p>:
       panel.startsWith('详情/')&&target?<Detail v={v} post={here} d={target} show={show} locate={tab!=='户型'&&v.plan?.items.some(a=>a.device===target.id)?()=>{pin(target.id);close();go('户型')}:undefined}/>:
       panel==='添加设备'||panel.startsWith('编辑/')?<AddDevice v={v} post={here} d={target} close={close}/>:
-      panel==='我的家庭'?accounts:
+      panel==='我的家庭'?accounts():
       panel==='加入家庭'?<form className="stack" onSubmit={async e=>{e.preventDefault();if(await post('join',{code:new FormData(e.currentTarget).get('code')}))close()}}>
         <label>家庭邀请码<input name="code" required/></label><button className="accent">加入家庭</button></form>:
       panel.endsWith('房间')?<RoomForm v={v} post={here} close={close} r={panel==='编辑房间'?v.rooms.find(r=>r.id===roomId):undefined}/>:

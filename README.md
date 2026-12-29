@@ -1,6 +1,8 @@
 # 栖居 · 智能家居系统
 
-**独立新版 Phase 5**　在仓库根目录运行 `python3 start-v2.py`，打开 [家庭应用](http://127.0.0.1:8001) 和 [模拟控制台](http://127.0.0.1:8003)。[启动、账号与演示步骤](docs/v2/运行与演示.md) · [二维户型与演示住宅](docs/v2/Phase-5-演示与验收.md) · [自动化演示](docs/v2/Phase-4-演示与验收.md)。需要同时使用旧版时，另开终端运行 `python3 start.py --legacy-only`。
+**Phase 6 管家集成版**　在项目根目录运行 `python3 start-v2.py --integration`，打开 [集成版](http://127.0.0.1:8101) 和 [模拟控制台](http://127.0.0.1:8103)。此入口单独使用 `data/v2/integration.sqlite3`。详见[集成验收与回退](docs/v2/Phase-6-集成验收.md)。
+
+**常规启动**　在仓库根目录运行 `python3 start-v2.py`，打开 [家庭应用](http://127.0.0.1:8001) 和 [模拟控制台](http://127.0.0.1:8003)。[启动、账号与演示步骤](docs/v2/运行与演示.md) · [二维户型与演示住宅](docs/v2/Phase-5-演示与验收.md) · [自动化演示](docs/v2/Phase-4-演示与验收.md)。需要同时使用旧版时，另开终端运行 `python3 start.py --legacy-only`。
 
 下文保留原版与早期预览的课程资料及操作说明。
 

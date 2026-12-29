@@ -1,7 +1,7 @@
 {
   "version": 3,
   "home": {
-    "name": "栖霞庭",
+    "name": "栖霞庭 8-1602",
     "city": "杭州",
     "mode": "日常",
     "cover": "暖阳",
@@ -165,7 +165,17 @@
       "kind": "camera",
       "room": "hall",
       "source": "直接创建",
+      "image": "Entrance.png",
       "hardware": "hcamera"
+    },
+    {
+      "id": "loungeCam",
+      "name": "客厅摄像头",
+      "kind": "camera",
+      "room": "living",
+      "source": "直接创建",
+      "image": "Lounge.png",
+      "hardware": "hloungeCam"
     },
     {
       "id": "robotVacuum",
@@ -347,6 +357,13 @@
       {
         "id": "hcamera",
         "name": "玄关摄像头",
+        "kind": "camera",
+        "fault": "正常",
+        "state": {}
+      },
+      {
+        "id": "hloungeCam",
+        "name": "客厅摄像头",
         "kind": "camera",
         "fault": "正常",
         "state": {}
@@ -1330,6 +1347,18 @@
         "id": "p32",
         "device": "camera",
         "parent": "w"
+      },
+      {
+        "kind": "camera",
+        "x": 7300,
+        "y": 4100,
+        "r": 0,
+        "w": 300,
+        "h": 300,
+        "z": 250,
+        "id": "loungePoint",
+        "device": "loungeCam",
+        "parent": "mid"
       },
       {
         "kind": "people",

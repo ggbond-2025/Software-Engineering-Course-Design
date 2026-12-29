@@ -42,6 +42,10 @@ def migrate():
         files = sorted(Path(__file__).with_name("migrations").glob("*.sql"))
         if version > len(files):
             raise RuntimeError("数据库比本程序更新")
+        # Phase 5 and the keeper branch independently shipped versions 6–8.
+        # Replay keeper migrations only for the demo registry lineage.
+        if 6 <= version <= 8 and db.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='demo_homes'"):
+            version = 5
         for number, file in enumerate(files, 1):
             assert int(file.stem) == number
             if number > version:

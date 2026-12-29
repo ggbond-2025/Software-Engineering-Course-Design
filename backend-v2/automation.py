@@ -121,6 +121,10 @@ def run_manual(db,user,home,rid,r):
 def reports(db,home,start=0,end=1e13,offset=0,limit=80):
     rows=db.rows("""SELECT * FROM runs WHERE home=? AND stamp>=? AND stamp<?
                ORDER BY stamp DESC,id DESC LIMIT ? OFFSET ?""",home,start,end,limit,offset)
+    return hydrate_reports(db,rows)
+
+
+def hydrate_reports(db,rows):
     for row in rows:
         row.update(json.loads(row.pop("detail")))
         row["events"]=db.rows("SELECT id,device,name,action,result,stamp FROM events WHERE run=? ORDER BY id",row["id"])
@@ -173,12 +177,21 @@ def journal(request:Request,home:str,day:date,offset:int=Query(0,ge=0),device:st
         tz=zone(db.one("SELECT zone FROM homes WHERE id=?",home)["zone"])
         start=datetime.combine(day,datetime.min.time(),tz)
         a,b=start.timestamp(),(start+timedelta(days=1)).timestamp()
-        rows=db.rows("""SELECT e.id,e.name,e.actor,e.action,e.result,e.device,e.stamp,e.run
-            FROM events e JOIN devices d ON d.id=e.device LEFT JOIN grants g ON g.device=e.device AND g.uid=?
+        # Apply visibility before sharing one time-ordered page across both record types.
+        page=db.rows("""SELECT e.id,e.stamp,0 AS report FROM events e
+            JOIN devices d ON d.id=e.device LEFT JOIN grants g ON g.device=e.device AND g.uid=?
             LEFT JOIN runs r ON r.id=e.run WHERE e.home=? AND e.stamp>=? AND e.stamp<?
             AND (? OR (coalesce(g.level,CASE WHEN d.kind IN ('camera','people') THEN 0 ELSE 2 END)>0
             AND e.action NOT LIKE '授权 · %')) AND (?='' OR e.device=?) AND (?='' OR r.rule=?)
-            ORDER BY e.stamp DESC,e.id DESC LIMIT 41 OFFSET ?""",
-            user["uid"],home,a,b,admin,device,device,rule,rule,offset)
-        runs=reports(db,home,a,b,offset,41) if admin else []
-        return {"events":rows[:40],"reports":runs[:40],"more":max(len(rows),len(runs))>40}
+            UNION ALL
+            SELECT id,stamp,1 FROM runs WHERE ? AND home=? AND stamp>=? AND stamp<?
+            AND (?='' OR rule=?) AND (?='' OR EXISTS (SELECT 1 FROM events WHERE run=runs.id AND device=?))
+            ORDER BY stamp DESC,report DESC,id DESC LIMIT 41 OFFSET ?""",
+            user["uid"],home,a,b,admin,device,device,rule,rule,admin,home,a,b,rule,rule,device,device,offset)
+        events=[r["id"] for r in page[:40] if not r["report"]]
+        runs=[r["id"] for r in page[:40] if r["report"]]
+        rows=db.rows("""SELECT id,name,actor,action,result,device,stamp,run FROM events
+            WHERE id IN (SELECT value FROM json_each(?)) ORDER BY stamp DESC,id DESC""",json.dumps(events))
+        records=db.rows("""SELECT * FROM runs WHERE id IN (SELECT value FROM json_each(?))
+            ORDER BY stamp DESC,id DESC""",json.dumps(runs))
+        return {"events":rows,"reports":hydrate_reports(db,records),"more":len(page)>40}

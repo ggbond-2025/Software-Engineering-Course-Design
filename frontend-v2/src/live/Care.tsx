@@ -23,7 +23,7 @@ export function CareGuide({v}:{v:View}){
         <b>{v.home.name} · {clock.slice(5,16)} · {v.clock.speed?v.clock.speed+'×':'暂停'} · {people==null?'人数待核实':people+' 人'} · {v.home.mode}模式</b>
         <a href={'http://127.0.0.1:'+import.meta.env.QI_SIM+'/#'+v.houseId} target="_blank" rel="noreferrer">打开模拟控制台 ↗</a>
       </div>
-      <p>选择「{v.home.name} · 模拟环境」，修改数值后按 Tab 保存。测试前记下原值，调整时间和人数可能触发自动化。</p>
+      <p>确认顶部选择的是「{v.home.name}」。展开「房间数据」并选中房间，修改数值后按 Tab 保存。测试前记下原值，调整时间和人数可能触发自动化。</p>
       <ol>
         <li><b>时间和温度一起测</b>　日常模式下设为 1 人，跳到 22:10，客厅调到 32℃。同时查看睡前方案和空调建议。空调已经运行时会显示目标温度。已推迟的提醒可以单独恢复。</li>
         <li><b>午间遮阳</b>　跳到 12:00，保持客厅 32℃、窗帘开度大于 30%。点「设为定时联动」检查时间、人数和室温条件。只想试试就点「模拟检查」后取消。</li>
