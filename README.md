@@ -2,6 +2,8 @@
 
 **独立新版 Phase 5**　在仓库根目录运行 `python3 start-v2.py`，打开 [家庭应用](http://127.0.0.1:8001) 和 [模拟控制台](http://127.0.0.1:8003)。[启动、账号与演示步骤](docs/v2/运行与演示.md) · [二维户型与演示住宅](docs/v2/Phase-5-演示与验收.md) · [自动化演示](docs/v2/Phase-4-演示与验收.md)。需要同时使用旧版时，另开终端运行 `python3 start.py --legacy-only`。
 
+**本地 AI 安装（Windows x64）**　安装 Python 3.11 或更新版本，双击根目录的 `setup_local_ai.cmd`，或执行 `python setup_local_ai.py`。脚本从[项目的 GitHub Release](https://github.com/ggbond-2025/Software-Engineering-Course-Design/releases/tag/local-ai-qwen3-4b-v1) 下载并校验 Qwen3 4B Instruct 和 llama.cpp，约 2.53 GB，建议预留 6 GB 空间。中断后重新运行即可。安装完成后启动或重启 `python start-v2.py`。
+
 下文保留原版与早期预览的课程资料及操作说明。
 
 [用户手册](docs/12-用户手册.docx) · [系统测试报告](docs/验收/13-系统测试报告.docx) · [答辩演示文稿](docs/答辩/栖居智能家居系统答辩.pptx) · [字幕演示视频（3 分 48 秒）](docs/答辩/栖居智能家居系统演示.mp4)
