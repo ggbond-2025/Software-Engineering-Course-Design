@@ -2,6 +2,7 @@
 
 import json
 import logging
+import keeper_models
 from typing import Literal, get_args
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -125,6 +126,10 @@ def generate(system, data, grammar, *, limit=36, temperature=0):
         method="POST",
     )
     try:
+        if profile := keeper_models.active.get():
+            messages = payload["messages"]
+            messages[0]["content"] += "\n严格使用下列语法，仅输出匹配的单行文本，不要解释或使用 Markdown。\n" + grammar
+            return keeper_models.complete(profile, messages, limit, temperature, 24)
         with build_opener(ProxyHandler({})).open(request, timeout=28 if limit > 36 else 18) as response:
             choice = json.load(response)["choices"][0]
         if choice.get("finish_reason") == "length":

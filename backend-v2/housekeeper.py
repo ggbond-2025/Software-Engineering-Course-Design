@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 from fastapi import APIRouter, Request
 from pydantic import Field, StrictBool
+import keeper_models
 import keeper_commands
 import keeper_context
 import keeper_dialogue
@@ -415,6 +416,18 @@ def summary(request: Request, home: str):
 
 @router.post("/ask")
 def ask(request: Request, home: str, data: Question):
+    profile = keeper_models.get_profile(request, home)
+    marker = keeper_models.active.set(profile)
+    try:
+        reply = _ask(request, home, data)
+        if profile and (reply.get("intent") or reply.get("mode") == "local-model"):
+            reply["provider"] = profile.provider
+        return reply
+    finally:
+        keeper_models.active.reset(marker)
+
+
+def _ask(request, home, data):
     if data.suggestion:
         require(not data.focus and not data.sleepChoice,"请单独选择一项建议。",409)
         return keeper_dialogue.choose(current(request,home),data.question,data.suggestion)
@@ -428,7 +441,7 @@ def ask(request: Request, home: str, data: Question):
     # afterwards, including when the local model is slow or unavailable.
     intent = None
     prior_scope = None
-    if os.getenv("QI_LOCAL_AI")=="1":
+    if keeper_models.active.get() or os.getenv("QI_LOCAL_AI")=="1":
         v = current(request,home)
         if data.focus:
             require(any(d["id"]==data.focus for d in v["devices"]),"追问的设备不可用，请重新选择",409)

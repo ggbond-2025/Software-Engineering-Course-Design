@@ -106,6 +106,8 @@ def login(data: Credentials, response: Response):
 def logout(request: Request, response: Response):
     with transaction() as db:
         db.execute("DELETE FROM sessions WHERE token=?", (token(request),))
+    from keeper_models import forget
+    forget(token(request))
     response.delete_cookie(COOKIE)
     return {"ok": True}
 

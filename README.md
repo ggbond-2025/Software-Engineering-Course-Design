@@ -1,8 +1,20 @@
 # 栖居 · 智能家居系统
 
-**Phase 6 管家集成版**　在项目根目录运行 `python3 start-v2.py --integration`，打开 [集成版](http://127.0.0.1:8101) 和 [模拟控制台](http://127.0.0.1:8103)。此入口单独使用 `data/v2/integration.sqlite3`。详见[集成验收与回退](docs/v2/Phase-6-集成验收.md)。
+## Phase 6 管家集成版
 
-**常规启动**　在仓库根目录运行 `python3 start-v2.py`，打开 [家庭应用](http://127.0.0.1:8001) 和 [模拟控制台](http://127.0.0.1:8003)。[启动、账号与演示步骤](docs/v2/运行与演示.md) · [二维户型与演示住宅](docs/v2/Phase-5-演示与验收.md) · [自动化演示](docs/v2/Phase-4-演示与验收.md)。需要同时使用旧版时，另开终端运行 `python3 start.py --legacy-only`。
+安装 Python 3.11 或更高版本、Node.js 24 和 npm。首次启动需要联网安装依赖。在项目根目录执行以下命令，或在 macOS 双击 `start-v2.command`、在 Windows 双击 `start-v2.cmd`。
+
+```sh
+python3 start-v2.py
+```
+
+打开 [家庭应用](http://127.0.0.1:8001) 和 [模拟控制台](http://127.0.0.1:8003)。[业务接口](http://127.0.0.1:8002/docs) 运行在 8002。仅在可信本机使用。按 Ctrl+C 停止服务。
+
+默认沿用 `data/v2/home.sqlite3`，升级前请停服备份。原来的 `--integration` 仅供隔离预览，使用另一套数据库。进入「问管家 → 模型设置」可连接本机 Ollama 或测试并启用云端 API Key。
+
+[运行与演示](docs/v2/运行与演示.md) · [管家、升级与回退](docs/v2/Phase-6-集成验收.md) · [二维户型](docs/v2/Phase-5-演示与验收.md) · [自动化](docs/v2/Phase-4-演示与验收.md)
+
+## 历史版本资料
 
 下文保留原版与早期预览的课程资料及操作说明。
 
