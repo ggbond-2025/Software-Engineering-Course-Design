@@ -1,0 +1,98 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>搬进新家的一天 · 智能家居体验路线</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f5f5ef;color:#183c38;font:16px/1.7 system-ui,sans-serif;max-width:1120px;padding:4vw}header{background:#103f3a;color:white;border-radius:24px;padding:32px 5%}h1{font-size:clamp(26px,5vw,46px);margin:6px 0}small{letter-spacing:2px;color:#bce7c9}a,button{display:inline-block;text-decoration:none;font:inherit;color:inherit;cursor:pointer;background:white;border:1px solid #d6dfd8;border-radius:10px;padding:7px 14px}header a{color:#123c37;background:#ddf7b5;border:0;margin:4px 4px 0 0}main{display:grid;grid-template-columns:226px 1fr;gap:30px;margin-top:24px}aside{align-self:start;position:sticky;top:12px}nav a{display:block;background:none;border:0;padding:5px 8px;font-size:15px}nav a:hover,button:hover{background:#e0ebd9}nav a.done{color:#567364;text-decoration:line-through}progress{width:100%;accent-color:#187163}article{background:white;padding:22px 5%;border-radius:18px;margin-bottom:18px;scroll-margin-top:12px}h2{font-size:22px;margin:0 0 10px}em{color:#23765d;font-style:normal;font-size:14px;display:block}label{display:flex;align-items:flex-start;gap:12px;cursor:pointer;padding:14px 0;border-top:1px solid #e7ece8}input{flex:none;accent-color:#19775a;width:20px;height:20px;margin:4px 0}label span{display:block;color:#455c59;font-size:15px}label:has(:checked){opacity:.62}footer{background:#eef6e4;border-radius:10px;padding:12px 16px;font-size:15px}article:last-child footer{background:#fff1d9}code{display:block;overflow-wrap:anywhere;white-space:pre-wrap;background:#e9eee8;padding:12px;font-size:14px}details{margin:14px 0}summary{cursor:pointer;font-weight:bold}aside p{font-size:13px}button{font-size:14px;margin:5px 0}
+@media(max-width:760px){main{display:block}aside{position:static;margin-bottom:16px}nav{columns:2}nav a{font-size:13px}header{padding:22px}article{padding:18px}}
+@media print{aside,header a,button{display:none}main{display:block}label,footer,h2{break-inside:avoid}header{color:black}article{padding:8px}details>*{display:block}}
+</style>
+<header><small>SECD　/　智能家居 · 正式应用</small><h1>搬进新家的一天</h1>从第一盏灯，到最后一个人离家。用一套模拟住宅体验全流程。<p>建议左右并排打开两个窗口。左边扮演家人，右边模拟电器和传感器。每做完一步就打勾。</p>
+<a target="_blank" href="http://127.0.0.1:8000">正式应用 ↗</a><a target="_blank" href="http://127.0.0.1:8011">现场面板 ↗</a></header>
+<details open><summary>出发前 · 用独立演示屋保留原有数据</summary>
+在项目根目录运行下面的命令，需先启动 Docker。独立项目名会使用单独的数据卷。若默认端口已占用，请先停止占用端口的项目实例，或改用其他端口并手动打开对应地址。
+<code>docker compose -p secd-tour up --build</code>
+首次启动后注册新账号。若沿用已有环境且网关已绑定，可直接进入有管理权的测试屋，跳过首绑。请勿在日常住宅试做恢复、解绑或删除。下文默认由甲操作，标有乙、丙时切换浏览器配置文件。</details>
+<details><summary>需要第二台网关，或网关已绑定？</summary>保持上面的服务运行，在项目根目录另开终端。下例建立独立的 8012 号网关。要再加一台，把命令中的两个 8012 都换成 8013，依次类推。使用其他 Compose 项目名时同步替换 secd-tour。
+<code>docker compose -p secd-tour run --rm --no-deps -p 127.0.0.1:8012:8011 gateway python -m gateway.simulator --host 0.0.0.0 --backend http://web:8000 --station tour8012 --port 8011</code>
+<a target="_blank" href="http://127.0.0.1:8012">打开备用面板 ↗</a></details>
+<main><aside><strong id="count" aria-live="polite"></strong><progress></progress><nav></nav><button id="next">继续未完成步骤 ↓</button> <button id="reset">清空勾选</button><p id="note">进度仅保存在当前浏览器。勾选不会操作应用。</p></aside><section></section></main>
+<script>
+const route=`
+早晨 · 入住|三个人，一套房
+现场 → 应用|在本机网关确认已连接，生成现场配对码。甲注册并在 5 分钟内填入「晴天公寓」和一次性码，点「首绑并建屋」。
+应用 · 家庭账户与成员|乙、丙分别注册。甲按账号发送邀请，两人各自接受并进入同一房屋。甲试改房屋名称，观察另两个账号刷新后的结果。
+切换身份|甲把乙升为管理员，让乙试一下编辑入口。甲再将乙降回普通成员。保留丙为普通成员，稍后对照权限。
+=甲能编辑房屋，乙和丙可以进入同一住宅。三人请使用独立浏览器配置文件，普通标签页可能共用登录状态。
+上午 · 装修|画出客厅和厨房
+应用 · 编辑房屋 → 户型与门窗|先打开「导入参考户型」预览，取消后自己画。放一个长方形客厅和一个方形厨房，用「编辑名称」命名。拖动房间和边线，试试缩放、平移和适应视图。
+应用 · 画布|用墙体工具画一段隔墙，在外墙放入户门和窗。选中一个练习房间，移除轮廓并立即撤销。保留客厅、厨房和入户门。
+应用 · 家具库|按类别和登记状态筛选，搜索沙发并拖进客厅。预览书架，用「以此新建模板」试填尺寸后取消。用「新建模板」了解可配置项。
+应用 · 物品台账|登记一盏阅读灯，命名为「窗边灯」，布放到客厅。用「定位」找回它，移动位置、修改资料，停用后再启用。另登记一件临时家具练习删除。
+=刷新后户型和家具仍在。窗边灯有自己的编号，当前显示「未接入」。记下编号，下一站继续用。
+上午 · 通电|让图上的灯真正亮起来
+现场 · 添置电器|依次添加阅读灯、吸顶灯、空调、窗帘、排风扇、智能门锁和电饭煲。每种先加一台，方便认领。
+应用 · 设备与网关 → 同步清单|去台账处理待处理设备，把阅读灯指认给原窗边灯，其余设备按需新建。已自动登记的设备直接用。把电饭煲放厨房，其余放客厅。选中入户门绑定门锁。
+现场 → 应用|逐台点「发送本次快照」。回到日常户型点窗边灯，打开并调至 60%。核对现场、设备清单和台账，再从现场操作改成 35%，查看应用的状态和历史来源。
+应用 · 设备与网关|试吸顶灯色温、窗帘和窗纱开度、空调模式与风速。点门检查锁的状态。查看设备历史、曲线数据和按逻辑编号查询历史。
+=原阅读灯编号不变，最后亮度应为 35%。设备不在候选中时，依次检查启用、布放、关联和当前连接的快照。
+午前 · 家人|分配权限，再试家庭管家
+甲 → 乙 · 场景与授权|先让乙查看窗边灯。甲在「编辑房屋 → 场景与授权」给乙添加窗边灯授权。乙刷新后调光，丙对照。甲撤销授权，再让乙试一次并查看授权变更记录。
+甲 · 设备与网关 → 家庭管家|选择窗边灯，依次发送「查询亮度」「再暗一点」。点「开始新对话」，不选目标再查询，观察提示。重新选定目标。
+甲 · 我的亮度偏好|对同一盏灯连续三次执行「亮度 65」，每次等结果确认。展开偏好查看建议依据，尝试接受。另手动保存 70%，调暗后点「沿用偏好」。切到乙对照个人设置。
+=确认窗边灯回到 70%。若没有建议，先看本人成功调光记录是否充足，手动保存和沿用仍可体验。
+午后 · 回家|让同一个场景算出两种温度
+应用 · 编辑房屋 → 场景与授权|新建「家长回家」，选回家样例，选客厅吸顶灯和空调，季节选夏季，固定目标留空。完成编辑。
+现场 · 客厅设备 → 房间环境采样|上报室内 32 ℃、室外 30 ℃、湿度 75%。在应用「设备与网关 → 场景」运行，查看逐台结果和空调设定温度。
+现场 → 应用|保持其他值，只把室外温度改为 35 ℃，重新上报，再运行同一场景。打开运行历史比较两次温控动作。
+应用 · 新建场景|先用「放学回家」点亮两盏灯。再用「主卧睡眠」做「晚安」，让窗帘先合上，延时 5 秒再把灯调至 20%。把定时运行设到本机时间两分钟后，保持服务运行，到点查看动作顺序。
+=回家场景两次应分别设为 25 ℃、26 ℃。采样默认有效 300 秒，若温控跳过，先补报。定时运行是单次执行。
+午后 · 协作|让全家试用阅读场景
+甲 → 乙 · 成员授权|新建「一起阅读」，让窗边灯开启并设为 60%。给乙分别添加场景和灯的权限。乙运行后查看历史。甲分别撤掉一项、保留另一项，比较单独控灯与执行场景的结果，再补回两项。
+乙 · 重复三轮|每轮先运行「一起阅读」，等成功后在 120 秒内手动将同一盏灯调成 75%，等确认再开始下一轮。三轮都用乙，期间不要穿插其他调光。
+甲 · 编辑房屋 → 静默守护|展开「共享场景建议」，核对设备、原值和调整依据。出现建议后点「批准并保存」，再运行「一起阅读」。也可在后续建议中试暂缓或忽略。
+=批准时不会立即控制设备。下一次运行才检查新版是否采用 75%。未出现建议时核对三轮运行和手动调整的成功回执。
+傍晚 · 自动化|让光线和湿度控制房间
+应用 → 现场 · 场景触发|新建「潮湿排风」，动作设为开启排风扇，自动触发设备选客厅吸顶灯，读数选湿度，高于 70%。先关风扇，上报 60% 再报 75%，检查运行历史。完成后编辑移除触发条件。
+应用 · 环境策略|选客厅，另建「湿度触发关灯」，读数来源选吸顶灯，湿度阈值 70，动作选关灯。开灯后现场上报湿度 75%，看灯关闭，再点「停止自动触发」。
+应用 → 现场 · 房间规则|在「低光补光」勾选两盏灯，手动接管设 0 秒，保存房间规则。现场上报有人、70 lx，再改为有人、25 lx。使用默认补光值时观察两灯亮度是否到 80%。
+现场 · 手动接管与无人|把手动接管改为 30 秒，无人时长设 60 秒并保存。调暗一盏灯，保持低光有人，观察接管结束。再上报无人，等满一分钟看是否关灯。中途改回有人可试重新计时。
+应用 · 温控与排风|选夏季、空调和排风扇，按页面阈值分别上报高温、高湿及湿度回落。查看命令来源。体验完清空房间规则所有目标并保存，避免影响下一站。
+=从场景运行历史和设备历史区分场景、环境策略和手动操作。占用未知时不会累计为无人。
+夜晚 · 离家|最后一个人关门后
+应用 · 离家样例|创建个人离家场景，分别选择客厅两盏灯。开灯后分别上报有人和无人，各运行一次，比较跳过与关灯。再试全家离家样例，检查入户门锁。
+甲 · 编辑房屋 → 静默守护|选择入户门锁，关注电饭煲，保存巡检目标。现场将模拟门锁设为未锁，电饭煲设为煮饭，确保两台设备刚刚回报。
+甲、乙、丙 · 日常户型 → 守护提醒|三人先各点「标记我在家」，乙、丙依次标记离家，最后甲标记离家，点「确认家中无人」。试取消本轮，再重新标记在家、离家，最后「确认并巡检」。
+甲 · 处理事件|打开提醒设置，试稍后提醒、忽略和恢复。查看设备后分别点「锁门」「停止设备」，等回执，再看事件状态。最后标记自己在家。
+=巡检先列出未锁和仍在工作的电器。处理后核对实际状态和事件是否已解决。成员在家标记和房间占用采样要分开操作。
+加练 · 全部电器|把其余 11 类也接进来
+现场 → 应用|按第三站流程分批添加、同步、布放和发送快照。落地灯、智能小夜灯试开关和亮度，电视和智能音箱试音量。按现场提供的能力逐项调整。
+厨房和客厅|智能冰箱调整设定值，现场分别上报冷藏和冷冻实测值两次，查看曲线。宠物喂食器试份量，扫地机器人试清扫和吸力，空气净化器试风速。
+其他设备|电动升降桌调高度，电动躺椅试靠背和脚托，智能电动门试开合与门锁。再加一台阅读灯，对照两台编号，分别控制，确认互不影响。
+=连同第三站合计覆盖 18 类智能电器。只读实测值从现场上报，应用中查看。
+收尾 · 仅限测试屋|备份、迁移和换机
+甲 · 先留副本|在「设备与网关 → 同屋业务备份」创建备份。分别从物品台账导出台账、从户型页导出完整布局，分开保存。记录窗边灯编号。到这里可以停下并保留完整住宅。
+测试屋 · 恢复|改一件家具的资料，在同屋业务备份中选刚才的记录恢复，核对资料。重新取得网关快照。授权和网关绑定按现行配置核对。
+空白副本 · 完整布局|按页首说明开备用网关，用新账号首绑空屋。确认模板兼容后导入完整布局，检查门窗、家具和原编号。给副本添加同类现场设备，重新指认并发送快照。
+另一空屋 · 台账|另用新网关和账号建屋。先准备与原屋同名且唯一的房间、兼容模板，再导入台账，重复导入同一批次，核对编号和数量，按编号布放。在练习屋复制书架模板，改名、调整尺寸并保存。最后试导入参考户型，观察未采用物品回到待布放。
+原测试屋 · 删除与改指|现场选第二盏阅读灯，先取消删除，再确认删除。应用同步清单，核对离线、位置和历史。再添一盏同类灯，同步后从台账编辑改指原编号，补发快照。
+原测试屋 · 成员和换机|甲移除丙，在丙窗口核对访问变化。另开一台未绑定网关，在原屋「设备与网关 → 网关设置 → 绑定替换网关」输入新码。添加阅读灯，同步、指认原编号、发快照。最后仅在不再使用的练习屋试解绑。
+=换机后核对乙仍是成员、原编号历史仍在。恢复会覆盖业务数据，绑定替换网关会改变整屋连接。若要保留原屋，请跳过相应步骤。
+`.trim().split('\n').reduce((a,s)=>{if(s.startsWith('='))a.at(-1).result=s.slice(1);else if(!a.length||a.at(-1).result)a.push({title:s,items:[]});else a.at(-1).items.push(s);return a},[])
+const $=s=>document.querySelector(s),key='secd-tour-v1'
+route.forEach(({title,items,result},i)=>{
+const [phase,name]=title.split('|'),n=String(i+1).padStart(2,'0')
+$('nav').insertAdjacentHTML('beforeend','<a href="#s'+i+'">'+n+'　'+phase.split(' · ')[1]+'</a>')
+$('section').insertAdjacentHTML('beforeend','<article id="s'+i+'"><em>'+n+'　'+phase+'</em><h2>'+name+'</h2>'+items.map(t=>{let [where,what]=t.split('|');return '<label><input type="checkbox"><div><b>'+where+'</b><span>'+what+'</span></div></label>'}).join('')+'<footer>'+result+'</footer></article>')
+})
+const boxes=[...document.querySelectorAll('input')]
+function update(){const state=boxes.map(x=>x.checked),num=state.filter(Boolean).length
+$('#count').textContent='已完成 '+num+' / '+boxes.length+' 步'
+$('progress').max=boxes.length;$('progress').value=num
+document.querySelectorAll('nav a').forEach((a,i)=>a.classList.toggle('done',!$('#s'+i+' input:not(:checked)')))
+$('#next').disabled=num===boxes.length
+try{localStorage.setItem(key,JSON.stringify(state))}catch{$('#note').textContent='当前浏览器无法保存进度，请保持页面打开。'}}
+try{JSON.parse(localStorage.getItem(key)||'[]').forEach((v,i)=>boxes[i].checked=v)}catch{}
+document.onchange=update
+$('#next').onclick=()=>boxes.find(x=>!x.checked)?.closest('label').scrollIntoView({block:'center'})
+$('#reset').onclick=()=>{if(confirm('只清空路线勾选记录？')){boxes.forEach(x=>x.checked=false);update()}}
+update()
+</script></html>

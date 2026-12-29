@@ -102,7 +102,7 @@ class NewHome(unittest.TestCase):
         a,b,p=self.a,self.b,self.path
         uid=b.call("/api/join",a.call(p+"invite",{}))["uid"]
         v=a.state()
-        self.assertEqual(len(v["devices"]),24)
+        self.assertEqual(len(v["devices"]),25)
         self.assertEqual(len(v["rules"]),7)
         self.assertFalse(any(d["kind"] in ("people","camera") for d in b.state()["devices"]))
         for k in ("people","camera"):
@@ -118,7 +118,13 @@ class NewHome(unittest.TestCase):
         self.assertFalse(a.state()["reports"])
         a.call(path,{})
         self.wait(lambda v:v["reports"][0]["result"]=="完成")
-        self.assertEqual(len(a.call(p+"journal?day=2026-12-20")["events"]),4)
+        day=p+"journal?day=2026-12-20"
+        page=a.call(day)
+        self.assertEqual(len(page["events"]),4)
+        self.assertEqual(len(page["reports"]),1)
+        tail=a.call(day+"&offset=4")
+        self.assertEqual(len(tail["events"])+len(tail["reports"]),1)
+        self.assertFalse(b.call(day)["reports"])
         a.call(p+"reload",self.pack)
         v=a.state()
         self.assertFalse(v["reports"])
@@ -196,4 +202,4 @@ class NewHome(unittest.TestCase):
         self.assertTrue(all(d["issue"] for d in self.a.state()["devices"]))
         self.sim.call(gate,{"online":True})
         self.wait(lambda v:all(not d["issue"] for d in v["devices"]))
-        self.assertEqual(len(self.a.state()["devices"]),24)
+        self.assertEqual(len(self.a.state()["devices"]),25)

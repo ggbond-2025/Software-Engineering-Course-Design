@@ -6,6 +6,7 @@ export type Home = {
 }
 export type View = {
   username:string; uid:string; houseId:string|null; role:Role
+  demos:Partial<Record<string,string|null>>
   houses:{ houseId:string; name:string; city:string; count:number; role:Role }[]
   home?:Home; plan?:import("./plan/geometry").Plan|null; planRevision?:string
   rooms:Room[]; kinds:string[]

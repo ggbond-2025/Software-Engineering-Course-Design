@@ -230,7 +230,10 @@ def reload_demo(request: Request, home: str, data: Package):
         user = access(db, request, home)
         require(user["role"] == "owner" and db.one("SELECT id FROM homes WHERE id=? AND demo=1", home),
                 "仅所有者可重载演示家庭", 403)
+        demo = db.one("SELECT phase FROM demo_homes WHERE home=?", home)
         restore(db, user, data, replace=home)
+        if demo:
+            db.execute("INSERT INTO demo_homes VALUES(?,?)", (demo["phase"], home))
     return {"ok": True}
 
 
@@ -242,22 +245,22 @@ def seed_demo():
         owner = db.one("SELECT id uid,username FROM users WHERE username='admin'")
         home = restore(db, owner, data, seed=True)
         other = db.one("SELECT id FROM users WHERE username='other'")["id"]
-        second = create_home(db, other, Home(name="湖滨公寓"), True)
+        second = create_home(db, other, Home(name="湖滨公寓 6-1203"), True)
         db.execute("UPDATE users SET last_home=? WHERE username IN ('admin','member') AND last_home IS NULL", (home,))
         db.execute("UPDATE users SET last_home=? WHERE id=? AND last_home IS NULL", (second, other))
 
 
-@router.post("/demo/phase4")
-def phase4(request:Request):
-    data=Package.model_validate_json((ROOT/"examples/phase4-home.json").read_bytes())
+@router.post("/demo/{phase}")
+def open_demo(request: Request, phase: Literal["phase4", "phase5"]):
     with transaction() as db:
-        user=identity(db,request)
-        return choose(db,request,user,restore(db,user,data))
-
-
-@router.post("/demo/phase5")
-def phase5(request:Request):
-    data=Package.model_validate_json((ROOT/"examples/phase5-home.json").read_bytes())
-    with transaction() as db:
-        user=identity(db,request)
-        return choose(db,request,user,restore(db,user,data))
+        user = identity(db, request)
+        demo = db.one("SELECT home FROM demo_homes WHERE phase=?", phase)
+        if demo:
+            home = demo["home"]
+            require(db.one("SELECT 1 FROM members WHERE home=? AND uid=?", home, user["uid"]),
+                    "演示家庭已存在，请凭邀请码加入", 403)
+        else:
+            data = Package.model_validate_json((ROOT / "examples" / f"{phase}-home.json").read_bytes())
+            home = restore(db, user, data)
+            db.execute("INSERT INTO demo_homes VALUES(?,?)", (phase, home))
+        return choose(db, request, user, home)

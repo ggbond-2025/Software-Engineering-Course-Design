@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "home": {"name":"梧桐小屋","city":"杭州","zone":"Asia/Shanghai","cover":"暖阳","mode":"日常","layout":true},
+  "home": {"name":"梧桐小屋 3-201","city":"杭州","zone":"Asia/Shanghai","cover":"暖阳","mode":"日常","layout":true},
   "members":[
     {"username":"admin","role":"owner","grants":{}},
     {"username":"member","role":"member","grants":{"bed":1,"desk":0}}
