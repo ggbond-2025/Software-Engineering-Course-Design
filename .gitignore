@@ -19,6 +19,7 @@ frontend/dist/
 .env.*
 !.env.example
 /data/
+/.local-ai/
 *.log
 *.sqlite
 *.sqlite-*
@@ -47,3 +48,5 @@ Desktop.ini
 
 /examples/camera-images/*
 !/examples/camera-images/README.md
+!/examples/camera-images/Entrance.png
+!/examples/camera-images/Lounge.png

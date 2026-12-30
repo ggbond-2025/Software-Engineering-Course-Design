@@ -1,4 +1,6 @@
 import json
+import guard_state
+import scene_usage
 from datetime import date,datetime,timedelta
 from fastapi import APIRouter, Request, Query
 from accounts import access
@@ -23,12 +25,15 @@ class Draft(Input):
 def put(db,ctx,r,rid="",enabled=True):
     r.validate_for(ctx)
     state={}
-    if r.kind!="manual":
+    if r.kind=="manual":
+        state["uses"]=scene_usage.infer(r,ctx.devices)
+    else:
         # Establish the baseline with the current measurements, never synthesize an arrival.
         plan(ctx,rid,r,state)
     if rid:
         require(db.execute("UPDATE rules SET spec=?,runtime=? WHERE home=? AND id=?",
                    (r.model_dump_json(),json.dumps(state),ctx.home,rid)).rowcount,"找不到规则",404)
+        db.execute("DELETE FROM keeper_allowed WHERE rule=?",(rid,))
     else:
         rid=ident()
         db.execute("INSERT INTO rules VALUES(?,?,?,?,?)",
@@ -83,7 +88,7 @@ def operate(request:Request,home:str,rid:str,operation:str):
             if not row["enabled"]:
                 ctx=Context(db,home)
                 r.validate_for(ctx)
-                state=json.loads(row["runtime"])
+                state={} if r.kind=="guard" else json.loads(row["runtime"])
                 for k in ("gen","since","waiting","pending","cycle","guard"):
                     state.pop(k,None)
                 plan(ctx,rid,r,state)
@@ -96,28 +101,37 @@ def operate(request:Request,home:str,rid:str,operation:str):
             db.execute("UPDATE rules SET runtime=? WHERE id=?",(json.dumps(s),rid))
         else:
             require(operation=="run" and r.kind=="manual" and row["enabled"],"该项目不能手动运行")
-            view=dict(houseId=home,uid=user["uid"],role=user["role"])
-            populate_devices(db,view)
-            ctx=Context(db,home,view)
-            require(user["role"]!="member" or r.allowed(ctx.devices),"该场景包含超出你权限的操作",403)
-            r.validate_for(ctx)
-            _,ready,checks=evaluate(ctx,r)
-            run=record(ctx,rid,r,"手动运行" if ready else "条件未满足，已跳过",checks,user["username"],
-                       r.actions if ready else [],r.mode if ready else None)
+            run=run_manual(db,user,home,rid,r)
             return {"run":run}
         return {"ok":True}
+
+
+def run_manual(db,user,home,rid,r):
+    view=dict(houseId=home,uid=user["uid"],role=user["role"])
+    populate_devices(db,view)
+    ctx=Context(db,home,view)
+    require(user["role"]!="member" or r.allowed(ctx.devices),"该场景包含超出你权限的操作",403)
+    r.validate_for(ctx)
+    _,ready,checks=evaluate(ctx,r)
+    run=record(ctx,rid,r,"手动运行" if ready else "条件未满足，已跳过",checks,user["username"],
+               r.actions if ready else [],r.mode if ready else None)
+    return run
 
 
 def reports(db,home,start=0,end=1e13,offset=0,limit=80):
     rows=db.rows("""SELECT * FROM runs WHERE home=? AND stamp>=? AND stamp<?
                ORDER BY stamp DESC,id DESC LIMIT ? OFFSET ?""",home,start,end,limit,offset)
+    return hydrate_reports(db,rows)
+
+
+def hydrate_reports(db,rows):
     for row in rows:
         row.update(json.loads(row.pop("detail")))
         row["events"]=db.rows("SELECT id,device,name,action,result,stamp FROM events WHERE run=? ORDER BY id",row["id"])
         results=[e["result"] for e in row["events"]]
         row["result"]=PENDING if PENDING in results else ("请留意" if row["issues"] or
             any(v!="成功" for v in results) or any(k in row["summary"] for k in
-            ["跳过","超时","提醒","请检查","中断","暂停"]) else "完成")
+            ["跳过","超时","提醒","请检查","中断","暂停","守护异常 ·"]) else "完成")
     return rows
 
 
@@ -132,13 +146,19 @@ def populate(db,v):
         if not admin and r.kind!="manual":
             continue
         allowed=admin or r.allowed(devices)
-        status="守护中" if "guard" in s else "等待条件" if s.get("waiting") else "人工接管" if s.get("held") else "调节中" if s.get("cycle") else ""
-        if admin and s.get("guard"):
+        status=guard_state.phase(s) if r.kind=="guard" else "等待条件" if s.get("waiting") else "人工接管" if s.get("held") else "调节中" if s.get("cycle") else ""
+        if admin and status=="守护中" and s.get("guard"):
             status+=" · "+"、".join(s["guard"])
         if admin and s.get("conflict"):
             status="冲突暂停，等待温区恢复"
         v["rules"].append(dict(id=row["id"],name=r.name,enabled=bool(row["enabled"]),
+            guard=guard_state.status(s) if r.kind=="guard" and row["enabled"] else None,
             rule=r.model_dump() if allowed else None,skip=bool(s.get("skip")),status=status,due=s.get("due")))
+        if admin and r.kind=="time":
+            v["rules"][-1].update(water=s.get("water",0),lastDay=s.get("day",""))
+        if allowed and r.kind=="manual":
+            uses=s.get("uses") or scene_usage.infer(r,devices)
+            v["rules"][-1]["uses"]=list(dict.fromkeys(uses+s.get("aiUses",[])))
     v["reports"]=reports(db,home) if admin else []
     if not admin:
         # Expose only the member's own manual runs and only while all targets are still authorized.
@@ -157,12 +177,21 @@ def journal(request:Request,home:str,day:date,offset:int=Query(0,ge=0),device:st
         tz=zone(db.one("SELECT zone FROM homes WHERE id=?",home)["zone"])
         start=datetime.combine(day,datetime.min.time(),tz)
         a,b=start.timestamp(),(start+timedelta(days=1)).timestamp()
-        rows=db.rows("""SELECT e.id,e.name,e.actor,e.action,e.result,e.device,e.stamp,e.run
-            FROM events e JOIN devices d ON d.id=e.device LEFT JOIN grants g ON g.device=e.device AND g.uid=?
+        # Apply visibility before sharing one time-ordered page across both record types.
+        page=db.rows("""SELECT e.id,e.stamp,0 AS report FROM events e
+            JOIN devices d ON d.id=e.device LEFT JOIN grants g ON g.device=e.device AND g.uid=?
             LEFT JOIN runs r ON r.id=e.run WHERE e.home=? AND e.stamp>=? AND e.stamp<?
             AND (? OR (coalesce(g.level,CASE WHEN d.kind IN ('camera','people') THEN 0 ELSE 2 END)>0
             AND e.action NOT LIKE '授权 · %')) AND (?='' OR e.device=?) AND (?='' OR r.rule=?)
-            ORDER BY e.stamp DESC,e.id DESC LIMIT 41 OFFSET ?""",
-            user["uid"],home,a,b,admin,device,device,rule,rule,offset)
-        runs=reports(db,home,a,b,offset,41) if admin else []
-        return {"events":rows[:40],"reports":runs[:40],"more":max(len(rows),len(runs))>40}
+            UNION ALL
+            SELECT id,stamp,1 FROM runs WHERE ? AND home=? AND stamp>=? AND stamp<?
+            AND (?='' OR rule=?) AND (?='' OR EXISTS (SELECT 1 FROM events WHERE run=runs.id AND device=?))
+            ORDER BY stamp DESC,report DESC,id DESC LIMIT 41 OFFSET ?""",
+            user["uid"],home,a,b,admin,device,device,rule,rule,admin,home,a,b,rule,rule,device,device,offset)
+        events=[r["id"] for r in page[:40] if not r["report"]]
+        runs=[r["id"] for r in page[:40] if r["report"]]
+        rows=db.rows("""SELECT id,name,actor,action,result,device,stamp,run FROM events
+            WHERE id IN (SELECT value FROM json_each(?)) ORDER BY stamp DESC,id DESC""",json.dumps(events))
+        records=db.rows("""SELECT * FROM runs WHERE id IN (SELECT value FROM json_each(?))
+            ORDER BY stamp DESC,id DESC""",json.dumps(runs))
+        return {"events":rows,"reports":hydrate_reports(db,records),"more":len(page)>40}

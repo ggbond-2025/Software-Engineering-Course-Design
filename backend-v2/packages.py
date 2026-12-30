@@ -1,4 +1,5 @@
 """Portable household snapshots. No local identities or secrets are trusted."""
+import floors
 from automation import put
 from engine import Context
 from rules import Rule
@@ -61,7 +62,7 @@ class Climate(Input):
 
 
 class World(Input):
-    stamp: float=Field(ge=0,le=4133980800)
+    stamp: Annotated[float, Field(ge=0,le=4133980800)] | Literal["now"]
     speed: Literal[0,1,10,60,360]
     outdoor: float=Field(ge=-60,le=60)
     humidity: float=Field(ge=0,le=100)
@@ -77,7 +78,8 @@ class SavedRule(Input):
 
 class Package(Input):
     rules: list[SavedRule]=[]
-    version: Literal[1,2]
+    version: Literal[1,2,3]
+    plan: floors.Plan | None = None
     simulation: World | None=None
     home: Home
     rooms: list[Location]
@@ -110,7 +112,8 @@ def export(db, home):
         world["climate"]=db.rows("SELECT c.* FROM climate c JOIN rooms r ON r.id=c.room WHERE r.home=?",home)
     rules=[SavedRule(rule=Rule.model_validate_json(r["spec"]),enabled=bool(r["enabled"]))
            for r in db.rows("SELECT * FROM rules WHERE home=?",home)]
-    return Package(version=2,rules=rules,simulation=world, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
+    _,plan=floors.read(db,home)
+    return Package(version=3 if plan else 2,plan=plan,rules=rules,simulation=world, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
 
 
 def restore(db, user, data, replace=None, seed=False):
@@ -129,8 +132,9 @@ def restore(db, user, data, replace=None, seed=False):
     if data.simulation:
         setup(db)
         w=data.simulation
-        db.execute("UPDATE simulation SET stamp=?,speed=?,outdoor=?,humidity=?,weather=?,people=? WHERE home=?",
-                   (w.stamp,w.speed,w.outdoor,w.humidity,w.weather,w.people,home))
+        # Presets use the wall time captured by setup. Exported snapshots keep their saved instant.
+        db.execute("UPDATE simulation SET stamp=coalesce(?,wall),speed=?,outdoor=?,humidity=?,weather=?,people=? WHERE home=?",
+                   (None if w.stamp=="now" else w.stamp,w.speed,w.outdoor,w.humidity,w.weather,w.people,home))
         for item in w.climate:
             require(item.room in rooms and item.room not in ("whole","unassigned"),"环境引用有误")
             db.execute("UPDATE climate SET air=?,humidity=? WHERE room=?", (item.air,item.humidity,rooms[item.room]))
@@ -161,6 +165,13 @@ def restore(db, user, data, replace=None, seed=False):
         db.execute("INSERT INTO devices VALUES(?,?,?,?,?,?,0,?,?,?)",
                    (devices[d.id],home,hid,d.name,rooms[d.room],d.source,ident(),d.kind,d.image))
     require(sum(m.role == "owner" for m in data.members) == 1, "家庭必须恰有一位所有者")
+    if data.plan:
+        plan=data.plan.model_copy(deep=True)
+        for obj in plan.items:
+            if obj.device:
+                require(obj.device in devices,"户型引用的设备不存在")
+                obj.device=devices[obj.device]
+        floors.write(db,home,plan)
     if data.rules:
         refs={**rooms,**devices,"home":"home"}
         require(len(refs)==len(rooms)+len(devices)+1,"设备和房间编号冲突")
@@ -220,7 +231,10 @@ def reload_demo(request: Request, home: str, data: Package):
         user = access(db, request, home)
         require(user["role"] == "owner" and db.one("SELECT id FROM homes WHERE id=? AND demo=1", home),
                 "仅所有者可重载演示家庭", 403)
+        demo = db.one("SELECT phase FROM demo_homes WHERE home=?", home)
         restore(db, user, data, replace=home)
+        if demo:
+            db.execute("INSERT INTO demo_homes VALUES(?,?)", (demo["phase"], home))
     return {"ok": True}
 
 
@@ -232,14 +246,22 @@ def seed_demo():
         owner = db.one("SELECT id uid,username FROM users WHERE username='admin'")
         home = restore(db, owner, data, seed=True)
         other = db.one("SELECT id FROM users WHERE username='other'")["id"]
-        second = create_home(db, other, Home(name="湖滨公寓"), True)
+        second = create_home(db, other, Home(name="湖滨公寓 6-1203"), True)
         db.execute("UPDATE users SET last_home=? WHERE username IN ('admin','member') AND last_home IS NULL", (home,))
         db.execute("UPDATE users SET last_home=? WHERE id=? AND last_home IS NULL", (second, other))
 
 
-@router.post("/demo/phase4")
-def phase4(request:Request):
-    data=Package.model_validate_json((ROOT/"examples/phase4-home.json").read_bytes())
+@router.post("/demo/{phase}")
+def open_demo(request: Request, phase: Literal["phase4", "phase5"]):
     with transaction() as db:
-        user=identity(db,request)
-        return choose(db,request,user,restore(db,user,data))
+        user = identity(db, request)
+        demo = db.one("SELECT home FROM demo_homes WHERE phase=?", phase)
+        if demo:
+            home = demo["home"]
+            require(db.one("SELECT 1 FROM members WHERE home=? AND uid=?", home, user["uid"]),
+                    "演示家庭已存在，请凭邀请码加入", 403)
+        else:
+            data = Package.model_validate_json((ROOT / "examples" / f"{phase}-home.json").read_bytes())
+            home = restore(db, user, data)
+            db.execute("INSERT INTO demo_homes VALUES(?,?)", (phase, home))
+        return choose(db, request, user, home)

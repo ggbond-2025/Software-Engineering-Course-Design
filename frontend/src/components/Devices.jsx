@@ -440,6 +440,7 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
     [copies, setCopies] = useState([]);
   const [archived, setArchived] = useState(null);
   const [sceneEditor, setSceneEditor] = useState(null);
+  const [addingExamples, setAddingExamples] = useState(false);
   const [selected, select] = useState(focusedDevice ?? null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
@@ -519,6 +520,20 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
   async function sync() {
     const r = await call("house/gateway/sync", "POST");
     setNotice(r.synced ? "已同步本次清单" : "清单待同步");
+  }
+  async function addExamples() {
+    if (addingExamples) return;
+    setAddingExamples(true);
+    try {
+      await act(async () => {
+        const { added, existing, unavailable } = await call("house/scene-examples", "POST");
+        setNotice([
+          added.length > 0 && `已添加 ${added.length} 个示例场景，点击名称可预览动作。`,
+          existing.length > 0 && `已保留 ${existing.length} 个同名场景。`,
+          unavailable.length > 0 && `未添加「${unavailable.join("」「")}」，请检查参考户型中的设备是否已布放、启用并接入。`,
+        ].filter(Boolean).join(" "));
+      });
+    } finally { setAddingExamples(false); }
   }
   async function openScene(id) {
     setError("");
@@ -732,10 +747,14 @@ export function Equipment({ info, devices, onChange, registry, rooms = [], pendi
               edit={manage ? () => openScene(scene.id) : undefined} />
           ))}
         </div>
-        {manage && (
-          <button className="scene-new" onClick={() => setSceneEditor({})}
-            disabled={!availableDevices.some((device) => device.enabled && Object.values(device.capabilities).some((cap) => cap.access === "readWrite"))}>新建场景</button>
-        )}
+        {manage && <>
+          <div className="house-actions">
+            <button onClick={() => setSceneEditor({})}
+              disabled={!availableDevices.some((device) => device.enabled && Object.values(device.capabilities).some((cap) => cap.access === "readWrite"))}>新建场景</button>
+            <button disabled={addingExamples} onClick={addExamples}>{addingExamples ? "正在添加…" : "添加示例场景"}</button>
+          </div>
+          <p className="service-meta">示例使用参考户型中的设备，保留同名场景。添加后需手动运行。回家温控需先在网关上报客厅的室内外温度和湿度。</p>
+        </>}
         {sceneEditor && <SceneForm scene={sceneEditor} devices={devices} rooms={rooms} registry={registry}
           save={saveScene} close={() => setSceneEditor(null)} />}
       </section>}

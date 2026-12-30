@@ -5,6 +5,7 @@ from datetime import datetime
 from time import time
 
 import devices
+import guard_state
 from catalog import describe
 from db import ident
 from environment import clock, zone
@@ -19,6 +20,10 @@ class Context:
             view=dict(houseId=home,role="owner",uid="")
             devices.populate(db,view)
         self.devices={d["id"]:d for d in view["devices"]}
+        self.watching = bool(db.one("SELECT 1 FROM keeper_watch WHERE home=?", home))
+        at_home = bool(db.one("SELECT 1 FROM keeper_members WHERE home=? AND presence='在家'", home))
+        people = next((d["values"].get("people") for d in self.devices.values() if d["kind"]=="people"), None)
+        self.disputed = guard_state.conflict(people, self.watching, at_home)
         self.rooms={r["id"]:r["name"] for r in db.rows("SELECT * FROM rooms WHERE home=?",home)}
         self.env=view["environment"]
         c=clock(db,home)
@@ -142,15 +147,25 @@ def initialize(ctx,r,s):
 
 def plan(ctx,rid,r,s):
     now=ctx.now
+    initializing="gen" not in s
     jumped=s.get("gen")!=ctx.gen
     if jumped:
-        for k in ("since","waiting","prev","event","active","held","heldReport","guard","seen"):
+        for k in ("since","waiting","prev","event","active","held","heldReport","seen"):
             s.pop(k,None)
         initialize(ctx,r,s)
     event,ready,checks=evaluate(ctx,r)
+    if r.kind!="guard" and ctx.disputed and any(c.key=="people" for c in r.operands()):
+        s.pop("waiting",None)
+        s.pop("since",None)
+        if r.kind=="time":
+            due(ctx,r,s)
+        return
     prev=s.get("prev")
     edge=s.get("event") is False and event is True
-    s.update(prev=ready,event=event)
+    s["prev"]=ready
+    # Retain the last known edge through outages so an actual return is still seen.
+    if event is not None or r.kind!="event" or r.trigger.key!="people":
+        s["event"]=event
     active=event if r.trigger else ready
     if r.kind=="comfort" and r.takeover=="clear":
         temp=ctx.read(r.sensor,"air")
@@ -197,13 +212,13 @@ def plan(ctx,rid,r,s):
         if r.hold:
             checks.append(f"已持续 {r.hold} 秒")
     elif r.kind=="guard":
-        if not event:
-            s.pop("since",None)
-            if "guard" in s:
-                record(ctx,rid,r,"守护结束 · 已有人回家" if event is False else "守护中断 · 人数未知",checks)
-                s.pop("guard")
+        guard_state.restore_legacy(ctx.db,rid,s)
+        change=guard_state.transition(s,event,ctx.disputed,now,time())
+        if change and not initializing:
+            record(ctx,rid,r,change,checks)
+        if ctx.disputed or event is not True:
             return
-        if now-s.setdefault("since",now)<180:
+        if "guard" not in s and now-s["since"]<guard_state.CONFIRM_SECONDS:
             return
         issues=ctx.alerts()
         if "guard" in s:
@@ -211,9 +226,15 @@ def plan(ctx,rid,r,s):
                 s["guard"]=issues
                 record(ctx,rid,r,"守护提醒" if issues else "守护异常已解除",checks+issues)
             return
-        s["guard"]=issues
+        s.update(guard=issues,startedAt=now)
+        s.pop("endedAt",None)
+        if ctx.watching:
+            retained={row["device"] for row in ctx.db.rows("SELECT device,event FROM keeper_keep WHERE home=?",ctx.home)
+                      if row["device"] in ctx.devices and row["event"]==(ctx.devices[row["device"]]["last"] or {}).get("id",0)}
+            actions=[a for a in actions if a.device not in retained]
+        targets={a.device for a in actions}
         kept=[d["name"] for d in ctx.devices.values()
-              if "power" in d["keys"] and d["id"] not in r.targets()]
+              if "power" in d["keys"] and d["id"] not in targets]
         checks+=["全屋连续 3 分钟无人",*issues,"门锁仅检查，不操作"]
         if kept:
             checks.append("保留设备 · "+"、".join(kept))
@@ -291,7 +312,11 @@ def tick(ctx):
                 s["retry"]=time()+28
             s.pop("pending")
         job=plan(ctx,rid,r,s)
-        if job:
+        if ctx.watching and r.kind in ("time","event","when") and (job or "waiting" in s) and not ctx.db.one(
+                "SELECT 1 FROM keeper_allowed WHERE rule=?", rid):
+            s.pop("waiting",None)
+            record(ctx,rid,r,"离家巡检 · 已跳过本轮",["未列入离家期间允许执行的规则，归家不补发"])
+        elif job:
             jobs.append(job)
         states.append((rid,s,row["runtime"]))
     dispatch(ctx,jobs)

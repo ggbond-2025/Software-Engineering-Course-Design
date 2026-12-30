@@ -31,11 +31,17 @@ def advance(db):
     wall=time()
     for c in db.rows("SELECT * FROM simulation"):
         delta=wall-c["wall"]
-        if delta < .45:
+        # Real-time clocks share a single timestamp with the gateway. Offsets set
+        # by the simulator, accelerated clocks and paused clocks remain independent.
+        realtime = c["speed"] == 1 and c["stamp"] == c["wall"]
+        resync = realtime and (delta >= 5 or delta < 0)
+        if delta < .45 and not resync:
             continue
-        dt=delta*c["speed"] if delta<5 else 0
-        stamp=c["stamp"]+dt
-        db.execute("UPDATE simulation SET stamp=?,wall=? WHERE home=?", (stamp,wall,c["home"]))
+        dt=delta*c["speed"] if 0 <= delta < 5 else 0
+        stamp=wall if realtime else c["stamp"]+dt
+        # A gap is a time jump, not an interval of missed commands to replay.
+        db.execute("UPDATE simulation SET stamp=?,wall=?,generation=generation+? WHERE home=?",
+                   (stamp,wall,int(resync),c["home"]))
         rows=db.rows("""SELECT d.id,d.room,d.kind,d.hardware,l.state,l.fault,g.online
              FROM devices d JOIN hardware l ON d.hardware=l.id JOIN gateways g ON l.gateway=g.id
              WHERE d.home=? AND d.removed=0""",c["home"])

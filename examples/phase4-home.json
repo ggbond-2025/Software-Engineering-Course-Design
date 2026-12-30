@@ -1,7 +1,7 @@
 {
   "version": 2,
   "home": {
-    "name": "晴川里",
+    "name": "晴川里 11-402",
     "city": "杭州",
     "mode": "日常",
     "cover": "暖阳",
@@ -140,7 +140,17 @@
       "kind": "camera",
       "room": "hall",
       "source": "直接创建",
+      "image": "Entrance.png",
       "hardware": "hcamera"
+    },
+    {
+      "id": "loungeCam",
+      "name": "客厅摄像头",
+      "kind": "camera",
+      "room": "living",
+      "source": "直接创建",
+      "image": "Lounge.png",
+      "hardware": "hloungeCam"
     },
     {
       "id": "robotVacuum",
@@ -327,6 +337,13 @@
         "state": {}
       },
       {
+        "id": "hloungeCam",
+        "name": "客厅摄像头",
+        "kind": "camera",
+        "fault": "正常",
+        "state": {}
+      },
+      {
         "id": "hrobotVacuum",
         "name": "智能扫地机器人",
         "kind": "robotVacuum",
@@ -414,7 +431,7 @@
     }
   ],
   "simulation": {
-    "stamp": 1797762600.0,
+    "stamp": "now",
     "speed": 1,
     "people": 0,
     "outdoor": 29,

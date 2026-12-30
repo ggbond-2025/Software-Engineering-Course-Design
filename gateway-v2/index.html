@@ -4,115 +4,405 @@
 <title>栖居 · 模拟控制台</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0 auto;max-width:970px;padding:5vw 4vw;background:#f7f5f0;color:#353028;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
-h1,h2,p{margin:0} h1{font-size:28px;letter-spacing:-1px}h2{font-size:19px}small,p,label{color:#706554;font-size:14px}
-header,section,article,form,.row{display:flex;align-items:center;gap:14px;justify-content:space-between;flex-wrap:wrap}
-section{align-items:stretch;background:white;border-radius:24px;margin-top:22px;padding:25px;box-shadow:0 4px 14px #6844240a}
-section>*{width:100%}article,form{padding-top:16px;border-top:1px solid #eeeae2}
-article div,input[type=text]{flex:1;min-width:120px;overflow-wrap:anywhere}
-button,select,input{border:0;font:inherit;padding:10px 14px;border-radius:13px;background:#f4f1eb;color:#524733;cursor:pointer;accent-color:#ad5525}
-button:hover{filter:brightness(.95)}input{cursor:text}input[type=range]{cursor:pointer;display:block;width:128px;padding:0}
-.primary{background:#98471c;color:white}.on{background:#ffecbc;color:#734600}.danger{color:#a83222;background:#fff2ec}
-b{font-size:17px}strong{color:#985118;letter-spacing:2px;user-select:all}
-#message{margin-top:12px;color:#a83222}
+:root{--ink:#322e27;--muted:#796f61;--accent:#a64b1d;--line:#ede8df;--cream:#f7f5f0}
+body{margin:auto;max-width:1024px;padding:clamp(32px,6vw,60px) clamp(20px,6vw,64px) 72px;background:var(--cream);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+h1,p{margin:0}h1{font-size:27px;letter-spacing:-.5px}
+small,p,label{color:var(--muted);font-size:14px}
+header,.row,form,.line,.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+section,details{background:white;border-radius:20px;margin-top:16px;padding:20px 24px;box-shadow:0 3px 14px #68442408}
+summary{display:flex;align-items:center;gap:12px;cursor:pointer;user-select:none;font-size:19px;font-weight:680}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"";width:8px;height:8px;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .2s}
+details[open] summary:before{transform:rotate(45deg)}
+summary span{flex:1;display:flex;gap:3px 12px;align-items:center;flex-wrap:wrap}
+summary small{font-weight:400;font-size:13px}
+summary button{font-size:14px;font-weight:550;padding:7px 12px}
+@media(prefers-reduced-motion:no-preference){
+ details::details-content{overflow:clip;block-size:0;opacity:0;transition:block-size .24s ease,opacity .2s,content-visibility .24s allow-discrete;interpolate-size:allow-keywords}
+ details[open]::details-content{block-size:auto;opacity:1}
+ button{transition:background .16s,box-shadow .16s,transform .16s}
+ button:active{transform:scale(.97)}
+}
+article,form,.divider{padding-top:16px;margin-top:16px;border-top:1px solid var(--line)}
+button,select,input,.wheel{border:0;font:inherit;padding:9px 12px;border-radius:11px;background:var(--cream);color:var(--ink);cursor:pointer;accent-color:var(--accent);max-width:100%;min-width:0}
+button:hover,select:hover,.wheel:hover{background:#f2ede4}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input{cursor:text}form input{flex:1;min-width:120px}
+#home{background:white;color:var(--accent);font-weight:650;font-size:18px;min-width:min(240px,100%);padding:12px 16px}
+.on,[aria-checked=true]{background:#fff0dc!important;color:#934009;box-shadow:inset 0 0 0 1px #efc28d}
+.danger{color:#a83222;background:#fff4ef}
+b{font-size:16px;overflow-wrap:anywhere}strong{color:#985118;user-select:all}
+#message:not(:empty){position:sticky;top:6px;z-index:2;background:#ffebe4;padding:10px;color:#a83222;border-radius:10px}
+#clock{font-size:clamp(20px,3.1vw,23px);font-weight:650;background:none;padding:0;display:block}
+.meter,.weather-row{display:grid;grid-template-columns:76px minmax(0,1fr) 82px;align-items:center;gap:14px;margin:14px 0;font-size:15px;font-weight:550}
+.weather-row{grid-template-columns:76px 1fr;padding-top:20px;margin-top:20px;border-top:1px solid var(--line)}
+.weather{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.weather button{display:flex;align-items:center;justify-content:center;gap:7px;height:62px;padding:0;font-size:14px}
+.weather svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:#63798a}
+.weather button:nth-child(-n+2) svg{color:#de8b13}
+.weather button:nth-child(n+4) svg{color:#2689c8}
+section>.meter:last-child{margin-bottom:0}
+.room b,article b{font-size:17px;font-weight:650}
+.room .meter{font-size:14px;font-weight:450;color:var(--muted);margin:8px 0 0}
+.track{position:relative;display:flex;align-items:center;height:36px}
+.track:after{content:"";position:absolute;left:13px;right:13px;bottom:1px;height:4px;background:linear-gradient(to right,#cbbfb0 1px,transparent 1px) 0 0/var(--step) 100%;border-right:1px solid #cbbfb0;pointer-events:none}
+input[type=range]{width:100%;padding:0;margin:0;cursor:pointer;background:none}
+.temperature{--ramp:linear-gradient(90deg,#719af2,#d4e5ff 20%,white 40%,#fff1ac 60%,#ffa447 80%,#fc5933)}
+.room .temperature{--ramp:linear-gradient(90deg,#719af2 30%,#d4e5ff 40%,white 50%,#fff1ac 60%,#ffa447 70%,#fc5933 80%)}
+.humidity{--ramp:linear-gradient(90deg,#fff,#c3efef,#3fbacb)}
+.track input[type=range]{appearance:none;height:10px;border-radius:8px;background:var(--ramp,#eeeae3);box-shadow:inset 0 0 0 1px #324e691c}
+.track input::-webkit-slider-thumb{appearance:none;box-sizing:border-box;width:26px;height:16px;border:2px solid #41454a;background:#fff;box-shadow:0 1px 3px #18232e30;border-radius:999px}
+.track input::-moz-range-thumb{appearance:none;box-sizing:border-box;width:26px;height:16px;border:2px solid #41454a;background:#fff;box-shadow:0 1px 3px #18232e30;border-radius:999px}
+.number{display:flex;align-items:center;background:var(--cream);border-radius:10px;padding-right:8px;color:var(--muted);font-size:13px}
+.number input{width:100%;padding:7px 5px;text-align:right;font-size:17px;font-weight:650;background:none}
+.room{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+.room b{grid-column:1/-1}.room .meter{grid-template-columns:36px 1fr 82px}
+.controls{margin-top:12px}
+.wheel{display:inline-flex;align-items:center;gap:9px;cursor:ns-resize;touch-action:none;user-select:none;padding:6px 12px;color:var(--muted);font-size:13px}
+.wheel:active{background:#fff0dc}
+.reel{height:34px;overflow:hidden;min-width:2ch;text-align:center;font-size:23px;font-weight:700;color:var(--accent);line-height:34px}
+.room.summary{
+ display:grid;grid-template-columns:minmax(0,1fr) repeat(2,min(39%,168px));
+ gap:clamp(5px,1.5vw,12px);align-items:center;white-space:nowrap;margin-top:12px;padding-top:12px
+}
+.room.summary b{grid-column:auto;overflow:hidden;text-overflow:ellipsis;font-size:clamp(15px,3.6vw,17px)}
+.room .wheel{justify-content:space-between;gap:clamp(2px,0.6vw,4px);padding:6px clamp(4px,calc(3vw - 6px),12px);font-size:clamp(12px,2.8vw,13px)}
+.room .reel{color:#41454a;font-size:clamp(14px,calc(4vw + 1px),23px)}
+.room .wheel:after{width:clamp(0px,calc(16vw - 68px),14px);overflow:hidden;text-align:right}
+.wheel:after{content:"↕";font-size:16px}
+.filters{margin-top:14px;gap:6px}.filters button{padding:6px 11px;font-size:14px;font-weight:500}
+@media(max-width:740px){
+ .weather-row{grid-template-columns:64px 1fr;gap:8px}
+ .weather button{flex-direction:column;gap:4px;padding:0}
+ .weather{gap:5px}
+
+ section,details{padding:20px clamp(16px,4vw,24px)}
+ .room{display:block}.meter{gap:8px;grid-template-columns:64px 1fr 74px}
+ .line,.controls{gap:8px}
+}
+@media(max-width:480px){
+ header select{width:100%}
+ .weather-row{grid-template-columns:40px 1fr}
+ .weather button{font-size:12px}
+ .weather svg{width:21px;height:21px}
+ summary{gap:9px;font-size:17px}
+ summary small{font-size:12px}
+ summary:has(button) small{width:100%}
+ summary button{font-size:13px;padding:8px}
+}
 </style>
-<header><div><small>栖居　/　本机演示</small><h1>家庭模拟控制台</h1></div><button class="primary" id="new">创建模拟网关</button></header>
-<p>在这里拨动墙壁开关或模拟故障，观察家庭 App 中的变化。</p>
-<div id="message" role="status"></div><main></main>
+<!-- Lucide icons, see LICENSE-lucide -->
+<svg style="display:none" aria-hidden="true">
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+<symbol id="cloud-sun" viewBox="0 0 24 24"><path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6"/></symbol>
+<symbol id="cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/></symbol>
+<symbol id="cloud-rain" viewBox="0 0 24 24"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/></symbol>
+<symbol id="snowflake" viewBox="0 0 24 24"><path d="m10 20-1.25-2.5L6 18"/><path d="M10 4 8.75 6.5 6 6"/><path d="m14 20 1.25-2.5L18 18"/><path d="m14 4 1.25 2.5L18 6"/><path d="m17 21-3-6h-4"/><path d="m17 3-3 6 1.5 3"/><path d="M2 12h6.5L10 9"/><path d="m20 10-1.5 2 1.5 2"/><path d="M22 12h-6.5L14 15"/><path d="m4 10 1.5 2L4 14"/><path d="m7 21 3-6-1.5-3"/><path d="m7 3 3 6h4"/></symbol>
+</svg>
+<header><div><small>栖居　/　本机演示</small><h1>家庭模拟控制台</h1></div><select id="home" aria-label="选择小屋"></select></header>
+<div id="message" role="status"></div>
+<main></main>
+<div class="row divider"><small>模拟网关仅供本机演示</small><button id="new">创建模拟网关</button></div>
 <script>
-const main=document.querySelector('main'),message=document.querySelector('#message')
-let previous='',seq=0
+const main=document.querySelector('main'),message=document.querySelector('#message'),picker=document.querySelector('#home')
+const drafts={},filters=new Map(),expanded=new Map()
+let selected=location.hash.slice(1)||localStorage.getItem('sim-home'),world,previous='',seq=0,dragging=false,pending=0
 async function call(path,data){
  const res=await fetch(path,{method:data?'POST':'GET',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
  const json=await res.json()
- if(!res.ok)throw Error(json.message)
+ if(!res.ok)throw Error(json.message||'请检查输入值')
  return json
 }
-async function act(path,data={}){
- try{await call(path,data);message.textContent='';await refresh(true)}catch(e){message.textContent=e.message}
+async function act(path,data={},done){
+ pending++
+ try{const result=await call(path,data);message.textContent='';done?.(result)}
+ catch(e){message.textContent=e.message}
+ finally{pending--;refresh()}
 }
-document.getElementById('new').onclick=()=>act('/gateways')
+function choose(id){
+ selected=id
+ localStorage.setItem('sim-home',id)
+ previous=''
+}
+window.addEventListener('hashchange',()=>{
+ if(world&&location.hash){choose(location.hash.slice(1));render(world)}
+})
+picker.onchange=()=>{choose(picker.value);picker.blur();render(world)}
+document.querySelector('#new').onclick=()=>act('/gateways',{},g=>choose('gateway:'+g.id))
 function el(tag,text='',cls=''){
  const e=document.createElement(tag);e.textContent=text;e.className=cls;return e
 }
 function button(text,handler,cls=''){
  const e=el('button',text,cls);e.type='button';e.onclick=handler;return e
 }
-function field(name,v,options,save,min,max,step=1){
- const group=el('label',name+' ')
- const input=el(options?'select':'input')
- if(options)for(const option of options)input.add(new Option(option,option))
- else if(typeof v==='number'){input.type='number';input.min=min;input.max=max;input.step=step;input.style.width='88px'}
- else input.type='datetime-local'
+function select(name,v,options,save){
+ const group=el('label',name+' '),input=el('select')
+ for(const option of options)input.add(new Option(option,option))
  input.value=v
- input.onchange=()=>{
-   if(!input.reportValidity()||!input.value)return
-   save(typeof v==='number'?+input.value:input.value)
- }
+ input.onchange=()=>{save(typeof v==='number'?+input.value:input.value);input.blur()}
  group.append(input);return group
+}
+function panel(id,title,count){
+ const box=el('details'),head=el('summary'),caption=el('span',title)
+ caption.append(el('small',count))
+ head.append(caption)
+ box.append(head)
+ box.open=expanded.get(id)??false
+ box.ontoggle=()=>{if(box.isConnected)expanded.set(id,box.open)}
+ return box
+}
+function filterTabs(id,options,list,draw){
+ const tabs=el('div','','line filters')
+ function chooseFilter(key,animate=false){
+  filters.set(id,key)
+  for(const [i,b] of [...tabs.children].entries()){
+   const selected=options[i][0]===key
+   b.classList.toggle('on',selected)
+   b.setAttribute('aria-pressed',selected)
+  }
+  draw(key)
+  if(animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+   list.animate([{opacity:.35,transform:'translateY(5px)'},{opacity:1,transform:'none'}],180)
+ }
+ for(const [key,label] of options)tabs.append(button(label,()=>chooseFilter(key,true)))
+ const active=filters.get(id)
+ chooseFilter(options.some(([key])=>key===active)?active:'all')
+ return tabs
+}
+function meter(name,value,unit,min,max,step,save){
+ const row=el('div','','meter'),track=el('div','','track'),range=el('input')
+ const number=el('div','','number'),input=el('input')
+ const initial=+value.toFixed(1)
+ Object.assign(range,{type:'range',min,max,step,value:initial})
+ range.setAttribute('aria-label',name+'滑条')
+ if(unit==='℃')track.classList.add('temperature')
+ if(unit==='%')track.classList.add('humidity')
+ track.style.setProperty('--step',100*step/(max-min)+'%')
+ track.append(range)
+ input.inputMode='decimal'
+ input.setAttribute('aria-label',name)
+ input.value=initial
+ range.oninput=()=>{input.value=range.value}
+ range.onchange=()=>{save(+range.value);range.blur()}
+ input.onfocus=()=>input.select()
+ input.onkeydown=e=>{
+  if(e.key==='Escape')input.value=initial
+  if(['Escape','Enter'].includes(e.key))input.blur()
+ }
+ input.onchange=()=>{
+  const n=Number(input.value)
+  if(!input.value.trim()||!Number.isFinite(n)){
+   input.value=initial
+   return
+  }
+  const next=Math.max(min,Math.min(max,+n.toFixed(unit==='人'?0:1)))
+  range.value=input.value=next
+  if(next!==initial)save(next)
+ }
+ number.append(input,unit)
+ row.append(el('span',name),track,number)
+ return row
 }
 function climate(h){
  const section=el('section'),row=el('div','','row'),path='/environment/'+h.home
+ section.id=h.home
  const change=k=>v=>act(path,{[k]:v})
- row.append(el('h2',h.name+' · 模拟环境'),el('small',h.zone+' · '+h.local.replace('T',' ')+' · '+(h.speed?h.speed+'×':'暂停')))
- const clock=el('div','','row')
- clock.append(field('跳到',h.local,null,change('local')),field('倍速',h.speed,[0,1,10,60,360],change('speed')),button('恢复真实时间',()=>act(path,{local:'now',speed:1})))
- const ambient=el('div','','row')
- ambient.append(field('天气',h.weather,['晴','多云','阴','雨','雪'],change('weather')),field('室外 ℃',h.outdoor,null,change('outdoor'),-60,60,.1),field('湿度 %',h.humidity,null,change('humidity'),0,100,.1),field('全屋人数',h.people,null,change('people'),0,100))
- section.append(row,clock,ambient)
- for(const r of h.rooms){
-  const item=el('article'),edit=k=>v=>act('/climate/'+r.room,{[k]:v})
-  item.append(el('b',r.name),field('温度 ℃',+r.air.toFixed(1),null,edit('air'),-40,60,.1),field('湿度 %',+r.humidity.toFixed(1),null,edit('humidity'),0,100,.1))
-  section.append(item)
+ const time=el('label','当前时间 · '+h.zone),clock=el('input')
+ Object.assign(clock,{type:'datetime-local',id:'clock',value:h.local})
+ clock.onchange=()=>{if(clock.value&&clock.reportValidity())change('local')(clock.value)}
+ time.append(clock)
+ const speed=select('时间流逝',h.speed,[0,1,10,60,360],change('speed'))
+ for(const o of speed.querySelector('select').options)o.textContent=+o.value?o.value+'×':'暂停'
+ row.append(time,speed,button('恢复真实时间',()=>act(path,{local:'now',speed:1})))
+ const weather=el('div','','weather')
+ weather.setAttribute('role','radiogroup')
+ weather.setAttribute('aria-label','天气')
+ for(const [name,icon] of Object.entries({晴:'sun',多云:'cloud-sun',阴:'cloud',雨:'cloud-rain',雪:'snowflake'})){
+  const b=button(name,()=>change('weather')(name))
+  b.insertAdjacentHTML('afterbegin','<svg aria-hidden="true"><use href="#'+icon+'"/></svg>')
+  b.setAttribute('role','radio')
+  b.setAttribute('aria-checked',name===h.weather)
+  weather.append(b)
  }
- return section
+ const weatherRow=el('div','','weather-row')
+ weatherRow.append(el('span','天气'),weather)
+ section.append(row,weatherRow,
+  meter('室外温度',h.outdoor,'℃',-10,40,1,change('outdoor')),
+  meter('室外湿度',h.humidity,'%',0,100,5,change('humidity')),
+  meter('全屋人数',h.people,'人',0,5,1,change('people')))
+ const rooms=panel(h.home,'房间数据',h.rooms.length+' 个房间')
+ const list=el('div')
+ const tabs=filterTabs(h.home,[['all','全部'],...h.rooms.map(r=>[r.room,r.name])],list,key=>{
+  list.replaceChildren(...h.rooms.filter(r=>key==='all'||r.room===key).map(r=>{
+  const item=el('article','','room'),edit=k=>v=>act('/climate/'+r.room,{[k]:v})
+  if(key==='all'){
+   item.classList.add('summary')
+   item.title=r.name
+   item.dataset.device=r.room
+   item.append(el('b',r.name),
+    wheel('温度',r.air,'℃',-40,60,1,edit('air'),temperatureColor),
+    wheel('湿度',r.humidity,'%',0,100,1,edit('humidity')))
+  }else item.append(el('b',r.name),meter('温度',r.air,'℃',-40,60,2,edit('air')),meter('湿度',r.humidity,'%',0,100,5,edit('humidity')))
+  return item
+  }))
+ })
+ if(h.rooms.length)rooms.append(tabs,list)
+ if(!h.rooms.length)rooms.append(el('p','请先在家庭应用中添加房间。'))
+ return [section,rooms]
 }
-function card(g,data){
- const section=el('section'),path='/gateways/'+g.id
- const head=el('div','','row')
- head.append(el('h2',g.name||'未绑定网关'),el('small','网关 '+g.id.slice(0,6)+(g.online?' · 在线':' · 断开')),el('strong',g.code?'配对码 '+g.code:''),button(g.online?'断开网关':'恢复网关',()=>act(path,{online:!g.online})))
- section.append(head)
- for(const l of data.lights.filter(l=>l.gateway===g.id)){
-  const a=el('article'),url='/lights/'+l.id,s=JSON.parse(l.state),title=el('div')
-  title.append(el('b',l.name),el('p',l.alias?'已接入 · '+l.alias:'待接入'))
-  a.append(title)
-  for(const k of data.catalog[l.kind].keys){
-   const v=s[k],c=data.caps[k],edit=x=>act(url,{[k]:x})
-   if(k==='people'||c.mode==='read')continue
-   if(c.mode==='action')a.append(button(c.name,()=>edit(true)))
-   else if(typeof v==='boolean')a.append(button(k==='power'?(l.kind==='lamp'||'brightness' in s?(v?'已开 · 关灯':'已关 · 开灯'):(v?'已开 · 关闭':'已关 · 打开')):c.name+(v?' · 是':' · 否'),()=>edit(!v),v?'on':''))
-   else if(k==='air'||k==='humidity')a.append(field(c.name+'偏差',+(v-c.default).toFixed(1),null,x=>edit(+(x+c.default).toFixed(1)),-30,30,.1))
-   else a.append(field(c.name+c.unit,v,c.options,edit,c.min,c.max))
-  }
-  a.append(field('设备故障',l.fault,['正常','离线','拒绝','无响应'],v=>act(url+'/fault',{fault:v})),button('删除',()=>{if(confirm('删除后已绑定的设备将失联。'))act(url+'/remove')},'danger'))
-  section.append(a)
+// A short drag advances one step at a time. Large ranges accelerate farther out.
+function temperatureColor(t){
+ return t<10?'#365eb2':t<18?'#38779a':t<24?'#545867':t<28?'#99651c':t<32?'#bf5619':'#c43f29'
+}
+function wheel(name,value,unit,min,max,step,save,color){
+ const control=el('div',name,'wheel'),reel=el('span','','reel'),digits=el('div')
+ control.tabIndex=0
+ control.setAttribute('role','spinbutton')
+ control.setAttribute('aria-label',name)
+ control.setAttribute('aria-valuemin',min)
+ control.setAttribute('aria-valuemax',max)
+ control.title='按住向下拖动增加，向上拖动减少，也可使用方向键'
+ reel.append(digits)
+ control.append(reel,unit)
+ let current=value,start,origin
+ function show(next){
+  next=Math.max(min,Math.min(max,+next.toFixed(1)))
+  if(next===current&&digits.textContent)return
+  const direction=Math.sign(next-current)
+  current=next
+  control.setAttribute('aria-valuenow',current)
+  if(color)digits.style.color=color(current)
+  digits.textContent=current
+  if(direction&&!matchMedia('(prefers-reduced-motion: reduce)').matches)digits.animate([{transform:'translateY('+(-direction*100)+'%)'},{transform:'translateY(0)'}],90)
  }
+ show(value)
+ control.onpointerdown=e=>{
+  if(e.button!==0||dragging)return
+  control.setPointerCapture(e.pointerId)
+  dragging=true
+  origin=current
+  start=e.clientY
+ }
+ control.onpointermove=e=>{
+  if(!control.hasPointerCapture(e.pointerId))return
+  const distance=e.clientY-start,ticks=Math.floor(Math.abs(distance)/8)
+  const extra=Math.max(0,ticks-10)
+  const boost=(max-min)/step>1000?Math.floor((max-min)/step*(extra/30)**3):0
+  show(origin+Math.sign(distance)*(ticks+boost)*step)
+ }
+ control.onlostpointercapture=()=>{
+  dragging=false
+  if(current!==origin)save(current)
+ }
+ control.onpointercancel=()=>show(origin)
+ control.onkeydown=e=>{
+  const values={ArrowUp:current+step,ArrowDown:current-step,Home:min,End:max}
+  if(!(e.key in values))return
+  e.preventDefault()
+  const before=current
+  show(values[e.key])
+  if(before!==current)save(current)
+ }
+ return control
+}
+function device(l,data,room){
+ const a=el('article'),url='/lights/'+l.id,s=JSON.parse(l.state),title=el('div'),head=el('div','','row')
+ title.append(el('b',l.alias||l.name),el('p',room+' · '+(l.alias&&l.alias!==l.name?l.name:data.catalog[l.kind].name)))
+ const tools=el('div','','line')
+ tools.append(select('设备故障',l.fault,['正常','离线','拒绝','无响应'],v=>act(url+'/fault',{fault:v})),button('删除',()=>{if(confirm('删除后已绑定的设备将失联。'))act(url+'/remove')},'danger'))
+ head.append(title,tools)
+ a.dataset.device=l.id
+ a.append(head)
+ const controls=el('div','','controls')
+ for(const k of data.catalog[l.kind].keys){
+  const v=s[k],c=data.caps[k],edit=x=>act(url,{[k]:x})
+  if(k==='people'||c.mode==='read')continue
+  if(c.mode==='action')controls.append(button(c.name,()=>edit(true)))
+  else if(typeof v==='boolean')controls.append(button(k==='power'?('brightness' in s?(v?'已开 · 关灯':'已关 · 开灯'):(v?'已开 · 关闭':'已关 · 打开')):c.name+(v?' · 是':' · 否'),()=>edit(!v),v?'on':''))
+  else if(k==='air'||k==='humidity')controls.append(wheel(c.name+'偏差',+(v-c.default).toFixed(1),c.unit,-30,30,.1,x=>edit(+(x+c.default).toFixed(1))))
+  else if(c.options)controls.append(select(c.name,v,c.options,edit))
+  else controls.append(wheel(c.name,v,c.unit,c.min,c.max,1,edit))
+ }
+ if(controls.childElementCount)a.append(controls)
+ return a
+}
+function card(g,data,h){
+ const lights=data.lights.filter(l=>l.gateway===g.id)
+ const section=panel(g.id,'网关与设备',g.id.slice(0,6)+' · '+lights.length+' 台设备'+(g.online?'':' · 已断开'))
+ const path='/gateways/'+g.id
+ section.querySelector('summary').append(button(g.online?'断开网关':'恢复网关',e=>{
+  e.preventDefault()
+  act(path,{online:!g.online})
+ }))
+ if(g.code)section.append(el('strong','配对码 '+g.code))
+ const rooms=new Map([['whole','全屋'],...(h?.rooms||[]).map(r=>[r.room,r.name]),['unassigned','未分配'],[null,'待接入']])
+ const list=el('div')
+ const available=[...rooms].filter(([id])=>lights.some(l=>l.room===id))
+ const tabs=filterTabs(g.id,[['all','全部'],...available],list,key=>{
+  list.replaceChildren(...lights.filter(l=>key==='all'||l.room===key).map(l=>device(l,data,rooms.get(l.room))))
+ })
+ if(lights.length)section.append(tabs,el('p','按住数字向下拖动增加，向上拖动减少。','divider'),list)
  const form=el('form'),kind=el('select'),name=el('input')
  for(const [id,t] of Object.entries(data.catalog))kind.add(new Option(t.name,id))
  name.type='text';name.placeholder='设备名称';name.maxLength=48
  const saved=drafts[g.id]||{}
  kind.value=saved.kind||'lamp';name.value=saved.name||''
  form.oninput=()=>drafts[g.id]={kind:kind.value,name:name.value}
- form.onsubmit=e=>{e.preventDefault();delete drafts[g.id];act(path+'/lights',{kind:kind.value,name:name.value||data.catalog[kind.value].name})}
+ form.onsubmit=e=>{e.preventDefault();name.blur();act(path+'/lights',{kind:kind.value,name:name.value||data.catalog[kind.value].name},()=>{delete drafts[g.id];filters.delete(g.id)})}
  form.append(kind,name,el('button','添加模拟设备'))
  section.append(form)
  return section
 }
-const drafts={}
-async function refresh(force=false){
+function render(data){
+ world=data
+ const options=data.homes.map(h=>{
+  const matches=data.homes.filter(other=>other.name===h.name)
+  if(matches.length===1)return [h.home,h.name]
+  const sameOwner=matches.filter(other=>other.owner===h.owner)
+  const suffix=sameOwner.length>1?' · '+(sameOwner.indexOf(h)+1):''
+  return [h.home,h.name+' · '+h.owner+suffix]
+ })
+ for(const g of data.gates)if(!g.home)options.push(['gateway:'+g.id,'未绑定网关 · '+g.id.slice(0,6)])
+ if(!options.some(([id])=>id===selected)){
+  const paired=data.gates.find(g=>'gateway:'+g.id===selected)
+  choose(paired?.home||options[0]?.[0]||'')
+ }
+ if(picker.dataset.options!==JSON.stringify(options)){
+  picker.replaceChildren(...options.map(([id,name])=>new Option(name,id)))
+  picker.dataset.options=JSON.stringify(options)
+ }
+ picker.value=selected
+ const h=data.homes.find(h=>h.home===selected)
+ const g=data.gates.find(g=>h?g.home===selected:'gateway:'+g.id===selected)
+ const lights=data.lights.filter(l=>l.gateway===g?.id)
+ const key=JSON.stringify([h,g,lights],(k,v)=>['wall','stamp','local'].includes(k)?undefined:v)
+ if(previous===key){
+  const clock=document.querySelector('#clock')
+  if(clock&&clock.value!==h.local)clock.value=h.local
+  return
+ }
+ previous=key
+ const blocks=h?climate(h):[]
+ if(g){
+  if(!h)expanded.set(g.id,true)
+  blocks.push(card(g,data,h))
+ }else blocks.push(el('section',h?'这间小屋尚未绑定网关。':'暂无小屋，可在家庭应用中新建家庭。'))
+ const active=document.activeElement
+ const id=active.closest('article')?.dataset.device
+ main.replaceChildren(...blocks)
+ if(id&&active.matches('.wheel')){
+  const replacement=[...main.querySelectorAll('.wheel')].find(w=>
+   w.closest('article').dataset.device===id&&w.getAttribute('aria-label')===active.getAttribute('aria-label'))
+  replacement?.focus({preventScroll:true})
+ }
+}
+async function refresh(){
  const n=++seq
  try{
   const data=await call('/world')
-  if(n!==seq||(!force&&document.activeElement.matches('input,select')))return
-  const key=JSON.stringify(data,(k,v)=>['wall','stamp'].includes(k)?undefined:v)
-  if(!force&&previous===key)return
-  previous=key
-  const blocks=[]
-  for(const h of data.homes){
-    blocks.push(climate(h))
-    for(const g of data.gates.filter(x=>x.home===h.home))blocks.push(card(g,data))
-  }
-  main.replaceChildren(...data.gates.filter(g=>!g.home).map(g=>card(g,data)),...blocks)
+  if(n!==seq||pending||dragging||document.activeElement.matches('input,select'))return
+  render(data)
  }catch(e){message.textContent=e.message}
 }
 refresh()

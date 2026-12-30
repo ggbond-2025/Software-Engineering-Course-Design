@@ -1,4 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Clapperboard, Sunrise, Timer } from "lucide-react";
+import { Example, Examples } from "./Examples";
+import { useReferenceDevices } from "./SpatialMap";
 import { api, requestId } from "../api/client";
 import { observeVisible } from "../stores/useDevices";
 import { Dialog, ErrorNotice, Field } from "./ui";
@@ -9,12 +12,44 @@ const repeats = { 单次: [], 每天: [0,1,2,3,4,5,6], 工作日: [0,1,2,3,4], �
 const inputTime = (seconds) => new Date((seconds + 28800) * 1000).toISOString().slice(0,16);
 const epoch = (value) => value ? Date.parse(value + "+08:00") / 1000 : null;
 
+// 预填下一个符合星期条件的北京时间，避免晚间演示出现过去的开始日期。
+function nextStart(preset) {
+  const now = Date.now() / 1000;
+  if (!preset?.clock) return inputTime(now + 600);
+  let at = epoch(inputTime(now).slice(0, 11) + preset.clock);
+  for (let i = 0; i <= 7; i++, at += 86400) {
+    const day = (new Date((at + 28800) * 1000).getUTCDay() + 6) % 7;
+    if (at > now && (!preset.weekdays?.length || preset.weekdays.includes(day))) return inputTime(at);
+  }
+  return inputTime(now + 600);
+}
+
+function PlanExamples({ scenes, choose }) {
+  const tv = useReferenceDevices()["living-tv"];
+  const templates = [
+    { icon: Sunrise, name: "清晨唤醒", repeat: "工作日", clock: "07:00" },
+    { icon: Clapperboard, name: "客厅观影", repeat: "周末", clock: "20:00" },
+  ];
+  return <Examples title="计划示例" hint="可调整时间，保存后生效">
+    {templates.map(({ icon, name, repeat, clock }) => {
+      const matching = scenes.filter(scene => scene.name === name);
+      const title = repeat + name;
+      return <Example key={name} icon={icon} title={title} action="使用计划" disabled={matching.length !== 1}
+        detail={!matching.length ? `先在「我的场景」添加「${name}」` : matching.length > 1 ? "存在同名场景，请手动新建计划" : `${repeat} ${clock} 运行「${name}」`}
+        onClick={() => choose({ id: matching[0].id, clock, weekdays: repeats[repeat] })} />;
+    })}
+    <Example icon={Timer} title="电视关机倒计时" action="使用计划" disabled={tv?.capabilities.power?.access !== "readWrite"}
+      detail={tv ? `30 分钟后关闭${tv.name}` : "请先接入参考户型中的电视"}
+      onClick={() => choose({ kind: "countdown", id: tv.deviceId })} />
+  </Examples>;
+}
+
 function CreatePlan({ admin, devices, scenes, preset, create, busy }) {
-  const [kind, setKind] = useState(admin ? "scene" : "reserve");
+  const [kind, setKind] = useState(preset?.kind ?? (admin ? "scene" : "reserve"));
   const [days, setDays] = useState(preset?.weekdays || []);
   const [minutes, setMinutes] = useState(30);
   const id = useRef(requestId());
-  const [initial] = useState(() => inputTime(Date.now()/1000 + 600));
+  const [initial] = useState(() => nextStart(preset));
   const choices = devices.filter((d) => d.mapping && d.enabled && d.placed &&
     (kind !== "countdown" || d.capabilities.power?.access === "readWrite"));
   const available = kind === "scene" ? scenes.length : choices.length;
@@ -35,14 +70,14 @@ function CreatePlan({ admin, devices, scenes, preset, create, busy }) {
     <Field label="计划类型"><select value={kind} onChange={(e) => setKind(e.target.value)}>
       {admin && <option value="scene">场景计划</option>}<option value="reserve">设备预约</option><option value="countdown">关机倒计时</option>
     </select></Field>
-    {kind === "scene" ? <Field label="执行场景"><select name="target" required defaultValue={preset?.id}>
+    {kind === "scene" ? <Field label="执行场景"><select name="target" required defaultValue={!preset?.kind ? preset?.id : undefined}>
       {scenes.map((s) => <option value={s.id} key={s.id}>{s.name}</option>)}
-    </select></Field> : <Field label="目标设备"><select name="target" required key={kind}>
+    </select></Field> : <Field label="目标设备"><select name="target" required key={kind} defaultValue={kind === preset?.kind ? preset.id : undefined}>
       {choices.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.name}{d.note && " · " + d.note} · {d.deviceId.slice(-6)}</option>)}
     </select></Field>}
-    {!available && <p>{kind === "scene" ? "请先在「编辑户型 → 我的场景」创建场景。" : "请先接入并布放支持该操作的设备。"}</p>}
+    {!available && <p>{kind === "scene" ? "请先在「智能生活 → 我的场景」创建场景。" : "请先接入并布放支持该操作的设备。"}</p>}
     {kind === "scene" && <><Field label="起始日期与运行时间（北京时间）"><input name="start" type="datetime-local" required
-      defaultValue={preset?.clock ? initial.slice(0,11) + preset.clock : initial} /></Field>
+      defaultValue={initial} /></Field>
       <fieldset><legend>重复 · {days.length ? days.map((i) => weekdays[i]).join("、") : "仅运行一次"}</legend>
         <div className="house-actions">{Object.entries(repeats).map(([name, values]) => <button type="button" key={name}
           aria-pressed={String(days) === String(values)} onClick={() => setDays(values)}>{name}</button>)}</div>
@@ -75,7 +110,7 @@ function PlanRow({ plan, update, devices, registry, now, busy }) {
       {plan.kind === "countdown" && ` · 剩余 ${Math.max(0, Math.ceil(plan.due - now))} 秒`}</p>
     <small>{plan.username} {plan.weekdays.map((i) => weekdays[i]).join("、")} {plan.kind === "scene" && plan.end && ` · 至 ${stamp(plan.end)}`}</small>
     {paused && <p>暂停至 {stamp(plan.pausedUntil)}</p>}
-    {plan.kind === "legacy" && <p>在「编辑户型 → 我的场景」中调整此定时。</p>}
+    {plan.kind === "legacy" && <p>在「智能生活 → 我的场景」中调整此定时。</p>}
     {plan.kind === "scene" && (plan.original !== plan.due || plan.selection?.length !== plan.actions?.length) && <p>仅下一轮已调整，原定 {stamp(plan.original)}</p>}
     {plan.conflicts?.map((reason) => <p key={reason} className="notice">当前可能跳过动作 · {reason}</p>)}
     {plan.editable && <fieldset className="plan-controls" disabled={busy}>
@@ -107,7 +142,7 @@ export function Plans({ info, devices, registry, preset }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(Boolean(preset));
+  const [draft, setDraft] = useState(preset);
   const [revision, reload] = useState(0);
   useEffect(() => {
     let active = true;
@@ -126,26 +161,27 @@ export function Plans({ info, devices, registry, preset }) {
     setBusy(true); setError(""); setNotice("");
     try {
       await api("house/plans" + (plan ? "/" + plan.id : ""), { house, method: plan ? "PATCH" : "POST", body });
-      setOpen(false);
+      setDraft(null);
       setNotice(body.action === "early" ? "已处理本轮，请查看今日记录。" : "日程已更新");
     } catch (e) { setError(e.message); }
     finally { setBusy(false); reload((n) => n + 1); }
   }
   return <div className="equipment equipment-full household">
-    <header className="service-title"><h1>家庭计划</h1><button className="primary" onClick={() => { setError(""); setOpen(true); }}>新建计划</button></header>
-    {!open && <ErrorNotice error={error} reveal />}{notice && <p role="status">{notice}</p>}
+    <header className="service-title"><h1>家庭计划</h1><button className="primary" onClick={() => { setError(""); setDraft({}); }}>新建计划</button></header>
+    {!draft && <ErrorNotice error={error} reveal />}{notice && <p role="status">{notice}</p>}
     {data?.away && <p className="notice">离家守护中 · 仅保留的自动场景可运行，受保护设备仍会跳过。</p>}
     <p>按北京时间显示每项安排的下一轮。服务停机期间错过的任务会跳过。</p>
     {!data && !error && <p>正在读取日程…</p>}
     {data?.items.length === 0 && <section className="service-card">暂无待执行的计划或预约。</section>}
     {data?.items.map((plan) => <PlanRow key={plan.id + plan.revision} {...{ plan, devices, registry, now, busy }}
       update={(action, extra) => act({ revision: plan.revision, action, ...extra }, plan)} />)}
+    {data && info.role === "admin" && <PlanExamples scenes={data.scenes} choose={example => { setError(""); setDraft(example); }} />}
     {data && <details className="service-card"><summary>今日计划记录</summary>
       {!data.recent.length && <p>今日尚无记录</p>}
       {data.recent.map((row) => <p key={row.id}>{stamp(row.at)} · {row.deviceName} {row.detail}</p>)}
     </details>}
-    {open && data && <Dialog title="新建计划" close={() => setOpen(false)} className="scene-dialog">
-      <ErrorNotice error={error} /><CreatePlan {...{ devices, busy, preset }} scenes={data.scenes} admin={info.role === "admin"} create={act} />
+    {draft && data && <Dialog title="新建计划" close={() => setDraft(null)} className="scene-dialog">
+      <ErrorNotice error={error} /><CreatePlan devices={devices} busy={busy} preset={draft} scenes={data.scenes} admin={info.role === "admin"} create={act} />
     </Dialog>}
   </div>;
 }

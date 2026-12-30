@@ -25,6 +25,9 @@ export function Assistant({ house, devices, registry, onSelect, go }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [chat, setChat] = useState([]);
+  const [chatJob, setChatJob] = useState(null);
+  const [chatBusy, setChatBusy] = useState(false);
   const selected = devices.find((device) => device.deviceId === target);
   useEffect(() => {
     if (!pending) return;
@@ -54,6 +57,29 @@ export function Assistant({ house, devices, registry, onSelect, go }) {
     });
     return () => { active = false; stop(); };
   }, [expanded, house]);
+  useEffect(() => {
+    if (!chatJob) return;
+    let active = true;
+    const stop = observeVisible(async () => {
+      try {
+        const result = await api("assistant/ask/" + encodeURIComponent(chatJob.id), { house });
+        if (!active || result.status !== "done") return;
+        setChat((rows) => rows.map((row) => row.id === chatJob.answerId ? {
+          ...row, text: result.answer, mode: result.mode, evidence: result.evidence || [],
+        } : row));
+        setChatJob(null);
+        setChatBusy(false);
+      } catch (failure) {
+        if (!active) return;
+        setChat((rows) => rows.map((row) => row.id === chatJob.answerId ? {
+          ...row, text: "暂时无法取得回答：" + failure.message, mode: "error",
+        } : row));
+        setChatJob(null);
+        setChatBusy(false);
+      }
+    }, 1200);
+    return () => { active = false; stop(); };
+  }, [chatJob, house]);
 
   async function act(task) {
     if (busy) return;
@@ -123,6 +149,26 @@ export function Assistant({ house, devices, registry, onSelect, go }) {
     });
   }
 
+  function askHouse(event) {
+    event.preventDefault();
+    if (chatBusy) return;
+    const question = new FormData(event.currentTarget).get("question").trim();
+    if (!question) return;
+    const answerId = requestId();
+    setChat((rows) => [...rows, { id: requestId(), role: "user", text: question },
+      { id: answerId, role: "assistant", text: "正在本机查询可见的家庭记录…", mode: "pending" }]);
+    event.currentTarget.reset();
+    setChatBusy(true);
+    api("assistant/ask", { house, method: "POST", body: { question } })
+      .then((job) => setChatJob({ id: job.id, answerId }))
+      .catch((failure) => {
+        setChat((rows) => rows.map((row) => row.id === answerId ? {
+          ...row, text: "暂时无法提问：" + failure.message, mode: "error",
+        } : row));
+        setChatBusy(false);
+      });
+  }
+
   function preference(device, body) {
     return act(async () => {
       const result = await api("assistant/preferences/" + device, { house, method: "POST", body });
@@ -145,10 +191,34 @@ export function Assistant({ house, devices, registry, onSelect, go }) {
       <Field label="管家指令"><input name="instruction" placeholder="例如：查询亮度" required /></Field>
       <button type="submit" disabled={busy}>执行指令</button>
     </form>
-    <button type="button" onClick={() => { setTarget(""); setPending(null); setNotice(""); setError(""); }}>开始新对话</button>
+    <button type="button" onClick={() => { setTarget(""); setPending(null); setNotice(""); setError(""); setChat([]); setChatJob(null); setChatBusy(false); }}>清空管家对话</button>
     <ErrorNotice error={error} />
     {notice && <p role="status">{notice}</p>}
     {selected && <SpatialMap title="当前目标" compact entries={[{id:target,deviceId:target,name:selected.name,text:selected.online?'在线':'状态待核实'}]}/>}
+    <section className="house-chat" aria-label="家庭自然语言问答">
+      <h3>问问家里的情况</h3>
+      <p>可询问可见设备状态、近期动态、家庭计划和待处理提醒。回答仅依据本屋可见记录，不会执行控制。</p>
+      <div className="house-chat-messages" aria-live="polite">
+        {!chat.length && <p className="house-chat-empty">例如：客厅灯现在是什么状态？今天有什么提醒？接下来有哪些计划？</p>}
+        {chat.map((row) => <article className={`house-chat-message ${row.role}`} key={row.id}>
+          <b>{row.role === "user" ? "我" : "本地管家"}</b>
+          <p>{row.text}</p>
+          {row.mode === "pending" && <small>本地模型处理中，可继续使用其他功能。</small>}
+          {row.mode === "fallback" && <small>本机模型暂不可用 · 以下为规则检索结果</small>}
+          {row.mode === "local-model" && <small>本机 Qwen3 4B 回答</small>}
+          {!!row.evidence?.length && <details>
+            <summary>查看回答依据（{row.evidence.length}）</summary>
+            <ul>{row.evidence.map((item) => <li key={item.id}>{item.text}</li>)}</ul>
+          </details>}
+        </article>)}
+      </div>
+      <form className="house-chat-form" onSubmit={askHouse}>
+        <Field label="向家庭管家提问">
+          <input name="question" maxLength="500" placeholder="例如：这周有哪些设备操作没有成功？" required />
+        </Field>
+        <button type="submit" disabled={chatBusy}>{chatBusy ? "正在查询…" : "提问"}</button>
+      </form>
+    </section>
     <details className="equipment-disclosure" onToggle={(event) => expand(event.currentTarget.open)}>
       <summary>我的亮度偏好</summary>
       {preferences?.length === 0 && <p>暂无可调光设备</p>}

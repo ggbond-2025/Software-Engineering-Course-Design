@@ -38,14 +38,38 @@ export function Packages({v,post}:Props){
       e.target.value=''
     }}/></label>
   }
+  function demo(phase:string,name:string,style:string){
+    const id=v.demos[phase]
+    const current=v.houses.find(a=>a.houseId===id)
+    if(id===null)return <small>「{name}」已创建，请凭邀请码加入。</small>
+    const label=current?'进入演示家庭':phase==='phase5'?'新建户型演示家庭':'新建演示家庭'
+    return <button className={style} disabled={busy||id===v.houseId} onClick={async()=>{
+      set(true)
+      await post('demo/'+phase)
+      set(false)
+    }}>{id===v.houseId?'当前演示家庭':label}「{current?.name??name}」</button>
+  }
+  async function remove(){
+    if(!h)return
+    const name=prompt('删除「'+h.name+'」后，所有成员都将失去该家庭的设备、户型、自动化和日志，无法撤销。请输入家庭名称确认。')
+    if(name===null)return
+    if(name!==h.name){fail('家庭名称不匹配，未删除。');return}
+    fail('')
+    set(true)
+    await post('homes/'+h.id+'/delete',{name})
+    set(false)
+  }
   return <div className="stack">
-    <button className="soft" disabled={busy} onClick={async()=>{set(true);await post('demo/phase4');set(false)}}>新建演示家庭「晴川里」</button>
-    <small>包含 24 台模拟设备和 7 条规则，保留原有家庭。</small>
+    {demo('phase5','栖霞庭 8-1602','accent')}
+    <small>三室两厅 · 25 台智能设备 · 7 条规则，含完整户型和家具。</small>
+    {demo('phase4','晴川里 11-402','soft')}
+    <small>包含 25 台模拟设备和 7 条规则，保留原有家庭。</small>
     {upload('导入家庭 JSON')}
     {h&&owner&&<button className="soft" disabled={busy} onClick={save}>导出家庭 JSON</button>}
     {h?.demo===1&&owner&&upload('重载当前演示家庭',true)}
     <small>选择或拖入文件。导入会新建演示家庭，成员需凭邀请码重新加入。</small>
     {!!v.pending?.length&&owner&&<small>待加入 · {v.pending.map(m=>m.username+(m.role==='admin'?'（加入后请重新任命管理员）':'')).join('、')}</small>}
+    {h&&owner&&<button className="danger" disabled={busy} onClick={remove}>删除家庭</button>}
     {error&&<p role="alert">{error}</p>}
   </div>
 }

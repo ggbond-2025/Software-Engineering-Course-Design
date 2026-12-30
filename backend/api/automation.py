@@ -6,12 +6,13 @@ from fastapi.responses import JSONResponse
 from backend.api.auth import session
 from backend.api.devices import view
 from backend.api.gateways import connected
-from backend.api.houses import read_layout
+from backend.api.houses import read_layout, stored_layout
 from backend.core.database import transaction
 from backend.models import access_store, backup_store
 from backend.models.validation import Problem, check, string
-from backend.services import access, automation, strategy, journal
+from backend.services import access, automation, strategy, journal, scene_examples
 from backend.services import assistant as personal
+from backend.services import assistant_chat
 from backend.services import backups as snapshots
 
 router = APIRouter()
@@ -27,6 +28,20 @@ def assistant(payload: dict, request: Request):
             request_id=string(payload.get("requestId"), "requestId"),
             source="assistant",
         )
+
+
+@router.post("/api/assistant/ask")
+def assistant_ask(payload: dict, request: Request):
+    with transaction() as db:
+        info = session(db, request)
+        return assistant_chat.submit(db, info, payload.get("question"))
+
+
+@router.get("/api/assistant/ask/{job_id}")
+def assistant_answer(job_id: str, request: Request):
+    with transaction() as db:
+        info = session(db, request)
+        return assistant_chat.status(info, job_id)
 
 @router.get("/api/assistant/devices/{device}")
 def assistant_query(device: str, request: Request):
@@ -167,6 +182,15 @@ def scenes(request: Request):
     with transaction() as db:
         info = session(db, request)
         return automation.scenes(db, info)
+
+
+@router.post("/api/house/scene-examples")
+def add_scene_examples(request: Request):
+    with transaction(True) as db:
+        info = session(db, request, True)
+        house = info["houseId"]
+        slots = stored_layout(db, house).get("referenceSlots")
+        return scene_examples.add_examples(db, house, info["username"], slots)
 
 
 @router.get("/api/scene-runs/{runId}")

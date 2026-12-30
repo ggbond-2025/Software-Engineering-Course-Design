@@ -443,7 +443,7 @@ body {
 .state-history path, .state-history polyline { fill: none; stroke: currentColor; }
 .state-history .history-axis { opacity: 0.25; }
 .state-history circle { fill: currentColor; }
-.equipment-scene-actions:not(:empty), .scene-new { margin-top: 0.65rem; }
+.equipment-scene-actions:not(:empty) { margin-top: 0.65rem; }
 .scene-action { display: grid; gap: 0.65rem; min-width: 0; margin: 0; padding: 0.8rem; border: 1px solid var(--line); border-radius: 0.65rem; }
 .scene-action legend { padding-inline: 0.35rem; font-weight: 650; }
 .scene-action .form-grid > p { grid-column: 1 / -1; }
@@ -1468,6 +1468,23 @@ dialog::backdrop {
 .house-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-top: .75rem; }
 .house-actions button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--tint); }
 .plan-controls { border: 0; padding: 0; min-width: 0; margin: 0; }
+/* 智能生活：将示例与运行中的计划、自动策略和真实学习记录分开。 */
+.life-examples { margin: 1rem 0 1.25rem; min-width: 0; }
+.life-examples > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .8rem; margin-bottom: .6rem; }
+.life-examples h2 { margin: 0; font-size: 1.04rem; }
+.life-examples header span, .life-examples p, .example-preview p { font-size: .86rem; color: var(--muted); }
+.example-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
+.example-grid article { padding: 1rem; display: flex; align-items: flex-start; flex-direction: column; gap: .55rem;
+  overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 1rem; background: var(--paper); }
+.example-grid h3 { display: flex; align-items: center; gap: .5rem; font-size: 1rem; margin: 0; }
+.example-grid h3 svg { color: var(--accent); }
+.example-grid p, .example-grid ol { margin: 0; }
+.example-grid ol { font-size: .9rem; padding-left: 1.2rem; }
+.example-grid details { font-size: .86rem; }
+.example-grid details p { margin-top: .35rem; }
+.example-grid article > button { margin-top: auto; font-size: .87rem; }
+.example-preview { flex: 1 0 100%; padding: .8rem; background: var(--tint); border-radius: .7rem; }
+.example-preview p { margin: .25rem 0 .5rem; }
 .plan-editor, .household .plan-editor { display: grid; gap: .7rem; min-width: 0; }
 .plan-row .plan-editor { margin-top: .9rem; border-top: 1px solid var(--line); padding-top: .8rem; }
 .plan-editor fieldset { min-width: 0; border: 1px solid var(--line); border-radius: .75rem; }
@@ -1556,7 +1573,31 @@ dialog::backdrop {
 .ask-dialog .service-card { padding:0 1.2rem 1.2rem; }
 .ask-dialog form { display:flex; flex-wrap:wrap; align-items:end; gap:.65rem; margin-bottom:1rem; }
 .ask-dialog .field { flex:1 1 12rem; min-width:0; }
+.house-chat { margin:1rem 0; padding:1rem; border:1px solid var(--line); border-radius:.9rem; background:var(--home-bg); }
+.house-chat h3 { margin:.1rem 0 .35rem; }
+.house-chat>p,.house-chat-empty { color:var(--muted); font-size:.88rem; }
+.house-chat-messages { display:grid; gap:.55rem; max-height:19rem; overflow:auto; margin:.8rem 0; }
+.house-chat-message { max-width:94%; padding:.65rem .8rem; border:1px solid var(--line); border-radius:.75rem; background:var(--paper); }
+.house-chat-message.user { justify-self:end; background:var(--tint); }
+.house-chat-message p { margin:.2rem 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.house-chat-message small { color:var(--muted); font-size:.76rem; }
+.house-chat-message details { margin-top:.45rem; font-size:.82rem; }
+.house-chat-message li { margin:.25rem 0; }
+.house-chat-form { margin:0!important; }
+.house-chat-empty { margin:0; }
 .briefing { display:grid; gap:1rem; overflow-wrap:anywhere; }
+.house-ai-summary { min-width:0; }
+.house-ai-heading,.house-ai-bottom { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; }
+.house-ai-heading h2 { margin:0; }
+.house-ai-refresh { display:inline-flex; align-items:center; justify-content:center; gap:.4rem; min-height:2.2rem; }
+.house-ai-overview { max-width:66ch; margin:.8rem 0; color:var(--ink)!important; font-size:1.08rem; line-height:1.8; }
+.house-ai-highlights { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:.45rem; margin:.65rem 0 1rem; }
+.house-ai-highlights button { display:grid; gap:.25rem; text-align:left; border:1px solid var(--line); background:var(--home-bg); }
+.house-ai-highlights small,.house-ai-bottom small { color:var(--muted); font-size:.78rem; }
+.house-ai-bottom { padding-top:.7rem; border-top:1px solid var(--line); }
+.house-ai-metrics { color:var(--muted); font-size:.78rem; }
+.house-ai-spinning { animation:house-ai-spin .9s linear infinite; }
+@keyframes house-ai-spin { to { transform:rotate(360deg); } }
 .welcome { background:linear-gradient(110deg,#294e43,#436c5b); padding:clamp(1.3rem,3vw,2.4rem); border-radius:1.3rem; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; color:white; }
 .welcome.attention { background:linear-gradient(110deg,#743f29,#9b603e); }
 .welcome h1 { margin:.6rem 0; line-height:1.35; font-size:clamp(1.35rem,2.2vw,2rem); }

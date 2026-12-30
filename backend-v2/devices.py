@@ -1,3 +1,4 @@
+import floors
 from rules import require_unused
 import json
 from typing import Annotated
@@ -91,7 +92,8 @@ def edit(request: Request, home: str, did: str, data: Device):
         check_room(db, home, data.room)
         require(dev["kind"]!="people" or data.room=="whole","人数探测器只能归属全屋")
         require(not data.image or (dev["kind"]=="camera" and data.image in images()),"图片不可用")
-        db.execute("UPDATE devices SET name=?,room=?,image=? WHERE id=?", (data.name, data.room, data.image,did))
+        image=data.image if "image" in data.model_fields_set else dev["image"]
+        db.execute("UPDATE devices SET name=?,room=?,image=? WHERE id=?", (data.name,data.room,image,did))
         if dev["room"]!=data.room:
             db.execute("DELETE FROM samples WHERE device=?",(did,))
         log(db, dev, user["username"], "修改设备资料")
@@ -106,6 +108,7 @@ def remove(request: Request, home: str, did: str):
         require_unused(db,home,did)
         db.execute("UPDATE devices SET removed=1,hardware=NULL WHERE id=?", (did,))
         db.execute("UPDATE events SET result='已取消' WHERE device=? AND result=?", (did, PENDING))
+        floors.prune(db,home,did)
         log(db, dev, user["username"], "移出家庭")
     return {"ok": True}
 
@@ -125,19 +128,29 @@ class Control(Input):
 def control(request: Request, home: str, did: str, data: Control):
     with transaction() as db:
         user = access(db, request, home)
-        require(user["role"] != "member" or levels(db, home, user["uid"]).get(did, 2) == 2,
-                "没有控制权限", 403)
-        dev = get_device(db, home, did)
-        values=check(dev["kind"],data.values)
-        payload = json.dumps(values, sort_keys=True)
-        old = db.one("SELECT * FROM events WHERE home=? AND request=?", home, data.requestId)
-        if old:
-            require(old["device"] == did and old["payload"] == payload and old["actor"] == user["username"],
-                    "请求编号冲突", 409)
-            return {"id": old["id"], "result": old["result"]}
-        result = reason(dev, alive(db)) or PENDING
-        eid = log(db, dev, user["username"], describe(values), result, data.requestId, payload)
-        return {"id": eid, "result": result}
+        return submit(db, user, home, did, data)
+
+
+def submit(db, user, home, did, data):
+    require(user["role"] != "member" or levels(db, home, user["uid"]).get(did, 2) == 2,
+            "没有控制权限", 403)
+    dev = get_device(db, home, did)
+    values=check(dev["kind"],data.values)
+    payload = json.dumps(values, sort_keys=True)
+    old = db.one("SELECT * FROM events WHERE home=? AND request=?", home, data.requestId)
+    if old:
+        require(old["device"] == did and old["payload"] == payload and old["actor"] == user["username"],
+                "请求编号冲突", 409)
+        return {"id": old["id"], "result": old["result"]}
+    result = reason(dev, alive(db)) or PENDING
+    eid = log(db, dev, user["username"], describe(values), result, data.requestId, payload)
+    return {"id": eid, "result": result}
+
+
+def latest_sample(db, dev, issue):
+    readings=db.one("SELECT * FROM samples WHERE device=? AND room=? ORDER BY id DESC LIMIT 1",dev["id"],dev["room"])
+    fresh=readings and not issue and time()-readings["wall"]<6 and dev["fault"]=="正常"
+    return (readings and readings["stamp"]), json.loads(readings["readings"]) if fresh else {}
 
 
 def populate(db, view):
@@ -161,19 +174,18 @@ def populate(db, view):
             state=json.loads(dev["state"] or "{}")
             keys=TYPES[dev["kind"]]["keys"]
             issue=reason(dev,live)
-            readings=db.one("SELECT * FROM samples WHERE device=? AND room=? ORDER BY id DESC LIMIT 1",did,dev["room"])
+            sampled, measurements=latest_sample(db,dev,issue)
             values={k:state[k] for k in keys if k in state and CAPS[k]["mode"]!="measure"}
-            fresh=readings and not issue and time()-readings["wall"]<6 and dev["fault"]=="正常"
-            if fresh:
-                values.update(json.loads(readings["readings"]))
+            values.update(measurements)
             view["devices"].append(dict(id=did, name=dev["name"], room=dev["room"], source=dev["source"],
                 power=bool(dev["power"]), brightness=dev["brightness"], temperature=dev["temperature"],
-                kind=dev["kind"],keys=keys, values=values, sampled=readings and readings["stamp"],
+                kind=dev["kind"],keys=keys, values=values, sampled=sampled,
                 image=dev["image"] if dev["image"] in images() and not issue else "",
                 level=level, issue=issue, last=event))
     view["environment"]=summarize(view["devices"])
     c=clock(db,home)
-    view["clock"]=dict(stamp=int(c["stamp"]),speed=c["speed"],weather=c["weather"])
+    view["clock"]=dict(stamp=int(c["stamp"]),speed=c["speed"],weather=c["weather"],
+                       outdoor=c["outdoor"],outdoorHumidity=c["humidity"])
 
 
 @router.get("/devices/{did}/image")

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Thermometer, Scan, Lock, Fan, Plug, Lightbulb, Plus, Power, Radio, AirVent,
+import { Camera, Droplet, Thermometer, Scan, Lock, Fan, Plug, Lightbulb, Power, Radio, AirVent,
   Users, PanelsLeftRight, DoorClosed, Sun, Wind, Tv, Speaker, Bot, Sofa, Refrigerator,
   CookingPot, PawPrint, Monitor, Blinds, LampFloor, LampDesk, Moon, type LucideIcon } from 'lucide-react'
 import { RoomIcon } from './Rooms'
@@ -24,7 +24,7 @@ export function Gateway({v,post}:Props){
   </section>
 }
 
-export function AddDevice({v,post,d,close}:Props & {d?:Device;close:()=>void}){
+export function AddDevice({v,post,d,close,created}:Props & {d?:Device;close:()=>void;created?:(id:string,kind:string)=>void}){
   const [hardware,select]=useState(v.available[0]?.id||'')
   const [busy,set]=useState(false)
   const [id]=useState(()=>crypto.randomUUID())
@@ -35,7 +35,7 @@ export function AddDevice({v,post,d,close}:Props & {d?:Device;close:()=>void}){
     e.preventDefault()
     const fields=Object.fromEntries(new FormData(e.currentTarget))
     set(true)
-    if(await post(d?'devices/'+d.id:'devices',d?fields:{...fields,kind,hardware,requestId:id}))close()
+    if(await post(d?'devices/'+d.id:'devices',d?fields:{...fields,kind,hardware,requestId:id},newId=>created?.(newId,kind)))close()
     set(false)
   }}>
     {!d&&<label>设备来源<select value={hardware} onChange={e=>select(e.target.value)}>
@@ -49,7 +49,7 @@ export function AddDevice({v,post,d,close}:Props & {d?:Device;close:()=>void}){
       {v.images.map(n=><option key={n}>{n}</option>)}</select><small>从 examples/camera-images 中选择</small></label>}
     <label>设备名称<input key={hardware+kind} name="name" required defaultValue={d?.name||found?.name||(kind==='lamp'?'智能灯':v.catalog[kind].name)} maxLength={48}/></label>
     <label>所属位置<select key={kind} name="room" defaultValue={d?.room}>{places(v).filter(r=>kind!=="people"||r.id==="whole").map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-    <small>建议选择具体房间或全屋。{!v.gateway?'首次添加会自动创建模拟网关。也可先在设置绑定已有网关。':''}</small>
+    <small>建议选择具体房间或全屋。{!v.gateway?'首次添加会自动创建模拟网关。也可先在「房屋设置」的「家庭网关」中绑定已有网关。':''}</small>
     <button className="accent" disabled={busy||(!d&&!!hardware&&!found)}>{d?'保存设备':'完成添加'}</button>
     {d&&<button className="danger" type="button" onClick={async()=>{
       if(confirm('移出家庭后可重新发现此设备。继续吗？')&&await post('devices/'+d.id+'/remove'))close()
@@ -71,64 +71,70 @@ function useControl(d:Device,post:Post){
 }
 
 function Photo({v,d}:{v:View;d:Device}){
-  return d.image?<figure><img className="rounded-xl w-full" src={'/api/homes/'+v.houseId+'/devices/'+d.id+'/image?file='+encodeURIComponent(d.image)} alt={d.name}/><small>演示图片</small></figure>:<small>暂无画面</small>
+  const [failed,fail]=useState(false)
+  return <figure className="cameraFrame">
+    {d.image&&!failed?<img src={'/api/homes/'+v.houseId+'/devices/'+d.id+'/image?file='+encodeURIComponent(d.image)}
+      onError={()=>fail(true)} alt={d.name}/>:<span>{d.issue||'暂无画面'}</span>}
+    <figcaption>演示画面 · {local(v,v.clock.stamp)}</figcaption>
+  </figure>
 }
 
 function Tile({v,d,post,open}:{v:View;d:Device;post:Post;open:()=>void}){
   const {status,control,disabled}=useControl(d,post)
+  const [preview,toggle]=useState(false)
+  const camera=d.kind==='camera'
   const power=d.keys.includes('power')
   const Icon=symbols[d.kind]||Scan
   const key=d.keys[0]
   const text=d.kind==='people'?'全屋人数探测':!key||key==='lux'?v.catalog[d.kind].name:v.caps[key].name+' '+display(v.caps[key],d.values[key])
-  const hint=power?status+(d.kind==='airConditioner'&&status==='已开启'?' · '+d.values.acMode+' '+d.values.target+'℃':''):d.issue||text
+  const hint=camera?d.issue||(d.image?'在线':'暂无画面'):power?status+(d.kind==='airConditioner'&&status==='已开启'?' · '+d.values.acMode+' '+d.values.target+'℃':''):d.issue||text
   const timer=useRef(0)
   function cancel(){clearTimeout(timer.current)}
-  return <article className={'lightTile '+(d.power&&!d.issue?'lit':'')}>
+  return <article data-device={d.id} className={'lightTile '+(preview?'preview ':'')+(d.power&&!d.issue?'lit':'')}>
     <button className="info" onClick={open} onPointerDown={e=>{if(e.button===0)timer.current=window.setTimeout(open,550)}}
       onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel}>
       <span className="bulb"><Icon size={25}/></span>
-      <strong>{d.name}</strong><small aria-live="polite">{hint}</small>{d.kind==="camera"&&<Photo v={v} d={d}/>}
+      <strong>{d.name}</strong><small aria-live="polite">{hint}</small>
     </button>
+    {camera&&<>
+      {preview&&<Photo key={d.image} v={v} d={d}/>}
+      <button className="cameraToggle" aria-expanded={preview} onClick={event=>{
+        const tile=event.currentTarget.parentElement!
+        toggle(!preview)
+        requestAnimationFrame(()=>tile.scrollIntoView({block:'nearest'}))
+      }}>{preview?'关闭显示画面':'显示画面'}</button>
+    </>}
     {power&&<button className="switch" disabled={disabled} aria-label={(d.power?'关闭':'开启')+d.name} aria-pressed={d.power} onClick={()=>control({power:!d.power})}><Power size={20}/></button>}
-    <span className="virtual">虚拟{d.level===1?' · 仅查看':''}</span>
+    {d.level===1&&<span className="readOnly">仅查看</span>}
   </article>
-}
-
-function Climate({v}:{v:View}){
-  const measures=['air','humidity'].map(k=>{
-    const rows=v.rooms.flatMap(r=>{
-      const m=v.environment[r.id]?.[k]
-      return m?.value==null?[]:[{name:r.name,value:m.value}]
-    })
-    if(!rows.length)return null
-    const values=rows.map(x=>x.value),lo=Math.min(...values),hi=Math.max(...values)
-    return <details key={k}><summary>{v.caps[k].name}　<b>{lo===hi?lo:lo+' – '+hi}{v.caps[k].unit}</b></summary>
-      {rows.map(r=><small key={r.name}>{r.name} · {display(v.caps[k],r.value)}</small>)}
-    </details>
-  })
-  return measures.some(Boolean)?<div className="flex gap-5 flex-wrap mt-4">{measures}</div>:null
 }
 
 export function Overview({v,post,show}:Props & Nav){
   const manage=v.role!=='member'
   return <>
-    <small className="mt-4">家庭时间 · {local(v,v.clock.stamp)} · {v.clock.speed?v.clock.speed+'×':'已暂停'} · {v.clock.weather}</small>
-    <Climate v={v}/>
-    {manage&&<div className="row mt-6"><button className="soft" onClick={()=>show('添加房间')}>添加房间</button>
-      <button className="accent flex items-center gap-1" onClick={()=>show('添加设备')}><Plus size={18}/>添加设备</button></div>}
+    <div className="row homeClimate">
+      <small>{v.clock.weather} · 家庭时间 {local(v,v.clock.stamp).slice(0,16)}{v.clock.speed===1?'':v.clock.speed?' · '+v.clock.speed+'×':' · 已暂停'}</small>
+    </div>
     {!v.rooms.length&&!v.devices.length&&<p className="hint">{manage?'欢迎回家。添加第一个房间，或者直接接入一盏灯。':'暂无可见设备'}</p>}
     {places(v).map(r=>{
       const lights=v.devices.filter(d=>d.room===r.id)
       if(!lights.length&&!r.kind)return null
       return <section className="group-block" key={r.id}>
-        <h2 className="flex items-center gap-2"><RoomIcon kind={r.kind}/>{r.name}</h2>
-        {r.kind&&<div className="flex gap-5 flex-wrap mb-4">{['air','humidity'].map(k=>{
+        <div className="roomHeading"><h2 className="flex items-center gap-2"><RoomIcon kind={r.kind}/>{r.name}</h2>
+        {r.kind&&<div className="roomReadings">{['air','humidity'].map(k=>{
           const item=v.environment[r.id]?.[k],cap=v.caps[k]
-          return <details key={k}><summary>{cap.name}　{item?.value!=null?display(cap,item.value):item?.values.length?'读数分歧':'暂无数据'}</summary>
-            {item?.sources.map((name,i)=><small key={i}>{name} · {display(cap,item.values[i])}</small>)}
-            {!item?.sources.length&&<small>没有可用测点，请检查位置和连接</small>}
-          </details>
+          if(!item?.sources.length && item?.value==null && !item?.values.length)return null
+          const Icon=k==='air'?Thermometer:Droplet
+          const tip='reading-'+r.id+'-'+k
+          return <div key={k} className={'reading '+k} tabIndex={0} aria-describedby={tip}>
+            <Icon size={17}/><span className="sr-only">{cap.name}</span>
+            <b>{item.value!=null?display(cap,item.value):'读数分歧'}</b>
+            <span id={tip} role="tooltip">
+              {item.sources.map((name,i)=><span key={i}>{name} · {display(cap,item.values[i])}</span>)}
+            </span>
+          </div>
         })}</div>}
+        </div>
         <div className="lights">{lights.map(d=><Tile v={v} d={d} key={d.id} post={post} open={()=>show('详情/'+d.id)}/>)}</div>
         {!lights.length&&<small>暂无可见设备</small>}
       </section>
@@ -136,11 +142,11 @@ export function Overview({v,post,show}:Props & Nav){
   </>
 }
 
-export function Detail({v,d,post,show}:Props & Nav & {d:Device}){
+export function Detail({v,d,post,show,locate}:Props & Nav & {d:Device;locate?:()=>void}){
   const {status,control,disabled}=useControl(d,post)
-  return <div className="stack">
+  return <div className="stack deviceDetail">
     <small>{locationName(v,d.room)} · 虚拟 · {d.source} · {v.catalog[d.kind].name}</small>
-    {d.kind==='camera'&&<Photo d={d} v={v}/>}
+    {d.kind==='camera'&&<Photo key={d.image} d={d} v={v}/>}
     {d.keys.includes('power')?<button className={d.power?'accent':'soft'} disabled={disabled} onClick={()=>control({power:!d.power})}>{status} {d.level===1?'· 仅查看':!disabled?(d.power?'· 点击关闭':'· 点击开启'):''}</button>:
       <small>{d.issue||d.last?.result} {d.level===1?'· 仅查看':''}</small>}
     {d.keys.filter(k=>k!=='power').map(k=>{
@@ -156,6 +162,7 @@ export function Detail({v,d,post,show}:Props & Nav & {d:Device}){
           onKeyUp={e=>{if(+e.currentTarget.value!==val)control({[k]:+e.currentTarget.value})}}/>
       </label>
     })}
+    {locate&&<button className="soft" onClick={locate}>在户型中查看</button>}
     {d.sampled&&<Trend v={v} d={d}/>}
     {v.role!=='member'&&<button className="soft" onClick={()=>show('编辑/'+d.id)}>编辑设备</button>}
   </div>

@@ -1019,6 +1019,18 @@ class ControlPaths(unittest.TestCase):
         self.api('GET', 'house/environment-map', expected=403, client=self.member)
         self.assertIn('kids', self.api('GET', 'house/environment-map'))
 
+    def test_housekeeper_summary_is_authenticated_and_has_a_local_fallback(self):
+        admin = self.api("GET", "house/briefing/summary")
+        member = self.api("GET", "house/briefing/summary", client=self.member)
+        self.assertIn(admin["mode"], ("local-model", "pending", "fallback"))
+        self.assertIn(member["mode"], ("local-model", "pending", "fallback"))
+        self.assertTrue(admin["overview"])
+        self.assertTrue(member["overview"])
+        self.assertIn("metrics", admin)
+        self.assertEqual(admin["metrics"]["visibleDevices"], len(self.api("GET", "devices")))
+        self.assertNotIn("admin", admin["overview"])
+        self.assertNotIn("member", member["overview"])
+
     def test_discovery_journal_and_review(self):
         _, lamp = self.add('lamp')
         _, tv = self.add('tv')

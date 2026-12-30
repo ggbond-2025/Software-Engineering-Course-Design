@@ -1,8 +1,11 @@
+import floors
 import automation
 import permissions
 import devices
 import members
 import rooms
+import keeper_state
+from departure import checks
 from time import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Literal
@@ -78,9 +81,13 @@ def edit(request: Request, home: str, data: Home):
 def snapshot(db, request):
     user = identity(db, request)
     view = session(db, user)
+    view["demos"] = {row["phase"]: row["home"] for row in db.rows("""
+        SELECT d.phase,m.home FROM demo_homes d LEFT JOIN members m
+        ON m.home=d.home AND m.uid=?""", user["uid"])}
     home = view["houseId"]
     if home:
         devices.populate(db, view)
+        view["departure"] = checks(view["devices"])
         view["members"] = members.list_members(db, home)
         permissions.history(db, view)
         automation.populate(db,view)
@@ -91,6 +98,8 @@ def snapshot(db, request):
         view["rooms"] = db.rows("SELECT * FROM rooms WHERE home=? ORDER BY rowid", home)
         view["home"] = db.one("""SELECT h.*,u.username creator FROM homes h
                                 JOIN users u ON u.id=h.owner WHERE h.id=?""", home)
+        floors.populate(db,view)
+        keeper_state.populate(db, view)
     return view
 
 
@@ -98,3 +107,23 @@ def snapshot(db, request):
 def state(request: Request):
     with transaction(False) as db:
         return snapshot(db, request)
+
+
+class DeleteHome(Input):
+    name: str
+
+
+@router.post("/homes/{home}/delete")
+def delete_home(request: Request, home: str, data: DeleteHome):
+    with transaction() as db:
+        user = access(db, request, home)
+        require(user["role"] == "owner", "仅所有者可删除家庭", 403)
+        require(db.one("SELECT id FROM homes WHERE id=? AND name=?", home, data.name),
+                "家庭名称不匹配，请重新确认", 409)
+        db.execute("DELETE FROM homes WHERE id=?", (home,))
+        for table, column, uid in (("sessions", "home", "uid"), ("users", "last_home", "id")):
+            db.execute(f"""UPDATE {table} SET {column}=(
+                SELECT m.home FROM members m JOIN homes h ON h.id=m.home
+                WHERE m.uid={table}.{uid} ORDER BY h.created LIMIT 1
+            ) WHERE {column}=?""", (home,))
+    return {"ok": True}

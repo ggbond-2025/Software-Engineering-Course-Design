@@ -59,13 +59,14 @@ def tick():
 
 async def worker():
     while True:
-        await asyncio.to_thread(tick)
         await asyncio.sleep(.2)
+        await asyncio.to_thread(tick)
 
 
 @asynccontextmanager
 async def lifespan(app):
     migrate()
+    await asyncio.to_thread(tick)
     task = asyncio.create_task(worker())
     try:
         yield
@@ -87,14 +88,16 @@ def index():
 @app.get("/world")
 def world():
     with transaction(False) as db:
-        homes=db.rows("SELECT s.*,h.name,h.zone FROM simulation s JOIN homes h ON s.home=h.id")
+        homes=db.rows("""SELECT s.*,h.name,h.zone,u.username AS owner
+                         FROM simulation s JOIN homes h ON s.home=h.id
+                         JOIN users u ON u.id=h.owner ORDER BY h.name,u.username,h.created""")
         for h in homes:
             h["local"]=datetime.fromtimestamp(h["stamp"],zone(h["zone"])).isoformat(timespec="minutes")[:16]
             h["rooms"]=db.rows("SELECT c.*,r.name FROM climate c JOIN rooms r ON r.id=c.room WHERE r.home=?",h["home"])
         return dict(homes=homes,caps=CAPS,catalog=TYPES,gates=db.rows("""SELECT g.*,h.name FROM gateways g LEFT JOIN homes h ON g.home=h.id
                                      ORDER BY g.rowid"""),
-                    lights=db.rows("""SELECT l.*,d.name alias FROM hardware l
-                                      LEFT JOIN devices d ON d.hardware=l.id ORDER BY l.rowid"""))
+                    lights=db.rows("""SELECT l.*,d.name alias,d.room FROM hardware l
+                                      LEFT JOIN devices d ON d.hardware=l.id AND d.removed=0 ORDER BY l.rowid"""))
 
 
 @app.post("/gateways")
@@ -111,6 +114,10 @@ class Link(Input):
 def connect(gid: str, data: Link):
     with transaction() as db:
         require(db.execute("UPDATE gateways SET online=? WHERE id=?", (data.online, gid)).rowcount, "找不到网关")
+        if not data.online:
+            db.execute("""UPDATE samples SET wall=0 WHERE id IN (
+                SELECT max(s.id) FROM samples s JOIN devices d ON s.device=d.id
+                JOIN hardware h ON h.id=d.hardware WHERE h.gateway=? GROUP BY s.device)""", (gid,))
     return {"ok": True}
 
 
@@ -133,6 +140,9 @@ class Fault(Input):
 def fault(hid: str, data: Fault):
     with transaction() as db:
         require(db.execute("UPDATE hardware SET fault=? WHERE id=?", (data.fault, hid)).rowcount, "设备不存在")
+        if data.fault != "正常":
+            db.execute("""UPDATE samples SET wall=0 WHERE id=(
+                SELECT max(s.id) FROM samples s JOIN devices d ON s.device=d.id WHERE d.hardware=?)""", (hid,))
     return {"ok": True}
 
 
@@ -174,13 +184,15 @@ def simulation(home:str,data:Setting):
         for k,v in data.model_dump(exclude_none=True).items():
             if k=="local":
                 try:
-                    instant=datetime.now(zone(h["zone"])) if v=="now" else datetime.fromisoformat(v).replace(tzinfo=zone(h["zone"]))
+                    wall=time()
+                    instant=datetime.fromtimestamp(wall,zone(h["zone"])) if v=="now" else datetime.fromisoformat(v).replace(tzinfo=zone(h["zone"]))
                     require(1970<=instant.year<=2100,"请选择 1970 至 2100 年")
                 except ValueError:
                     require(False,"日期格式不正确")
+                stamp=wall if v=="now" else instant.timestamp()
                 db.execute("UPDATE simulation SET stamp=?,wall=?,generation=generation+1 WHERE home=?",
-                           (instant.timestamp(), time(),home))
-                db.execute("DELETE FROM samples WHERE home=? AND stamp>?",(home,instant.timestamp()))
+                           (stamp,wall,home))
+                db.execute("DELETE FROM samples WHERE home=? AND stamp>?",(home,stamp))
             else:
                 db.execute(f"UPDATE simulation SET {k}=? WHERE home=?",(v,home))
     return {"ok":True}
