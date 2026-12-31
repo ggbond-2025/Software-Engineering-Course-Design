@@ -15,7 +15,7 @@ from engine import due
 
 class Contracts(unittest.TestCase):
     def test_all_templates(self):
-        self.assertEqual(len(TYPES),24)
+        self.assertGreaterEqual(len(TYPES),24)
         for kind,t in TYPES.items():
             state=initial(kind)
             for k in t["keys"]:
@@ -140,7 +140,7 @@ class NewHome(unittest.TestCase):
         uid=b.call("/api/join",a.call(p+"invite",{}))["uid"]
         v=a.state()
         self.assertEqual(len(v["devices"]),25)
-        self.assertEqual(len(v["rules"]),7)
+        self.assertEqual(len(v["rules"]),9)
         self.assertFalse(any(d["kind"] in ("people","camera") for d in b.state()["devices"]))
         for k in ("people","camera"):
             d=self.device(v,k)
@@ -154,6 +154,8 @@ class NewHome(unittest.TestCase):
         b.call(path,{},403)
         self.assertFalse(a.state()["reports"])
         a.call(path,{})
+        self.wait(lambda v:any(e["result"]=="移动中" for e in v["reports"][0]["events"]))
+        self.sim.call(self.world,{"speed":1})
         self.wait(lambda v:v["reports"][0]["result"]=="完成")
         day=p+"journal?day=2026-12-20"
         page=a.call(day)

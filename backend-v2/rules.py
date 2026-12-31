@@ -21,6 +21,8 @@ class Condition(Input):
 
 
 class Action(Input):
+    adaptive: bool = Field(default=False,strict=True,exclude_if=lambda v:not v)
+    delay: int = Field(default=0,ge=0,le=86400,strict=True,exclude_if=lambda v:not v)
     device: str
     values: dict[str,Value]
 
@@ -42,6 +44,7 @@ class Rule(Input):
     mode: Mode | None = None
     priority: int = Field(default=1,ge=0,le=2)
     takeover: Literal["hour","clear"] = "hour"
+    seasonal: bool = True
     ac: str = ""
     sensor: str = ""
     low: int = Field(default=22,ge=16,le=29)
@@ -93,8 +96,12 @@ class Rule(Input):
         require(len(self.targets())==len(set(self.targets())),"请将同一设备的动作放在一起")
         for a in self.actions:
             require(a.device in ctx.devices,"目标设备不存在")
+            if a.adaptive:
+                require(self.kind=="manual" and ctx.devices[a.device]["kind"]=="airConditioner"
+                        and not a.delay and a.values=={"power":True},"季节温控仅用于手动场景中的即时空调动作")
             check(ctx.devices[a.device]["kind"],a.values)
             if self.kind=="guard":
+                require(not a.delay,"离家守护不支持延时，请使用场景")
                 require(a.values=={"power":False},"守护仅允许关闭勾选的设备")
 
     def allowed(self, devices):

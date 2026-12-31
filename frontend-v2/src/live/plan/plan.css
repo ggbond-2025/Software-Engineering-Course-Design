@@ -49,7 +49,9 @@
 .live .openShelf{top:15px;left:15px;padding:11px}
 .live .inspector{right:14px;top:82px;width:240px;overflow:auto;max-height:calc(100% - 175px)}
 .live .inspector input{min-width:0}
-.live .inspector label{min-width:0}
+.live .inspector label,.live .inspector select,.live .shelf select{min-width:0}
+.live .shelf .row select,.live .inspector .row select{flex:1}
+.live .shelf .logRow,.live .inspector b{overflow-wrap:anywhere}
 .live .inspector .row{gap:7px}
 .live .inspector .soft{font-size:14px;padding:9px 12px}
 .live .swatches{display:flex;justify-content:space-between}

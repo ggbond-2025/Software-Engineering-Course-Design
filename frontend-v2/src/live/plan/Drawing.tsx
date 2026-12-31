@@ -8,7 +8,7 @@ type Art={catalog:Record<string,{body:string;defaults?:object}>;paint:(ctx:Canva
 const art=(globalThis as typeof globalThis&{HabitatFurnitureArt:Art}).HabitatFurnitureArt
 const symbols={climate:Thermometer,camera:Camera,people:Users,lux:Sun,plug:Unplug,contact:Scan,smartLock:Lock,smartDoor:DoorClosed,exhaustFan:Fan}
 export const layers=['默认','设备','照明','环境','安全']
-const focus=[[],[],['lamp','night','readingLamp','floorLamp'],['climate','airConditioner','purifier','exhaustFan','lux'],['smartLock','smartDoor','contact','people','camera']]
+const focus=[[],[],Object.keys(lib).filter(k=>lib[k].deviceProfile==='lamp'),['climate','airConditioner','purifier','exhaustFan','lux'],['smartLock','smartDoor','contact','people','camera']]
 export const palette=['#f7f1e7','#bfc3c3','#555553','#a7b69a','#d8af84','#aa7760']
 export function summary(v:View,d:Device){
   if(d.issue)return d.issue
@@ -54,7 +54,7 @@ function raster(kind:string,w:number,h:number,color?:string,d?:Device){
 export function ImageArt({kind,w,h,color,d}:{kind:string;w:number;h:number;color?:string;d?:Device}){
   const key=lib[kind].art
   const a=d?.values||{}
-  const Icon=kind==='smartLock'&&a.locked===false?LockOpen:kind==='smartDoor'&&a.open?DoorOpen:symbols[kind as keyof typeof symbols]
+  const Icon=kind==='smartLock'&&a.locked===false?LockOpen:kind==='smartDoor'&&a.open?DoorOpen:symbols[key as keyof typeof symbols]
   if(Icon){
     const size=Math.min(w,h)
     return <g><circle r={size*.48} fill={color||'#fffaf1'} stroke="#877463" strokeWidth={size*.045}/>
@@ -161,7 +161,7 @@ export function ObjectView({p,i,d,v,mode,layer,selected,scale,onOpen,invalid}:{
   const spec=lib[i.kind],focusDevice=!!d&&(layer===1||focus[layer].includes(i.kind))
   const dim=layer>0&&!focusDevice
   const [x,y]=position(p,i)
-  const symbol=i.kind in symbols
+  const symbol=spec.art in symbols
   const w=symbol?Math.max(22/scale,Math.min(380,i.w)):i.w- Math.min(i.w*.12,56)
   const h=symbol?w:i.h-Math.min(i.h*.12,56)
   const a=d?.values||{},lit=d?.power&&!d.issue&&d.brightness!=null

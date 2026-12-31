@@ -118,12 +118,13 @@ export function Floor({v,post,show,locate,error,clear}:Options){
   function download(){
     const link=document.createElement('a')
     const ids=new Set(p.items.filter(i=>i.device).map(i=>i.id))
-    const items=p.items.filter(i=>!i.device).map(i=>i.parent&&ids.has(i.parent)?{...i,parent:null}:i)
+    const items=p.items.filter(i=>!i.device).map(({room,...i})=>
+      i.parent&&ids.has(i.parent)?{...i,parent:null}:i)
     link.href=URL.createObjectURL(new Blob([JSON.stringify({...p,items},null,2)],{type:'application/json'}))
     link.download=v.home?.name+'-户型.json';link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),3000)
   }
-  function focusItem(item:Item){clearSelection();focusOn({id:item.id})}
+  function focusItem(item:Item){clearSelection();select(item.id);focusOn({id:item.id})}
   useEffect(()=>{
     if(!editing||!manage)return
     function key(e:KeyboardEvent){

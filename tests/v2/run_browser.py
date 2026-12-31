@@ -34,6 +34,10 @@ with tempfile.TemporaryDirectory(prefix="test-v2") as tmp:
             subprocess.run(["node",f"tests/v2/{script}.mjs"], cwd=root, env=env, check=True)
     finally:
         if server.poll() is None:
-            import signal
-            server.send_signal(signal.SIGINT)
+            if os.name=="nt":
+                # Windows Popen cannot send SIGINT. Stop only this test launcher's tree.
+                subprocess.run(["taskkill","/T","/F","/PID",str(server.pid)],check=False)
+            else:
+                import signal
+                server.send_signal(signal.SIGINT)
             server.wait(timeout=15)

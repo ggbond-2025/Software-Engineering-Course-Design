@@ -1,7 +1,7 @@
 """Portable household snapshots. No local identities or secrets are trusted."""
 import floors
 from automation import put
-from engine import Context
+from engine import Context, countdown_issue
 from rules import Rule
 import json
 from typing import Literal, Annotated
@@ -72,6 +72,11 @@ class World(Input):
 
 
 class SavedRule(Input):
+    # Absolute household time prevents a restored countdown starting over.
+    countdownEnd: float | None = Field(None, ge=0, le=1e11)
+    processedUntil: float | None = Field(None, ge=0, le=1e11)
+    lastDay: str = Field("",pattern=r"^(?:\d{4}-\d{2}-\d{2})?$")
+    skipped: StrictBool = False
     rule: Rule
     enabled: StrictBool=True
 
@@ -105,13 +110,23 @@ def export(db, home):
     if gate:
         lights = db.rows("SELECT id,name,kind,state,fault FROM hardware WHERE gateway=?", gate["id"])
         for lamp in lights:
-            lamp["state"]={k:v for k,v in json.loads(lamp["state"]).items() if k in CAPS}
+            lamp["state"]={k:v for k,v in json.loads(lamp["state"]).items() if k in CAPS or k in ("curtainGoal","sheerGoal")}
         gate = Station(online=bool(gate["online"]), lights=lights)
     world=db.one("SELECT stamp,speed,outdoor,humidity,weather,people FROM simulation WHERE home=?",home)
     if world:
         world["climate"]=db.rows("SELECT c.* FROM climate c JOIN rooms r ON r.id=c.room WHERE r.home=?",home)
-    rules=[SavedRule(rule=Rule.model_validate_json(r["spec"]),enabled=bool(r["enabled"]))
-           for r in db.rows("SELECT * FROM rules WHERE home=?",home)]
+    rules=[]
+    for row in db.rows("SELECT * FROM rules WHERE home=?",home):
+        rule=Rule.model_validate_json(row["spec"])
+        state=json.loads(row["runtime"])
+        saved=SavedRule(rule=rule,enabled=bool(row["enabled"]),skipped=bool(state.get("skip")))
+        if rule.kind=="time" and rule.countdown:
+            end=state.get("due")
+            saved.countdownEnd=end if end and end>state.get("water",0) and not countdown_issue(db,home,state) else 0
+        elif rule.kind=="time":
+            saved.processedUntil=state.get("water")
+            saved.lastDay=state.get("day","")
+        rules.append(saved)
     _,plan=floors.read(db,home)
     return Package(version=3 if plan else 2,plan=plan,rules=rules,simulation=world, home=info, rooms=rooms, members=people, devices=devices, gateway=gate)
 
@@ -148,7 +163,8 @@ def restore(db, user, data, replace=None, seed=False):
             if l.state is None and l.kind=="lamp":
                 state.update(power=l.power,brightness=l.brightness,kelvin=l.temperature)
             for k,v in (l.state or {}).items():
-                require(k in state and valid(k,v),"设备状态有误")
+                moving=l.kind=="curtain" and k in ("curtainGoal","sheerGoal")
+                require(valid(k[:-4],v) if moving else k in state and valid(k,v),"设备状态有误")
                 state[k]=v
             db.execute("INSERT INTO hardware(id,gateway,name,fault,kind) VALUES(?,?,?,?,?)",
                        (lights[l.id],gid,l.name,l.fault,l.kind))
@@ -168,6 +184,9 @@ def restore(db, user, data, replace=None, seed=False):
     if data.plan:
         plan=data.plan.model_copy(deep=True)
         for obj in plan.items:
+            if obj.room:
+                require(obj.room in rooms,"家具所属房间不存在")
+                obj.room=rooms[obj.room]
             if obj.device:
                 require(obj.device in devices,"户型引用的设备不存在")
                 obj.device=devices[obj.device]
@@ -186,7 +205,22 @@ def restore(db, user, data, replace=None, seed=False):
                 r.ac=devices.get(r.ac,"")
             if r.sensor:
                 r.sensor=refs.get(r.sensor,"")
-            put(db,ctx,r,enabled=item.enabled)
+            rid=put(db,ctx,r,enabled=item.enabled,uid=user["uid"])
+            if item.skipped or r.kind=="time":
+                state=json.loads(db.one("SELECT runtime FROM rules WHERE id=?",rid)["runtime"])
+                state["skip"]=item.skipped
+                if r.kind=="time" and r.countdown:
+                    # Old exports cannot distinguish completed and pending commands.
+                    end=item.countdownEnd or 0
+                    state["due"]=end
+                    if end<=ctx.now:
+                        state["expired"]=True
+                        db.execute("UPDATE rules SET enabled=0 WHERE id=?",(rid,))
+                elif r.kind=="time":
+                    # A clock rewind must not repeat a date already handled before export.
+                    state["water"]=max(ctx.now,item.processedUntil or 0)
+                    state["day"]=item.lastDay
+                db.execute("UPDATE rules SET runtime=? WHERE id=?",(json.dumps(state),rid))
     limits={d.id:max(1,TYPES[d.kind]["level"]) for d in data.devices}
     seen = set()
     for m in data.members:
@@ -238,8 +272,36 @@ def reload_demo(request: Request, home: str, data: Package):
     return {"ok": True}
 
 
+def add_demo_scenes(db):
+    """Upgrade existing built-in demos once. Leave edited, ambiguous and private homes alone."""
+    if not db.execute("INSERT OR IGNORE INTO initialized VALUES('manual-scenes-v1')").rowcount:
+        return
+    for row in db.rows("SELECT phase,home FROM demo_homes"):
+        home=row["home"]
+        data=Package.model_validate_json((ROOT / "examples" / (row["phase"]+"-home.json")).read_bytes())
+        ctx=Context(db,home)
+        manual={r.name for entry in db.rows("SELECT spec FROM rules WHERE home=?",home)
+                if (r:=Rule.model_validate_json(entry["spec"])).kind=="manual"}
+        refs={}
+        for ref in data.devices:
+            matches=[d["id"] for d in ctx.devices.values() if d["kind"]==ref.kind and d["name"]==ref.name]
+            if len(matches)==1:
+                refs[ref.id]=matches[0]
+        for item in data.rules:
+            r=item.rule
+            if r.kind!="manual" or r.name not in ("回家","离家") or r.name in manual:
+                continue
+            if all(k in refs for k in r.targets()+[c.source for c in r.conditions]):
+                for c in r.conditions:
+                    c.source=refs[c.source]
+                for a in r.actions:
+                    a.device=refs[a.device]
+                put(db,ctx,r)
+
+
 def seed_demo():
     with transaction() as db:
+        add_demo_scenes(db)
         if not db.execute("INSERT OR IGNORE INTO initialized VALUES('demo')").rowcount:
             return
         data = Package.model_validate_json((ROOT/"examples/standard-home.json").read_bytes())

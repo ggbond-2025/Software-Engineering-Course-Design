@@ -61,7 +61,7 @@ def change(request: Request, home: str, uid: str, data: Change):
         require(manager["role"] == "owner" or
                 (target["role"] == "member" and data.action == "remove"), "只有所有者可以任免管理员", 403)
         if data.action == "remove" or (target["role"] == "admin" and data.action == "member"):
-            db.execute("""UPDATE events SET result='权限已变更' WHERE home=? AND actor=? AND result='处理中'""",
+            db.execute("""UPDATE events SET result='权限已变更' WHERE home=? AND actor=? AND result IN ('处理中','等待延时')""",
                        (home, target["username"]))
         if data.action == "remove":
             db.execute("DELETE FROM members WHERE home=? AND uid=?", (home, uid))

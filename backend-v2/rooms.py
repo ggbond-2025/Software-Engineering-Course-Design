@@ -45,6 +45,15 @@ def remove(request: Request, home: str, room: str):
     with transaction() as db:
         access(db, request, home, True)
         require_unused(db,home,room)
+        plan=db.one("SELECT document FROM floor_plans WHERE home=?",home)
+        if plan:
+            import floors
+            doc=floors.Plan.model_validate_json(plan["document"])
+            assigned=[item for item in doc.items if item.room==room]
+            if assigned:
+                for item in assigned:
+                    item.room=None
+                floors.write(db,home,doc)
         require(db.execute("DELETE FROM rooms WHERE home=? AND id=?", (home, room)).rowcount, "房间不存在")
         db.execute("UPDATE devices SET room='unassigned' WHERE home=? AND room=?", (home, room))
     return {"ok": True}

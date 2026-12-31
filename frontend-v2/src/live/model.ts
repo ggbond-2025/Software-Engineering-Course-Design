@@ -43,7 +43,7 @@ export type Props = {v:View; post:Post}
 export type Room={id:string;kind:string;name:string}
 export type Device = {
   id:string; name:string; room:string; source:string; issue:string; level:number
-  kind:string; keys:string[]; values:Record<string,Value>; sampled:number|null; image:string
+  kind:string; keys:string[]; values:Record<string,Value>; sampled:number|null; moving?:Record<string,number>; image:string
   power:boolean; brightness:number|null; temperature:number|null; last:{id:number;result:string}|null
 }
 export type DepartureGroup = {
@@ -61,10 +61,10 @@ export function local(v:View,stamp:number){
 export type Entry={id:number;name:string;device:string;actor:string;stamp:number;action:string;result:string;run?:number}
 export type Report={id:number;rule:string;name:string;actor:string;stamp:number;summary:string;checks:string[];issues:string[];events:Entry[];result:string}
 export type Condition={source:string;key:string;op:string;value:Value;upper?:number}
-export type Action={device:string;values:Record<string,Value>}
+export type Action={adaptive?:boolean;delay?:number;device:string;values:Record<string,Value>}
 export type Rule={
   usage?:string
-  name:string; kind:'manual'|'when'|'time'|'event'|'comfort'|'guard'
+  seasonal?:boolean; name:string; kind:'manual'|'when'|'time'|'event'|'comfort'|'guard'
   trigger?:Condition; conditions:Condition[]; any:boolean; hold:number; wait:number
   at:string; date:string; days:number[]; countdown:number
   actions:Action[]; mode:string|null; priority:number; takeover:'hour'|'clear'

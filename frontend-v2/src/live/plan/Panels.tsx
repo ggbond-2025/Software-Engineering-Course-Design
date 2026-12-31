@@ -11,8 +11,18 @@ export function Shelf({v,p,arm,armed,add,focus,close,smart,switchTab}:ShelfProps
   const [group,choose]=useState('全部')
   const [q,search]=useState('')
   const [room,filter]=useState('')
+  const [kind,setKind]=useState('')
+  const [inventory,showInventory]=useState(false)
+  const [status,setStatus]=useState('')
+  const items=p.items.filter(i=>!i.device&&(group==='全部'||lib[i.kind].group===group)
+    &&(!room||(i.room||'unassigned')===room)&&(!status||(i.status||'在用')===status)
+    &&[lib[i.kind].name,i.name,i.note].some(text=>text?.includes(q.trim())))
   const furniture=Object.entries(lib).filter(([k,s])=>!v.catalog[k]&&(group==='全部'||s.group===group)&&s.name.includes(q.trim()))
-  const devices=v.devices.filter(d=>(!room||room===d.room)&&d.name.includes(q.trim()))
+  const kinds=Array.from(new Set(v.devices.map(d=>d.kind)))
+  const deviceLabel=(d:View['devices'][number])=>v.devices.some(other=>other.id!==d.id&&other.name===d.name)
+    ?d.name+' · 编号 '+d.id.slice(-6):d.name
+  const devices=v.devices.filter(d=>(!room||room===d.room)&&(!kind||kind===d.kind)
+    &&[deviceLabel(d),locationName(v,d.room),v.catalog[d.kind]?.name].some(text=>text?.includes(q.trim())))
   const free=devices.filter(d=>!p.items.some(i=>i.device===d.id))
   const placed=devices.filter(d=>!free.includes(d))
   function tile(k:string,name:string,id?:string){
@@ -27,21 +37,39 @@ export function Shelf({v,p,arm,armed,add,focus,close,smart,switchTab}:ShelfProps
   return <section className="shelf planGlass stack">
     <div className="row"><b>资源库</b><button aria-label="收起资源库" onClick={close}><X size={18}/></button></div>
     <div className="switcher">{['普通家具','智能设备'].map((t,i)=><button key={t} aria-pressed={!!i===smart}
-      onClick={()=>{switchTab(!!i);search('');arm()}}>{t}</button>)}</div>
-    <input type="search" aria-label="搜索资源" placeholder={smart?'搜索已接入设备':'搜索家具'} value={q} onChange={e=>search(e.target.value)}/>
+      onClick={()=>{switchTab(!!i);search('');filter('');setKind('');arm()}}>{t}</button>)}</div>
+    {!smart&&<div className="switcher">{['家具模板','已布放家具'].map((t,j)=><button key={t} aria-pressed={inventory===!!j}
+      onClick={()=>{showInventory(!!j);arm()}}>{t}</button>)}</div>}
+    <input type="search" aria-label="搜索资源" placeholder={smart?'名称、类型、房间或编号':inventory?'名称、类别或备注':'搜索家具'} value={q} onChange={e=>search(e.target.value)}/>
     {smart?<><div className="row"><select aria-label="设备所属房间" value={room} onChange={e=>filter(e.target.value)}><option value="">全部房间</option>
       {places(v).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
       <button aria-label="接入新设备" title="接入新设备" className="accent" onClick={add}><Plus size={18}/></button></div>
+      <select aria-label="按类型筛选设备" value={kind} onChange={e=>setKind(e.target.value)}>
+        <option value="">全部设备类型</option>
+        {kinds.map(k=><option key={k} value={k}>{v.catalog[k]?.name||k}</option>)}
+      </select>
       <small>未布放 · {free.length}</small></>:
       <div className="furnGroups">{groups.map(([g,Icon])=><button key={g} aria-pressed={g===group} onClick={()=>choose(g)}>
         <Icon size={18}/>{g}</button>)}</div>}
+    {!smart&&inventory&&<div className="row">
+      <select aria-label="按房间筛选家具" value={room} onChange={e=>filter(e.target.value)}>
+        <option value="">全部房间</option>{v.rooms.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}<option value="unassigned">未分配</option>
+      </select>
+      <select aria-label="按状态筛选家具" value={status} onChange={e=>setStatus(e.target.value)}>
+        <option value="">全部状态</option>{['在用','闲置','待维修'].map(s=><option key={s}>{s}</option>)}
+      </select>
+    </div>}
     <div className="shelfScroll">
-      <div className="samples">{smart?free.map(d=>tile(d.kind,d.name,d.id)):furniture.map(([k,s])=>tile(k,s.name))}</div>
+      {!smart&&inventory?<><small>已布放 · {items.length}</small>{items.map(i=>
+        <button className="row logRow" key={i.id} onClick={()=>focus(i)}><span>{i.name||lib[i.kind].name}</span>
+          <small>{locationName(v,i.room||'unassigned')} · {i.status||'在用'}</small></button>)}</>:<>
+      <div className="samples">{smart?free.map(d=>tile(d.kind,deviceLabel(d),d.id)):furniture.map(([k,s])=>tile(k,s.name))}</div>
       {!(smart?free:furniture).length&&<small>{smart?'没有待布放的设备，可点 ＋ 接入。':'没有找到家具'}</small>}
       {smart&&!!placed.length&&<details className="mt-3"><summary>已布放 · {placed.length}</summary>
-        {placed.map(d=><button className="row logRow" key={d.id} onClick={()=>focus(p.items.find(i=>i.device===d.id)!)}>{d.name}<small>{locationName(v,d.room)}</small></button>)}</details>}
+        {placed.map(d=><button className="row logRow" key={d.id} onClick={()=>focus(p.items.find(i=>i.device===d.id)!)}>{deviceLabel(d)}<small>{locationName(v,d.room)}</small></button>)}</details>}
+      </>}
     </div>
-    <small>拖入画布，或选中后点按放置</small>
+    <small>{!smart&&inventory?'点按记录可定位并编辑家具':'拖入画布，或选中后点按放置'}</small>
   </section>
 }
 
@@ -56,9 +84,19 @@ export function Inspector({i,o,w,v,close,drop,change,gate,show,room}:InspectProp
   const s=i?lib[i.kind]:undefined
   if(!s&&!o&&!w)return null
   return <section className="inspector planGlass stack">
-    <div className="row"><b>{d?.name||s?.name||(o?gates[o.kind]:'墙体')}</b><button aria-label="取消选择" onClick={close}><X size={17}/></button></div>
+    <div className="row"><b>{d?.name||i?.name||s?.name||(o?gates[o.kind]:'墙体')}</b><button aria-label="取消选择" onClick={close}><X size={17}/></button></div>
     {i&&s&&<>
       <small>{i.parent&&s.stack?'已放在台面':layerNames[s.layer]} · {i.w/10} × {i.h/10} cm</small>
+      {!i.device&&<>
+        <label>家具名称<input maxLength={48} placeholder={s.name} value={i.name||''} onChange={e=>change({...i,name:e.target.value})}/></label>
+        <div className="row"><select aria-label="家具所在房间" value={i.room||''} onChange={e=>change({...i,room:e.target.value||null})}>
+          <option value="">未分配</option>{v.rooms.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+        <select aria-label="使用状态" value={i.status||'在用'} onChange={e=>change({...i,status:e.target.value as Item['status']})}>
+          {['在用','闲置','待维修'].map(t=><option key={t}>{t}</option>)}
+        </select></div>
+        <label>备注<input maxLength={160} value={i.note||''} onChange={e=>change({...i,note:e.target.value})}/></label>
+      </>}
       {s.resize&&<>
         <div className="row">{([.8,1,1.2]).map((n,j)=><button className="soft" key={n}
           onClick={()=>change({...i,w:Math.round(s.w*n/100)*100,h:Math.round(s.h*n/100)*100,z:s.z})}>{['小','标准','大'][j]}</button>)}</div>

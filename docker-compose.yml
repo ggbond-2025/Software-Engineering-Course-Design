@@ -5,6 +5,13 @@ x-app: &app
   volumes:
     - home-data:/app/data
 
+x-v2: &v2
+  build:
+    context: .
+    dockerfile: backend-v2/Dockerfile
+  volumes:
+    - home-data:/app/data
+
 services:
   web:
     <<: *app
@@ -13,10 +20,26 @@ services:
     ports:
       - "127.0.0.1:${SMART_HOME_PORT:-8000}:8000"
 
+  api-v2:
+    <<: *v2
+    ports:
+      - "127.0.0.1:${QI_API:-8002}:8002"
+
+  gateway-v2:
+    <<: *v2
+    command: ["python", "-m", "uvicorn", "simulator:app", "--host", "0.0.0.0", "--port", "8003"]
+    ports:
+      - "127.0.0.1:${QI_SIM:-8003}:8003"
+
   frontend-v2:
-    build: ./frontend-v2
+    build:
+      context: .
+      dockerfile: frontend-v2/Dockerfile
+      args:
+        QI_SIM: "${QI_SIM:-8003}"
     depends_on:
-      - web
+      - api-v2
+      - gateway-v2
     ports:
       - "127.0.0.1:${SMART_HOME_V2_PORT:-8001}:80"
 

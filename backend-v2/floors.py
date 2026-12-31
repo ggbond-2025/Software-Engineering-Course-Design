@@ -6,11 +6,10 @@ from fastapi import APIRouter, Request
 from pydantic import Field, StrictBool, StrictInt
 from accounts import access
 from base import Input, require
-from catalog import TYPES
-from db import ROOT, ident, transaction
+from catalog import LIB, TYPES
+from db import ident, transaction
 
 router = APIRouter(prefix="/api/homes/{home}")
-LIB = json.loads((ROOT / "definitions/space.json").read_text(encoding="utf8"))
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Axis = Annotated[StrictInt, Field(ge=-100000, le=100000)]
 Size = Annotated[StrictInt, Field(ge=10, le=20000)]
@@ -45,6 +44,10 @@ class Object(Input):
     color: str = Field(default="",pattern="^(#[a-fA-F0-9]{6})?$")
     parent: Key | None = None
     device: Key | None = None
+    name: str = Field(default="",max_length=48)
+    note: str = Field(default="",max_length=160)
+    room: Key | None = None
+    status: Literal["在用","闲置","待维修"] = "在用"
 
 
 class Plan(Input):
@@ -80,7 +83,7 @@ def overlaps(a,b):
     return True
 
 
-def validate(plan, devices):
+def validate(plan, devices, rooms=()):
     walls={w.id:w for w in plan.walls}
     holes={o.id:o for o in plan.openings}
     items={i.id:i for i in plan.items}
@@ -110,7 +113,9 @@ def validate(plan, devices):
         spec=LIB.get(i.kind)
         require(spec and i.r in range(0,360,45),"未知物品或角度")
         require(bool(i.device)==(i.kind in TYPES),"请使用有效的设备引用")
+        require(not i.room or i.room in rooms,"物品所属房间不存在")
         if i.device:
+            require(not (i.name or i.note or i.room) and i.status=="在用","智能设备请使用设备资料")
             require(devices.get(i.device)==i.kind and i.device not in placed,"设备已移除、重复或不属于当前家庭")
             placed.add(i.device)
         layer=spec["layer"]
@@ -157,7 +162,8 @@ def read(db,home):
 
 def write(db,home,plan):
     devices={d["id"]:d["kind"] for d in db.rows("SELECT id,kind FROM devices WHERE home=? AND removed=0",home)}
-    validate(plan,devices)
+    rooms={r["id"] for r in db.rows("SELECT id FROM rooms WHERE home=?",home)}
+    validate(plan,devices,rooms)
     rev=ident()
     db.execute("INSERT OR REPLACE INTO floor_plans VALUES(?,?,?)",(home,rev,plan.model_dump_json()))
     return rev

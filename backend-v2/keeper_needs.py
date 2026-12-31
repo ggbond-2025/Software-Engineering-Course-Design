@@ -1,6 +1,7 @@
 """Describe household needs using goals and authorized room capabilities, never model-supplied actions."""
 from dataclasses import dataclass
 import re
+import climate
 
 from catalog import LIGHTS
 from departure import uncertain
@@ -51,6 +52,10 @@ def climate_target(v,d,cool,current):
         return target,"个人偏好"
     if item and item["enabled"] and item["rule"]["sensor"] in (d["room"],d["id"]):
         r=item["rule"]
+        if (r.get("seasonal",True) and current is not None and v.get("clock",{}).get("outdoor") is not None):
+            humidity=v["environment"].get(d["room"],{}).get("humidity",{}).get("value")
+            target,note=climate.setpoint(climate.month(v),current,v["clock"]["outdoor"],humidity,cool)
+            return target,note
         return (r["high"]+r["low"])//2,"温区中点"
     return (26 if cool else 22),"默认建议"
 

@@ -38,7 +38,7 @@ class IntegrationUpgrade(unittest.TestCase):
         db.migrate()
         db.migrate()
         with db.transaction() as con:
-            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 9)
+            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 10)
             self.assertEqual(con.one("SELECT name FROM homes JOIN demo_homes ON id=home WHERE phase='phase4'")["name"], "晴川里 11-402")
             self.assertEqual(con.one("SELECT revision FROM floor_plans")["revision"], "rev")
             self.assertEqual(con.rows("PRAGMA foreign_key_check"), [])

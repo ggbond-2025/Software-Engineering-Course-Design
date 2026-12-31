@@ -107,7 +107,7 @@ def remove(request: Request, home: str, did: str):
         dev = get_device(db, home, did)
         require_unused(db,home,did)
         db.execute("UPDATE devices SET removed=1,hardware=NULL WHERE id=?", (did,))
-        db.execute("UPDATE events SET result='已取消' WHERE device=? AND result=?", (did, PENDING))
+        db.execute("UPDATE events SET result='已取消' WHERE device=? AND result IN ('处理中','等待延时','移动中')", (did,))
         floors.prune(db,home,did)
         log(db, dev, user["username"], "移出家庭")
     return {"ok": True}
@@ -176,10 +176,13 @@ def populate(db, view):
             issue=reason(dev,live)
             sampled, measurements=latest_sample(db,dev,issue)
             values={k:state[k] for k in keys if k in state and CAPS[k]["mode"]!="measure"}
-            values.update(measurements)
+            # Writable attributes come from the current confirmed hardware state,
+            # never from a previous trend sample.
+            values.update({k:v for k,v in measurements.items() if CAPS[k]["mode"]=="measure"})
+            moving={k:state[k+"Goal"] for k in ("curtain","sheer") if k+"Goal" in state}
             view["devices"].append(dict(id=did, name=dev["name"], room=dev["room"], source=dev["source"],
                 power=bool(dev["power"]), brightness=dev["brightness"], temperature=dev["temperature"],
-                kind=dev["kind"],keys=keys, values=values, sampled=sampled,
+                kind=dev["kind"],keys=keys, values=values, sampled=sampled, moving=moving,
                 image=dev["image"] if dev["image"] in images() and not issue else "",
                 level=level, issue=issue, last=event))
     view["environment"]=summarize(view["devices"])

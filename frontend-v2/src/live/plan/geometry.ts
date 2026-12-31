@@ -4,9 +4,9 @@ export type Point=[number,number]
 export type Wall={id:string;a:Point;b:Point}
 export const gates={single:'单开门',double:'双开门',slide:'推拉门',passage:'门洞',window:'窗户'}
 export type Opening={id:string;wall:string;t:number;width:number;side:number;flip:boolean;kind:keyof typeof gates}
-export type Spec={name:string;art:string;layer:string;group:string;w:number;h:number;z:number;stack?:boolean;surface?:boolean;resize?:boolean}
+export type Spec={deviceProfile?:string;name:string;art:string;layer:string;group:string;w:number;h:number;z:number;stack?:boolean;surface?:boolean;resize?:boolean}
 export const lib:Record<string,Spec>=library
-export type Item={id:string;kind:string;x:number;y:number;r:number;w:number;h:number;z:number;color?:string;device?:string;parent?:string;masked?:boolean}
+export type Item={name?:string;note?:string;room?:string|null;status?:"在用"|"闲置"|"待维修";id:string;kind:string;x:number;y:number;r:number;w:number;h:number;z:number;color?:string;device?:string;parent?:string;masked?:boolean}
 export type Plan={version:1;floor:string;grid:number;walls:Wall[];openings:Opening[];items:Item[]}
 export type Mode='浏览'|'硬装'|'布置'
 export const blank=():Plan=>({version:1,floor:'ground',grid:100,walls:[],openings:[],items:[]})

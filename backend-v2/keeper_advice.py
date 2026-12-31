@@ -2,6 +2,7 @@
 from hashlib import sha256
 from datetime import datetime
 
+from catalog import LIGHTS
 from departure import uncertain
 from environment import zone
 from rules import Rule
@@ -99,7 +100,8 @@ def time_advice(v,now,devices,sensor,add):
         elif scene:
             extra["ruleId"] = scene["id"]
         if (not item and sensor and v["role"]!="member" and
-                (not scene or scene["enabled"] and not scene["rule"]["conditions"])):
+                (not scene or scene["enabled"] and not scene["rule"]["conditions"]
+                              and not any(a.get("adaptive") for a in actions))):
             extra["draft"] = timed_draft(sensor,scene["name"] if scene else title,at,actions,conditions,mode)
         add(kind,d,title,why,values,question,**extra)
 
@@ -177,6 +179,13 @@ def temperature_advice(v,d,name,air,sensor,now,add):
         return
     mode = "制冷" if hot else "制热"
     temp,source = climate_target(v,d,hot,air)
+    if vals.get("power"):
+        why += f'当前{vals["acMode"]}，目标 {vals["target"]}℃。'
+        add("climate",d,d["name"]+"运行中",why,**link)
+        return
+    if temp is None:
+        add("climate",d,name+"适合通风",source,**link)
+        return
     values = dict(power=True,target=temp,acMode=mode)
     if sensor and v["role"]!="member" and v["home"]["mode"]=="日常" and not (item and item["enabled"]):
         scheduled = linked_rule(v,"time",lambda r:any(a["device"]==d["id"] and a["values"].get("power")
@@ -193,17 +202,14 @@ def temperature_advice(v,d,name,air,sensor,now,add):
             if len(checks)<=18:
                 link["draft"] = timed_draft(sensor,name+mode,now.strftime("%H:%M"),
                                              [dict(device=d["id"],values=values)],checks)
-    if vals.get("power"):
-        why += f'当前{vals["acMode"]}，目标 {vals["target"]}℃。'
-        add("climate",d,d["name"]+"运行中",why,**link)
-        return
     if active or item and item["enabled"] and item["status"].startswith("冲突暂停"):
         add("climate",d,d["name"]+"温控待核实",why+"空调当前关闭，请检查自动化记录。",**link)
         return
     if humid:
         why+=f"湿度 {humidity:g}%，空调不能同时开启两种模式，建议先{mode}。"
     add("warm" if hot else "cold",d,"建议开启"+d["name"],
-        why+f"要不要我按{source}帮你{mode}至 {temp}℃？",values,**link)
+        why+(source+"。要不要我帮你开启空调？" if "室内" in source else
+             f"要不要我按{source}帮你{mode}至 {temp}℃？"),values,**link)
 
 
 def recommendations(v):
@@ -247,7 +253,7 @@ def recommendations(v):
         if d["level"]!=2 or did in desk["retained"]:
             continue
         if (away or desk.get("emptyLong")) and not disputed and values.get("power") and d["kind"] in (
-                "lamp","night","floorLamp","readingLamp","tv","speaker","airConditioner"):
+                *LIGHTS,"tv","speaker","airConditioner"):
             reason = "离家巡检中" if away else "全屋已连续至少 10 分钟无人"
             add("away",d,"建议关闭"+d["name"],reason+"，这台设备仍在运行。",{"power":False})
             continue

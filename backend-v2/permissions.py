@@ -35,7 +35,7 @@ def permissions(request: Request, home: str, data: Patch):
             require(cell.level<=max(1,TYPES[dev["kind"]]["level"]), "该设备只支持查看")
             db.execute("INSERT OR REPLACE INTO grants VALUES(?,?,?,?)", (home, cell.uid, cell.device, cell.level))
             if cell.level < 2:
-                db.execute("""UPDATE events SET result='权限已撤回' WHERE device=? AND actor=? AND result=?""",
+                db.execute("""UPDATE events SET result='权限已撤回' WHERE device=? AND actor=? AND result IN (?, '等待延时')""",
                            (cell.device, users[cell.uid], PENDING))
             label = ("不可见", "仅查看", "可控制")[cell.level]
             log(db, dev, actor["username"], "授权 · "+users[cell.uid]+" · "+label)

@@ -87,14 +87,15 @@ function Tile({v,d,post,open}:{v:View;d:Device;post:Post;open:()=>void}){
   const Icon=symbols[d.kind]||Scan
   const key=d.keys[0]
   const text=d.kind==='people'?'全屋人数探测':!key||key==='lux'?v.catalog[d.kind].name:v.caps[key].name+' '+display(v.caps[key],d.values[key])
-  const hint=camera?d.issue||(d.image?'在线':'暂无画面'):power?status+(d.kind==='airConditioner'&&status==='已开启'?' · '+d.values.acMode+' '+d.values.target+'℃':''):d.issue||text
+  const motion=d.moving&&Object.keys(d.moving).length?(v.clock.speed?'移动中':'模拟时间暂停，等待到位'):''
+  const hint=motion&&!d.issue?motion:camera?d.issue||(d.image?'在线':'暂无画面'):power?status+(d.kind==='airConditioner'&&status==='已开启'?' · '+d.values.acMode+' '+d.values.target+'℃':''):d.issue||text
   const timer=useRef(0)
   function cancel(){clearTimeout(timer.current)}
   return <article data-device={d.id} className={'lightTile '+(preview?'preview ':'')+(d.power&&!d.issue?'lit':'')}>
     <button className="info" onClick={open} onPointerDown={e=>{if(e.button===0)timer.current=window.setTimeout(open,550)}}
       onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel}>
       <span className="bulb"><Icon size={25}/></span>
-      <strong>{d.name}</strong><small aria-live="polite">{hint}</small>
+      <strong>{d.name}{v.devices.some(o=>o.id!==d.id&&o.name===d.name&&o.room===d.room)&&' · '+d.id.slice(-6)}</strong><small aria-live="polite">{hint}</small>
     </button>
     {camera&&<>
       {preview&&<Photo key={d.image} v={v} d={d}/>}
@@ -163,7 +164,10 @@ export function Detail({v,d,post,show,locate}:Props & Nav & {d:Device;locate?:()
       </label>
     })}
     {locate&&<button className="soft" onClick={locate}>在户型中查看</button>}
-    {d.sampled&&<Trend v={v} d={d}/>}
+    {d.moving&&Object.entries(d.moving).map(([key,goal])=><small key={key} role="status">
+      {v.caps[key].name} · 当前 {d.values[key]}% → 目标 {goal}% · {d.issue||(!v.clock.speed?'模拟时间暂停，恢复走时后继续':'移动中，等待到位')}
+    </small>)}
+    {d.sampled!=null&&<Trend v={v} d={d}/>}
     {v.role!=='member'&&<button className="soft" onClick={()=>show('编辑/'+d.id)}>编辑设备</button>}
   </div>
 }
@@ -176,12 +180,15 @@ function Trend({d,v}:{d:Device;v:View}){
     load()
     const timer=setInterval(load,5000)
     return ()=>{active=false;clearInterval(timer)}
-  },[v.houseId,d.id,d.room])
+  },[v.houseId,d.id,d.room,d.last?.result])
   return <div><small>最近采集 · {local(v,d.sampled!)}</small>
-    {rows.length>1&&d.keys.filter(k=>v.caps[k].mode==='measure'&&typeof d.values[k]==='number').map(k=>{
-      const a=rows.map(r=>r[k]),lo=Math.min(...a),hi=Math.max(...a)
+    {rows.length===1&&<small> · 已有 1 次采样，变化后显示趋势</small>}
+    {d.keys.map(k=>{
+      const a=rows.flatMap(r=>typeof r[k]==='boolean'?[Number(r[k])]:Number.isFinite(r[k])?[r[k]]:[])
+      if(a.length<2)return null
+      const lo=Math.min(...a),hi=Math.max(...a)
       return <div key={k}><small>{v.caps[k].name} · {lo} – {hi}{v.caps[k].unit} · 近 {a.length} 次</small>
-        <svg viewBox="0 0 300 48" className="w-full"><polyline fill="none" stroke="#ad651e" strokeWidth="2" points={a.map((n,i)=>[i*300/(a.length-1),44-40*(n-lo)/(hi-lo||1)].join(',')).join(' ')}/></svg>
+        <svg aria-label={v.caps[k].name+"历史曲线"} viewBox="0 0 300 48" className="w-full"><polyline fill="none" stroke="#ad651e" strokeWidth="2" points={a.map((n,i)=>[i*300/(a.length-1),44-40*(n-lo)/(hi-lo||1)].join(',')).join(' ')}/></svg>
       </div>
     })}
   </div>

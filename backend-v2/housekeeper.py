@@ -238,7 +238,7 @@ def facts(v, question, rooms, category, focus="", normalized=""):
                 continue
             if (focus or len(targets) != len(devices)) and not any(d["id"] == row["device"] for d in targets):
                 continue
-            if not failed or row["result"] not in ("成功","处理中"):
+            if not failed or row["result"] not in ("成功","处理中","等待延时","移动中"):
                 events.append((row["stamp"], row["name"], row["action"], row["result"],
                                row["device"] if row["device"] in visible else None))
     recent = sorted((e for e in events if start <= e[0] <= now+1), key=lambda e:e[0], reverse=True)
@@ -249,7 +249,7 @@ def facts(v, question, rooms, category, focus="", normalized=""):
                 continue
             seen.add(did)
         add("activity", f"{when(stamp)} · {name} · {action} · {result}",
-            line(name, when(stamp)+" · "+action, result, device=did, attention=result not in ("成功","完成")))
+            line(name, when(stamp)+" · "+action, result, device=did, attention=result not in ("成功","完成","处理中","等待延时","移动中")))
 
     selected = [e for e in evidence if e["type"] == category]
     if not question:
@@ -437,6 +437,26 @@ def _ask(request, home, data):
         preview = keeper_planner.propose(v,data.question,"",None,data.sleepChoice)
         require(preview and preview.get("ticket"),"睡前方案已变化，请重新提问。",409)
         return preview
+    q=keeper_commands.compact(data.question)
+    if keeper_context.DELAY.search(q) and not keeper_commands.GAS.search(q):
+        return keeper_context.schedule(current(request,home),q,data.focus)
+    if not data.focus and keeper_context.WEATHER_STATEMENT.fullmatch(q):
+        if result:=keeper_context.weather(current(request,home),q):
+            return result
+    if not data.focus and (match:=keeper_scenes.EXCLUSION.fullmatch(q)):
+        return keeper_scenes.except_devices(current(request,home),match)
+    explicit_scene=re.match(r"^(?:请|帮我|现在)*(?:运行|执行|启动|进入)",q)
+    ac_request="空调" in q and re.search(r"调到|设为|开到|风速|调成|设置为",q)
+    if keeper_queries.OCCUPANCY.fullmatch(q) or keeper_queries.REASON.search(q) or ac_request or explicit_scene:
+        v=current(request,home)
+        if data.focus:
+            require(any(d["id"]==data.focus for d in v["devices"]),"追问的设备不可用，请重新选择",409)
+        if result:=keeper_queries.explain(v,q,data.focus):
+            return result
+        if (ac_request or explicit_scene) and not keeper_commands.inspection(q):
+            preview=keeper_commands.preview(v,data.question,data.focus)
+            if preview and (preview.get("ticket") or preview.get("choices")):
+                return preview
     # Inference runs outside SQLite. Resolve against a fresh authorized snapshot
     # afterwards, including when the local model is slow or unavailable.
     intent = None

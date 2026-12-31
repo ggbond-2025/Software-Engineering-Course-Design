@@ -650,6 +650,92 @@
         ]
       },
       "enabled": true
+    },
+    {
+      "rule": {
+        "name": "回家",
+        "kind": "manual",
+        "mode": "日常",
+        "conditions": [
+          {
+            "source": "people",
+            "key": "people",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "actions": [
+          {
+            "device": "floorLamp",
+            "values": {
+              "power": true,
+              "brightness": 65
+            }
+          },
+          {
+            "device": "airConditioner",
+            "adaptive": true,
+            "values": {
+              "power": true
+            }
+          }
+        ]
+      },
+      "enabled": true
+    },
+    {
+      "rule": {
+        "name": "离家",
+        "kind": "manual",
+        "mode": "离家",
+        "conditions": [
+          {
+            "source": "people",
+            "key": "people",
+            "op": "eq",
+            "value": 0
+          }
+        ],
+        "actions": [
+          {
+            "device": "lamp",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "floorLamp",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "tv",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "airConditioner",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "night",
+            "values": {
+              "power": false
+            }
+          },
+          {
+            "device": "readingLamp",
+            "values": {
+              "power": false
+            }
+          }
+        ]
+      },
+      "enabled": true
     }
   ]
 }

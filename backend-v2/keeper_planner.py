@@ -272,10 +272,13 @@ def build(v,recipe):
                 current = reading(v,ac["room"],"air")
                 temp,source = needs.climate_target(v,ac,cool,current)
                 suggested=temp
-                if current is not None:
+                if temp is not None and current is not None:
                     temp = min(temp,math.ceil(current)-1) if cool else max(temp,math.floor(current)+1)
-                temp = max(16,min(30,temp))
-                if state.get("power") and state.get("acMode")==mode and (
+                if temp is not None:
+                    temp = max(16,min(30,temp))
+                if temp is None:
+                    notes.append(source)
+                elif state.get("power") and state.get("acMode")==mode and (
                         state["target"]<=temp if cool else state["target"]>=temp):
                     notes.append(f"{ac['name']}已经在{mode}，目标温度为 {state['target']}℃。")
                 elif current is not None and (current<=temp if cool else current>=temp):
@@ -286,7 +289,7 @@ def build(v,recipe):
                         values["fan"] = pref["fan"]
                     propose(ac,values)
                     if temp==suggested and source!="默认建议":
-                        notes.append(f"按{source}，建议设为 {temp}℃。")
+                        notes.append(source+"。" if "室内" in source else f"按{source}，建议设为 {temp}℃。")
                 if "除湿" in goals:
                     notes.append(f"空调不能同时使用两种模式，建议先{mode}。")
             else:

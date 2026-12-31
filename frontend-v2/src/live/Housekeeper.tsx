@@ -1,8 +1,9 @@
+import { Editor } from './Automations'
 import { ChatModel } from './ChatModel'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowUp, ChevronRight, CircleAlert, DoorOpen, House, Lightbulb, LockKeyhole, RefreshCw, ShieldCheck, Sparkles, Thermometer, Wifi } from 'lucide-react'
 import { request } from '../auth'
-import { local, locationName, type DepartureGroup, type View, type Props } from './model'
+import { local, locationName, type DepartureGroup, type Rule, type View, type Props } from './model'
 import { Activity, KeeperTools } from './KeeperTools'
 import { Care, CareGuide, Effects, type Tip, type Tracking } from './Care'
 
@@ -10,15 +11,20 @@ type DeviceLink = {id:string; status?:string; level?:'紧急'|'一般'}
 type ReplyRow = { title:string; detail:string; status:string; device:string|null; attention:boolean }
 type SceneOption={key:string;name?:string;label:string;detail:string}
 type NextStep={label:string;question:string;focus?:string;key?:string}
-type Reply = { provider?:string; answer:string; mode:'local-model'|'fallback'; evidence:string[]; devices:DeviceLink[]; rows:ReplyRow[]; stamp:number; followUps?:NextStep[]; ticket?:string; choices?:string[]; choiceLabels?:Record<string,string>; together?:string; alternative?:string; intent?:string; focusId?:string; confirmLabel?:string; selected?:string[]; needsRoom?:boolean; sceneOptions?:SceneOption[]; sceneMenu?:string; sleepOptions?:SceneOption[] }
+type Reply = { scheduleDraft?:Rule; provider?:string; answer:string; mode:'local-model'|'fallback'; evidence:string[]; devices:DeviceLink[]; rows:ReplyRow[]; stamp:number; followUps?:NextStep[]; ticket?:string; choices?:string[]; choiceLabels?:Record<string,string>; together?:string; alternative?:string; intent?:string; focusId?:string; confirmLabel?:string; selected?:string[]; needsRoom?:boolean; sceneOptions?:SceneOption[]; sceneMenu?:string; sleepOptions?:SceneOption[] }
 type Receipt = {run:number|null; events:number[]}
 type Outcome = {kind:'sent';receipt:Receipt} | {kind:'cancelled'} | {kind:'error';message:string}
 type SnapshotReply = Reply & { checks:string; guard:string; outcome?:Outcome; discovery?:string; sceneOrigin?:string; adviceKey?:string; need?:string; relatedRules?:string[]; roomOptions?:string[]; roomWord?:string; addLampRoom?:string }
 
+function ordinalIndex(text:string){
+  const m=text.match(/^第?([一二三四五六七八九]|[1-9]\d?)(?:个|台|盏|项)?$/)
+  return m?(Number(m[1])||'一二三四五六七八九'.indexOf(m[1])+1)-1:undefined
+}
+
 function matchSceneOption(options:SceneOption[],text:string){
   const term=text.replace(/^(?:那就|那|我想|我要|帮我|请|就|选|直接)+/,'').replace(/(?:吧|呀|就好|就行了?)$/,'')
-  const ordinal=term.match(/^第?([一二三四五六七八九1-9])个?$/)
-  if(ordinal)return options[(Number(ordinal[1])||'一二三四五六七八九'.indexOf(ordinal[1])+1)-1]
+  const index=ordinalIndex(term)
+  if(index!==undefined)return options[index]
   const exact=options.filter(o=>o.label.replace(/[「」]/g,'')===term.replace(/[「」]/g,''))
   if(exact.length===1)return exact[0]
   if(/^(?:我)?(?:自己|单独|手动|逐个|分别|只)?(?:来|选|选择|调整|操作|调节|控制|调|选一下)?设备$|^(?:我自己选|自己选|单独调|手动)$/.test(term)){
@@ -148,8 +154,10 @@ function ResultRows({rows,v,show,expand=false,selected,toggleDevice,busy}:{rows:
   const visible=new Set(v.devices.map(d=>d.id))
   function render(item:ReplyRow,i:number) {
     const {device,title,detail,status,attention}=item
+    const target=v.devices.find(d=>d.id===device)
+    const duplicate=target&&v.devices.some(d=>d.id!==device&&d.room===target.room&&d.name===target.name)
     const content=<>
-      <span className="reply-label">{title}{detail&&<small>{detail}</small>}</span>
+      <span className="reply-label">{title}{duplicate&&' · 编号 '+device?.slice(-6)}{detail&&<small>{detail}</small>}</span>
       <span className={'reply-status'+(attention?' caution':'')}>{attention&&<CircleAlert size={14}/>}{status}</span>
     </>
     if(device&&selected&&toggleDevice)return <label className="reply-item" key={device}>
@@ -183,11 +191,14 @@ function CommandResult({reply,v,show,history,toggleDevice,busy}:{reply:SnapshotR
   const rows=reply.rows.map(row=>{
     const entry=receipts.find(e=>e.device===row.device)
     const status=skipped?'已跳过':row.device?entry?.result:report?.result
-    return {...row,detail:row.status,status:status??'等待回执',attention:!!status&&!['成功','完成','处理中'].includes(status)}
+    return {...row,detail:row.status,status:status??'等待回执',attention:!!status&&!['成功','完成','处理中','移动中','等待延时'].includes(status)}
   })
   const failed=rows.filter(row=>row.attention).length
-  const waiting=rows.some(row=>['等待回执','处理中'].includes(row.status))
+  const moving=rows.some(row=>row.status==='移动中')
+  const delayed=rows.some(row=>row.status==='等待延时')
+  const waiting=rows.some(row=>row.device&&['等待回执','处理中'].includes(row.status))
   const message=skipped?'场景条件未满足，已跳过。':waiting?'指令已发送，正在等待回执。':
+    moving||delayed?(v.clock.speed===0?'模拟时间暂停，恢复走时后继续。':moving?'窗帘移动中，等待到位。':'等待延时动作执行。'):
     failed?('有 '+failed+' 项未完成，请查看下方结果。'):'已执行成功。'
   return <div className="keeper-result">
     <p className="reply" role="status">{message}</p>
@@ -277,11 +288,13 @@ export function Housekeeper(props:KeeperProps){
   const day=local(v,v.clock.stamp).slice(0,10)
   useEffect(()=>setHandled([]),[day])
   // Reset private replies on access changes without losing the active tab after saving a rule.
-  const scope=JSON.stringify([v.devices.map(d=>[d.id,d.level]),v.rules.filter(r=>r.rule).map(r=>r.id)])
-  return <KeeperPanel key={scope} {...props} section={section} select={select} handled={handled} finish={finish} retry={retry} replan={replan}/>
+  const scope=JSON.stringify([v.houseId,v.uid,v.role,v.devices.map(d=>[d.id,d.level,d.room,d.name]),v.rules.filter(r=>r.rule).map(r=>r.id)])
+  const [draft,setDraft]=useState('')
+  return <KeeperPanel draft={draft} setDraft={setDraft} key={scope} {...props} section={section} select={select} handled={handled} finish={finish} retry={retry} replan={replan}/>
 }
 
-function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,handled,finish,retry,replan}:KeeperProps & {
+function KeeperPanel({draft,setDraft,v,show,connected,post,go,tracking,observe,section,select,handled,finish,retry,replan}:KeeperProps & {
+  draft:string;setDraft:React.Dispatch<React.SetStateAction<string>>
   retry?:Replan;replan:(value?:Replan)=>void
   section:Section;select:(s:Section)=>void;handled:string[];finish:(key:string)=>void
 }) {
@@ -289,7 +302,7 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
   const path='homes/'+v.houseId+'/housekeeper/'
   const [summary,setSummary]=useState<SnapshotReply>()
   const [answer,setAnswer]=useState<SnapshotReply>()
-  const [draft,setDraft]=useState('')
+  const [reviewing,setReviewing]=useState(false)
   const [question,setQuestion]=useState('')
   const [error,setError]=useState('')
   const [summaryError,setSummaryError]=useState('')
@@ -374,6 +387,12 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
       setAnswer({...answer,outcome:{kind:'error',message:message+' 请核对日志后再操作。'}})
     }finally{setSending(false)}
   }
+  function cancelSchedule(){
+    setReviewing(false)
+    setDraft('')
+    setError('')
+    setAnswer(prev=>prev&&{...prev,scheduleDraft:undefined,relatedRules:undefined,answer:'已取消倒计时草稿，未保存计划。'})
+  }
   function nextStep(item:NextStep){
     return item.key?ask(item.label,undefined,undefined,undefined,undefined,item):ask(item.question,item.focus)
   }
@@ -398,12 +417,16 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
       }
     }
     if(cancel||/^(确认|确认执行|确定|执行|好|好的|好啊|好呀|可以|可以的|行|那就这样|就这样吧|按这个来|执行选中项)$/.test(short)){
-      if(ticket)await decide(!cancel)
+      if(answer?.scheduleDraft){
+        if(cancel)cancelSchedule()
+        else {setDraft('');setReviewing(true)}
+      }
+      else if(ticket)await decide(!cancel)
       else if(alternative&&answer){
         if(!cancel)await ask(alternative,answer.focusId)
         else {setDraft('');setAnswer({...answer,alternative:undefined,answer:'好的，保持当前状态。'})}
       }
-      else if(answer?.followUps?.length){
+      else if(answer?.followUps?.length&&!answer.outcome){
         if(cancel){
           setDraft('');setAnswer({...answer,followUps:undefined,answer:'好的，保持当前状态。'})
         }else if(answer.followUps.length===1){
@@ -417,10 +440,11 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
     if(ticket&&selected&&answer&&!deviceId&&!adviceKey){
       const keep=short.match(/^(?:那就|那)?只(?:打开|开启|开|关掉|关闭|关|调|要|选|保留|用)?(.+?)(?:就行了?|就好|吧)?$/)
       const skip=short.match(/^(?:不(?:要|用)|先别|别)(?:打开|开|关闭|关|动|调)?(.+?)(?:了|吧)?$/)
-      if(keep||skip||/^(全选|都选|全部选中)$/.test(short)){
-        const term=(keep??skip)?.[1]
-        const matching=answer.rows.filter(r=>r.device&&(!term||r.title.includes(term)||
-          (v.devices.find(d=>d.id===r.device)?.kind==='exhaustFan'&&['换气扇','排气扇'].includes(term))))
+      const term=(keep??skip)?.[1]
+      const index=ordinalIndex(term??short.replace(/^选/,''))
+      if(keep||skip||index!==undefined||/^(全选|都选|全部选中)$/.test(short)){
+        const matching=answer.rows.filter(r=>r.device).filter((r,i)=>index!==undefined?i===index:
+          !term||r.title.includes(term)||(v.devices.find(d=>d.id===r.device)?.kind==='exhaustFan'&&['换气扇','排气扇'].includes(term)))
         if(!matching.length||term&&matching.length>1){
           setError('请在下方勾选具体设备，当前选择没有改变。');return
         }
@@ -439,8 +463,13 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
     }
     if(!adviceKey&&!deviceId&&answer?.choices?.length){
       const pick=q.replace(/^(?:那就|就|选|只要|那)/,'').replace(/(?:吧|就行|好了|呗)?[。！!]*$/,'')
+      const index=ordinalIndex(pick)
       const both=answer.choices.length===2&&/^(?:这?两盏|两个)(?:都|一起)?(?:要|调)?$/.test(pick)
-      if(answer.together&&(both||/^(?:全部|全|都|一起)(?:都|一起)?(?:要|调)?$/.test(pick))){
+      if(index!==undefined){
+        deviceId=answer.choices[index]
+        if(!deviceId){setError('没有这个序号，请按下方顺序选择设备。');return}
+        q=question
+      }else if(answer.together&&(both||/^(?:全部|全|都|一起)(?:都|一起)?(?:要|调)?$/.test(pick))){
         q=answer.together
       }else if(pick.length>=2){
         const matches=v.devices.filter(d=>answer.choices?.includes(d.id)&&
@@ -474,6 +503,11 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
     finally{setAsking(false)}
   }
   if(!v.keeper)return <p role="status">请等待管家服务更新后刷新页面。</p>
+  if(reviewing&&answer?.scheduleDraft&&v.role!=='member')return <section className="care-draft" aria-label="核对倒计时">
+    <p>核对倒计时 · 保存后按家庭时钟开始计时。可在「自动化」中暂停或删除计划。</p>
+    <Editor v={v} draft={{rule:answer.scheduleDraft}} close={cancelSchedule}
+      post={(path,body)=>post(path,body,id=>go('自动化',id))}/>
+  </section>
   const {alerts,reminders,watch,plans,guard}=v.keeper
   const status=householdStatus(v,connected)
   const atHome=status==='在家概览'
@@ -532,7 +566,7 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
           remember([]);setAnswer(undefined);setQuestion('');setError('');setDraft('')
         }}>新对话</button>}
       </div>
-      <small>可以查状态、控制设备或运行手动场景。操作前会列出变更，确认后才执行。</small>
+      <small>可以查状态、控制设备或运行手动场景。{v.role!=='member'&&'也可以说「十分钟后关闭客厅主灯」创建倒计时草稿。'}操作前会列出变更，确认后才执行。</small>
       <div className="suggestions">{[firstQuestion,...suggestions,'关闭所有灯',...v.rules.filter(r=>r.enabled&&r.rule?.kind==='manual').slice(0,2).map(r=>'运行「'+r.name+'」')].map((q,i)=><button className="soft" key={i} disabled={asking||sending} onClick={()=>ask(q)}>{q}</button>)}</div>
       <form onSubmit={e=>{e.preventDefault();ask(draft)}}>
         <input aria-label="向管家提问" value={draft} onChange={e=>setDraft(e.target.value)} maxLength={500} placeholder={ticket?'输入「确认执行」或「取消」':answer?.sceneOptions?'点选下方方案，或说「第一个」':answer?.together?'说出灯名，或者说「都调」':'例如，把客厅的灯稍微调亮一点'} />
@@ -561,7 +595,11 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
             预览{alternative}
           </button>
         </div>}
-        {!!answer?.followUps?.length&&<div className="suggestions" role="group" aria-label="建议下一步">
+        {answer?.scheduleDraft&&v.role!=='member'&&<div className="suggestions">
+          <button className="soft" onClick={cancelSchedule}>取消草稿</button>
+          <button className="accent" disabled={!connected} onClick={()=>setReviewing(true)}>核对倒计时</button>
+        </div>}
+        {!!answer?.followUps?.length&&!answer.outcome&&<div className="suggestions" role="group" aria-label="建议下一步">
           {answer.followUps.map(item=><button className="soft" key={item.label} disabled={!connected||sending||asking}
             onClick={()=>nextStep(item)}>{item.label}</button>)}
         </div>}
@@ -574,7 +612,7 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
         </div>}
         {!!answer?.relatedRules?.length&&!answer.outcome&&<div className="suggestions" aria-label="关联自动化">
           {v.rules.filter(r=>answer.relatedRules?.includes(r.id)).map(r=><button key={r.id} className="soft"
-            onClick={()=>go('自动化',r.id)}>查看「{r.name}」 · {r.status||'已启用'}</button>)}
+            onClick={()=>go('自动化',r.id)}>查看「{r.name}」 · {r.enabled?r.status||'已启用':'已暂停'}</button>)}
         </div>}
         {answer?.needsRoom&&<div className="suggestions">
           {v.rooms.filter(r=>!answer.roomOptions||answer.roomOptions.includes(r.id)).map(r=><button key={r.id} className="soft" onClick={()=>ask(r.name)}>{r.name}</button>)}
@@ -583,7 +621,8 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
         {!!answer?.choices?.length&&<div className="suggestions">
           {answer.choices.map(id=>{
             const d=v.devices.find(item=>item.id===id)
-            return d&&<button key={id} className="soft" onClick={()=>ask(question,id)}>{locationName(v,d.room)} · {answer.choiceLabels?.[id]??d.name}</button>
+            return d&&<button key={id} className="soft" onClick={()=>ask(question,id)}>{locationName(v,d.room)} · {answer.choiceLabels?.[id]??d.name}
+              {v.devices.some(o=>o.id!==id&&o.room===d.room&&o.name===d.name)&&' · 编号 '+id.slice(-6)}</button>
           })}
           {answer.together&&<button className="soft" onClick={()=>ask('都调')}>都调</button>}
         </div>}

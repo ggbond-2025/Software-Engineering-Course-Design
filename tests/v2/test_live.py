@@ -37,6 +37,18 @@ class Client:
         return self.call("/api/state")
 
 
+def cleanup_database(tmp):
+    # Windows may briefly keep SQLite file handles after the server process exits.
+    for attempt in range(11):
+        try:
+            tmp.cleanup()
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) != 32 or attempt == 10:
+                raise
+            time.sleep(.1)
+
+
 class Live(unittest.TestCase):
     def service(self, app):
         with socket.socket() as sock:
@@ -59,7 +71,7 @@ class Live(unittest.TestCase):
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        self.addCleanup(cleanup_database, tmp)
         self.db = tmp.name + "/test.sqlite"
         self.a = self.service("api")
         self.b = Client(self.a.url)

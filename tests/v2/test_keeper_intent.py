@@ -57,7 +57,7 @@ class IntentTests(unittest.TestCase):
         ac=dict(id="ac",name="厨房空调",kind="airConditioner",room="k",level=2,issue="",last=None,
                 keys=["power","acMode","target"],values=dict(power=True,acMode="制冷",target=23))
         self.v["devices"].append(ac)
-        for output in ("","状态/家庭设备","控制/打开厨房空调","方案/降温","澄清/","计划/"):
+        for output in ("","状态/家庭设备","控制/打开厨房空调","方案/降温","澄清/","计划/","交流/聊天"):
             reply=self.ask("外面下雪了",output)
             self.assertIn("变冷",reply["answer"])
             self.assertIn("制冷",reply["answer"])

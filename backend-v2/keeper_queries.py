@@ -1,5 +1,7 @@
 """Resolve state questions using visible entities and the latest confirmed readings."""
 import re
+from datetime import datetime
+from environment import zone
 
 from catalog import LIGHTS, TYPES, describe
 from departure import uncertain
@@ -55,6 +57,64 @@ def select_devices(v, question, normalized="", focus=""):
     if room_ids is not None:
         return devices
     return None
+
+
+OCCUPANCY = re.compile(r"(?:请|帮我|看看|查一下|现在|目前|家里|全屋|还有|还|到底|我们家|家中)*(?:有人(?:在家|在)?|有没(?:有)?人(?:在家)?|有几个人(?:在家)?|几个人在家|有多少人(?:在家)?|没人(?:在家)?)(?:吗|呢|嘛|么)?\??$")
+REASON = re.compile("为什么|怎么突然|为何|怎么自己|什么原因|谁(?:把|开|关|动|调)")
+
+
+def explain(v,question,focus=""):
+    """Use only the caller's filtered event and report snapshots. Do not infer causality."""
+    q=compact(question)
+    reply=dict(mode="fallback",stamp=v["clock"]["stamp"],rows=[],devices=[],evidence=[])
+    if OCCUPANCY.fullmatch(q):
+        sensor=next((d for d in v["devices"] if d["kind"]=="people"),None)
+        if not sensor:
+            return dict(reply,answer="当前没有可查看的全屋人数探测器，无法判断是否有人在家。")
+        count=sensor["values"].get("people")
+        if uncertain(sensor) or count is None:
+            return dict(reply,answer="人数探测器暂时没有有效读数，无法确认家中是否有人。")
+        keeper=v["keeper"]
+        if keeper.get("guard",{}).get("disputed") or (count==0 and any(
+                m["state"]=="在家" for m in keeper.get("presence",[]))):
+            return dict(reply,answer="成员标记与人数读数不一致，请先核实在家状态。")
+        text=f"全屋探测器当前检测到 {count} 人。" if count else "全屋探测器目前没有检测到人，不能据此确认所有人都已离家。"
+        if sensor.get("sampled") is not None:
+            sampled=datetime.fromtimestamp(sensor["sampled"],zone(v["home"]["zone"]))
+            text+=sampled.strftime(" 采样时间为 %m月%d日 %H:%M:%S（家庭时间）。")
+        return dict(reply,answer=text,evidence=[sensor["name"]+f" · {count} 人"])
+    if not REASON.search(q) or not re.search("开|关|启动|调温|调高|调低|亮了|灭了|运行",q) or "守护" in q:
+        return None
+    if not focus and not (re.search("灯|设备|电器",q) or any(
+            d["name"] in q or any(k in q for k in aliases(d["kind"])) for d in v["devices"])):
+        return None
+    ids={d["id"] for d in select_devices(v,q,focus=focus) or []}
+    switch="电源 关" if re.search("关|灭了",q) else "电源 开" if re.search("开|启动|亮了",q) else ""
+    for e in v["logs"]:
+        if e["device"] not in ids or e["action"].startswith("授权 · "):
+            continue
+        if switch and switch not in e["action"]:
+            continue
+        if "自动" in q and e["actor"]!="自动化":
+            continue
+        failed=bool(re.search("没|失败|不了|不能",q))
+        if failed==(e["result"]=="成功") or e["stamp"]>v["clock"]["stamp"]+1:
+            continue
+        when=datetime.fromtimestamp(e["stamp"],zone(v["home"]["zone"])).strftime("%m月%d日 %H:%M")
+        report=next((r for r in v["reports"] if r["id"]==e["run"]),None)
+        cause=e["actor"]
+        if report:
+            cause+=f'运行了「{report["name"]}」，{report["summary"]}'
+            reply["evidence"]=report["checks"]
+            if any(r["id"]==report.get("rule") and r["rule"] for r in v["rules"]):
+                reply["relatedRules"]=[report["rule"]]
+        answer=f'最近一次相关记录在{when}。{cause}，{e["name"]}的操作为「{e["action"]}」，结果为{e["result"]}。'
+        if reply["evidence"]:
+            answer+="\n当时的判断依据为"+"，".join(reply["evidence"][:4])+"。"
+        elif e["run"] and not report:
+            answer+="当前可见记录不包含具体触发条件。"
+        return dict(reply,answer=answer,focusId=e["device"])
+    return dict(reply,answer="最近可见的记录中没有找到对应操作，暂时无法确认原因。")
 
 
 def room_check(v,question):

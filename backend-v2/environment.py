@@ -72,7 +72,9 @@ def advance(db):
                 d["lux"]=min(200000,round(d["s"].get("lux",0)*shade+gain))
         for d in rows:
             state=d["s"]
-            if d["kind"]=="curtain" and dt:
+            if not d["online"] or d["fault"]!="正常":
+                continue
+            if d["kind"]=="curtain" and dt and ("curtainGoal" in state or "sheerGoal" in state):
                 for k in ("curtain","sheer"):
                     goal=state.get(k+"Goal")
                     if goal is not None:
@@ -80,9 +82,9 @@ def advance(db):
                         if state[k]==goal:
                             del state[k+"Goal"]
                 save_state(db,d["hardware"],state)
-            if not d["online"] or d["fault"]!="正常":
-                continue
-            read={}
+                if not ("curtainGoal" in state or "sheerGoal" in state):
+                    db.execute("UPDATE events SET result='成功' WHERE device=? AND result='移动中'",(d["id"],))
+            read={k:v for k,v in state.items() if k in CAPS and CAPS[k]["mode"] in ("read","write")}
             for k,v in state.items():
                 if CAPS.get(k,{}).get("mode")!="measure":
                     continue

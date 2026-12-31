@@ -1,7 +1,7 @@
 {
   "sofa": {"name": "三人沙发", "group": "客厅", "w": 2200, "h": 1000, "z": 800, "art": "sofa", "layer": "floor", "resize": true},
-  "floorLamp": {"name": "智能落地灯", "group": "照明", "w": 400, "h": 400, "z": 1580, "art": "floorLamp", "layer": "floor"},
-  "lamp": {"name": "智能吸顶灯", "group": "照明", "w": 500, "h": 500, "z": 100, "art": "lamp", "layer": "ceiling"},
+  "floorLamp": {"deviceProfile": "lamp", "name": "智能落地灯", "group": "照明", "w": 400, "h": 400, "z": 1580, "art": "floorLamp", "layer": "floor"},
+  "lamp": {"deviceProfile": "lamp", "name": "智能吸顶灯", "group": "照明", "w": 500, "h": 500, "z": 100, "art": "lamp", "layer": "ceiling"},
   "doubleBed": {"name": "双人床", "group": "卧室", "w": 1800, "h": 2000, "z": 450, "art": "doubleBed", "layer": "floor", "resize": true},
   "fridge": {"name": "智能冰箱", "group": "厨餐", "w": 800, "h": 800, "z": 1820, "art": "fridge", "layer": "floor"},
   "curtain": {"name": "电动窗帘窗纱", "group": "客厅", "w": 1600, "h": 300, "z": 2400, "art": "curtain", "layer": "window"},
@@ -11,7 +11,7 @@
   "cabinet": {"name": "厨房橱柜", "group": "厨房", "w": 1700, "h": 700, "z": 870, "art": "cabinet", "layer": "floor", "surface": true, "resize": true},
   "sideboard": {"name": "矮边柜", "group": "客厅", "w": 900, "h": 500, "z": 720, "art": "sideboard", "layer": "floor", "surface": true},
   "desk": {"name": "书桌", "group": "书房", "w": 1200, "h": 700, "z": 740, "art": "desk", "layer": "floor", "surface": true, "resize": true},
-  "night": {"name": "智能小夜灯", "group": "照明", "w": 300, "h": 300, "z": 170, "art": "night", "layer": "floor", "stack": true},
+  "night": {"deviceProfile": "lamp", "name": "智能小夜灯", "group": "照明", "w": 300, "h": 300, "z": 170, "art": "night", "layer": "floor", "stack": true},
   "dining": {"name": "餐桌", "group": "餐厅", "w": 1600, "h": 900, "z": 750, "art": "dining", "layer": "floor", "surface": true, "resize": true},
   "chair": {"name": "椅子", "group": "餐厅", "w": 500, "h": 500, "z": 820, "art": "chair", "layer": "floor"},
   "singleBed": {"name": "单人床", "group": "卧室", "w": 1200, "h": 1800, "z": 450, "art": "singleBed", "layer": "floor", "resize": true},
@@ -39,8 +39,8 @@
   "liftDesk": {"name": "电动升降桌", "group": "书房", "w": 1400, "h": 700, "z": 1200, "art": "liftDesk", "layer": "floor", "surface": true},
   "recliner": {"name": "电动躺椅", "group": "客厅", "w": 900, "h": 1400, "z": 1020, "art": "recliner", "layer": "floor"},
   "smartDoor": {"name": "智能电动门", "group": "门窗", "w": 900, "h": 200, "z": 2100, "art": "smartDoor", "layer": "door"},
-  "readingLamp": {"name": "阅读灯", "group": "照明", "w": 300, "h": 300, "z": 430, "art": "readingLamp", "layer": "floor", "stack": true},
-  "exhaustFan": {"name": "排风扇", "group": "环境", "w": 400, "h": 400, "z": 180, "art": "exhaustFan", "layer": "wall"},
+  "readingLamp": {"deviceProfile": "lamp", "name": "阅读灯", "group": "照明", "w": 300, "h": 300, "z": 430, "art": "readingLamp", "layer": "floor", "stack": true},
+  "exhaustFan": {"deviceProfile": "switch", "name": "排风扇", "group": "环境", "w": 400, "h": 400, "z": 180, "art": "exhaustFan", "layer": "wall"},
   "smartLock": {"name": "智能门锁", "group": "门窗", "w": 100, "h": 100, "z": 240, "art": "smartLock", "layer": "door"},
   "bench": {"name": "双人沙发", "group": "客厅", "w": 1600, "h": 900, "z": 800, "art": "sofa", "layer": "floor", "resize": true},
   "roundTable": {"name": "圆餐桌", "group": "餐厅", "w": 1400, "h": 1400, "z": 750, "art": "round", "layer": "floor", "surface": true},
@@ -67,5 +67,5 @@
   "contact": {"name": "门窗传感器", "group": "安全", "w": 200, "h": 100, "z": 100, "art": "contact", "layer": "opening"},
   "camera": {"name": "摄像头", "group": "安全", "w": 300, "h": 300, "z": 250, "art": "camera", "layer": "wall"},
   "people": {"name": "毫米波人数探测器", "group": "安全", "w": 300, "h": 300, "z": 80, "art": "people", "layer": "ceiling"},
-  "plug": {"name": "智能插座", "group": "其他", "w": 200, "h": 200, "z": 80, "art": "plug", "layer": "wall"}
+  "plug": {"deviceProfile": "switch", "name": "智能插座", "group": "其他", "w": 200, "h": 200, "z": 80, "art": "plug", "layer": "wall"}
 }

@@ -1,11 +1,12 @@
 """Resolve explicit Chinese instructions against the caller's visible household."""
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import Lock
 from time import monotonic
 
 import keeper_adjustments as adjustments
+import climate
 from accounts import access
 from automation import run_manual
 from base import require
@@ -15,7 +16,7 @@ from departure import uncertain
 from devices import Control, submit
 from homes import snapshot
 from rooms import KINDS
-from rules import Rule
+from rules import Rule, Action as RuleAction
 
 
 class Clarify(Exception):
@@ -42,6 +43,9 @@ class Plan:
     source: dict | None = None
     # Only the server builds a recipe. Clients may narrow its device IDs.
     recipe: tuple = ()
+    excluded: tuple = ()
+    # Revalidate the proposed actions on confirmation, not the wording or rounding of a reading.
+    notes: list = field(default_factory=list,compare=False)
 
 
 ALIASES = {
@@ -247,6 +251,46 @@ def target(v,d,values):
                 before={k:d["values"][k] for k in values if k in d["values"]}, last=d["last"])
 
 
+def ac_settings(v,q,focus):
+    """Parse a single AC's explicit settings. Every clause has to be accounted for."""
+    match=re.fullmatch(r"(打开|开启|启动)?([^,、]*?空调)(.*)",q)
+    if not match:
+        return None
+    start,name,rest=match.groups()
+    after=re.match(r"打开|开启|启动",rest)
+    if after:
+        rest=rest[after.end():]
+    if not rest:
+        return None
+    values={"power":True} if start or after else {}
+    if start or after:
+        rest=re.sub(r"^(?:,|、|并且|同时|并|然后|再)+","",rest)
+    clauses=re.split(r"(?:,|、|并且|同时|并|然后|再)+",rest.lstrip(","))
+    for part in clauses:
+        if not part:
+            return None
+        mode=re.fullmatch(rf"(?:的?模式)?(?:{ADJUST})?(制冷|制热|除湿)(?:模式)?",part)
+        temp=re.fullmatch(rf"(?:的?(?:目标)?温度)?(?:{ADJUST})?(\d{{1,3}}|[一二三]?十[一二三四五六七八九]?)(?:度|°C)?",part,re.I)
+        fan=re.fullmatch(rf"的?风速(?:{ADJUST})?([一二两三四五六七八九]|\d{{1,2}})档?",part)
+        if mode:
+            key,val="acMode",mode[1]
+        elif temp:
+            key,val="target",adjustments.number(temp[1])
+        elif fan:
+            key,val="fan",adjustments.number(fan[1])
+        else:
+            return None
+        if key in values or not valid(key,val):
+            raise Clarify("空调设置重复或超出范围，请核对模式、温度和风速。")
+        values[key]=val
+    if not values:
+        return None
+    found=resolve(v,name,focus,False)
+    if len(found)!=1 or found[0]["kind"]!="airConditioner":
+        raise Clarify("请明确要设置的空调。")
+    return Plan([target(v,found[0],values)])
+
+
 def plan(v, question, focus):
     q = compact(question)
     if inspection(q):
@@ -268,12 +312,15 @@ def plan(v, question, focus):
         if re.search(r"别|不[要用许想必]|取消",q):
             raise Clarify("好的，保持现在的状态，没有执行操作。")
         if re.search(rf"{SWITCH}|{ADJUST}|执行|运行|调|升|降",q):
-            raise Clarify("没有执行操作。对话支持立即控制，定时和条件请在「自动化」中设置。")
+            raise Clarify("没有执行操作。可以说「十分钟后关闭客厅主灯」，其他定时和条件请在「自动化」中设置。")
         return None
     scene = re.fullmatch(r"(?:运行|启动|执行|开启|打开|切换到|进入)(?:场景)?[「“]?(.+?)[」”]?(?:场景|模式)?",q)
     if scene:
         choices = [r for r in v["rules"] if r["rule"] and r["rule"]["kind"]=="manual"
                    and compact(r["name"])==scene[1]]
+        if not choices and scene[1]=="睡眠":
+            choices = [r for r in v["rules"] if r["rule"] and r["rule"]["kind"]=="manual"
+                       and r["name"]=="晚安" and "睡眠" in r.get("uses",[])]
         if len(choices)>1:
             raise Clarify("有多个同名场景，请在「自动化」中选择。")
         if choices:
@@ -283,6 +330,8 @@ def plan(v, question, focus):
             return scene_plan(v,item)
         if q.startswith(("执行","运行","进入")) or q.endswith("场景"):
             raise Clarify("没有找到可运行的同名手动场景，请检查名称或权限。")
+    if action:=ac_settings(v,q,focus):
+        return action
     # A compound instruction is previewed only if every clause resolves cleanly.
     # “卫生间开灯和排风扇” and “把卫生间的灯和排风扇打开” share a verb.
     _,prefix=room_scope(v,q,prefix=True)
@@ -332,14 +381,26 @@ _pending = {}
 _lock = Lock()
 
 
-def scene_plan(v,item,individual=False):
+def scene_plan(v,item,individual=False,excluded=()):
     devices = {d["id"]:d for d in v["devices"]}
     rule = item["rule"]
-    targets = [target(v,devices[a["device"]],a["values"]) for a in rule["actions"]]
+    targets=[]
+    notes=[]
+    for a in rule["actions"]:
+        if a["device"] in excluded:
+            continue
+        d=devices[a["device"]]
+        values,note=climate.scene(RuleAction.model_validate(a),v,d)
+        if note:
+            notes.append(d["name"]+" · "+note)
+        if values:
+            targets.append(target(v,d,values))
+    if not targets and (individual or not rule["mode"]):
+        raise Clarify("当前无须调节，或缺少有效温度读数。")
     saved = {k:item[k] for k in ("id","name","rule","enabled")}
     if individual:
-        return Plan(targets,source=saved)
-    return Plan(targets,saved,v["home"]["mode"] if rule["mode"] else None)
+        return Plan(targets,source=saved,excluded=excluded,notes=notes)
+    return Plan(targets,saved,v["home"]["mode"] if rule["mode"] else None,notes=notes)
 
 
 def advice_plan(v,key):
@@ -590,11 +651,31 @@ def confirmable(v,question,focus,action):
     reply.update(answer=f"{title}，请确认。",ticket=key)
     if action.skipped:
         reply["answer"]+=f"\n已排除 {action.skipped} 台只读设备。"
+    for note in action.notes:
+        reply["answer"]+="\n"+note
+    source=scene or action.source
+    delays={a["device"]:a.get("delay",0) for a in source["rule"]["actions"]} if source else {}
     for t in action.targets:
+        seconds=delays.get(t["id"])
+        if "power" not in t["values"] and {"target","acMode","fan"}.intersection(t["values"]):
+            device=next(d for d in v["devices"] if d["id"]==t["id"])
+            if device["kind"]=="airConditioner" and not device["values"].get("power"):
+                reply["answer"]+=f'\n{t["name"]}当前已关机，这次只改设置，不开机。'
+                if len(action.targets)==1 and not (source or action.preset or action.recipe or action.advice):
+                    settings=t["values"]
+                    clauses=[]
+                    if "acMode" in settings:
+                        clauses.append("设为"+settings["acMode"]+"模式")
+                    if "target" in settings:
+                        clauses.append(f'温度{settings["target"]}度')
+                    if "fan" in settings:
+                        clauses.append(f'风速{settings["fan"]}档')
+                    reply["followUps"]=[dict(label="同时开机并重新预览",focus=t["id"],
+                                              question="打开空调并"+"，".join(clauses))]
         reply["devices"].append(dict(id=t["id"]))
         reply["rows"].append(dict(title=t["name"],device=t["id"],attention=False,
             detail=t["room"]+(" · 当前"+describe(t["before"]) if t["before"] else ""),
-            status=describe(t["values"])))
+            status=describe(t["values"])+(f" · 延时 {seconds} 秒" if seconds else "")))
     if scene and scene["rule"]["mode"]:
         reply["rows"].append(dict(title="家庭模式",detail=action.mode,status=scene["rule"]["mode"],
                                   device=None,attention=False))
@@ -630,7 +711,7 @@ def decide(request,home,key,confirm,selected=None):
                 item = next((r for r in v["rules"] if r["id"]==saved["id"]),None)
                 require(item and item["enabled"] and item["rule"]==saved["rule"],
                         "场景或权限已变化，请重新选择。",409)
-                action = scene_plan(v,item,individual=bool(original.source))
+                action = scene_plan(v,item,individual=bool(original.source),excluded=original.excluded)
             elif original.preset:
                 action = preset_plan(v,question,focus)
             else:
@@ -644,13 +725,11 @@ def decide(request,home,key,confirm,selected=None):
             require((original.recipe or original.source) and selected and len(selected)==len(set(selected)) and
                     set(selected).issubset(t["id"] for t in original.targets),"请只选择预览中的设备。",422)
         if action.source:
-            from engine import Context
-            from rules import evaluate
             require(selected,"请先勾选设备。",422)
             r = Rule.model_validate(action.source["rule"])
-            if r.conditions:
-                _,ready,_ = evaluate(Context(db,home,v),r)
-                require(ready,"当前不满足场景条件，未执行操作。",409)
+            run=run_manual(db,user,home,action.source["id"],r,selected)
+            ids=[e["id"] for e in db.rows("SELECT id FROM events WHERE run=? ORDER BY id",run)]
+            return dict(run=run,events=ids)
         if action.scene:
             r = Rule.model_validate(action.scene["rule"])
             run = run_manual(db,user,home,action.scene["id"],r)

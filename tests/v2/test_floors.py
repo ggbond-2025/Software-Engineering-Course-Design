@@ -37,6 +37,26 @@ class FloorAPI(unittest.TestCase):
         self.assertNotIn(tv,str(v["plan"]))
         a.call("/api/homes/"+v["houseId"]+"/plan",dict(revision=v["planRevision"],plan=plan),400)
 
+    def test_furniture_room_roundtrip(self):
+        p=self.path
+        rid=self.a.call(p+"rooms",dict(name="茶室",kind="客厅"))["id"]
+        item=dict(id="s",kind="sofa",name="茶室沙发",room=rid,note="皮质",status="待维修",
+                  x=3000,y=1000,w=2000,h=800,z=800)
+        plan=dict(walls=[],openings=[],items=[item])
+        self.a.call(p+"plan/preview",plan,400)
+        self.a.call(p+"plan",dict(revision="",plan=plan))
+        home=self.a.call("/api/import",self.a.call(p+"package"))["houseId"]
+        v=self.a.state()
+        saved=v["plan"]["items"][0]
+        self.assertNotEqual(saved["room"],rid)
+        self.assertEqual(saved["room"],v["rooms"][0]["id"])
+        self.assertEqual(saved["note"],"皮质")
+        self.a.call("/api/homes/"+home+"/rooms/"+saved["room"]+"/remove",{})
+        after=self.a.state()
+        self.assertNotEqual(after["planRevision"],v["planRevision"])
+        self.assertIsNone(after["plan"]["items"][0]["room"])
+        self.assertEqual(after["plan"]["items"][0]["status"],"待维修")
+
     def test_geometry(self):
         p=self.path+"plan/preview"
         wall=dict(id="w",a=[0,0],b=[3000,3000])
@@ -61,7 +81,7 @@ class FloorAPI(unittest.TestCase):
         self.assertEqual(len([i for i in admin["plan"]["items"] if i["device"]]),25)
         self.assertTrue(all(i["kind"] not in ("people","camera") for i in member["plan"]["items"]))
         package=a.call(prefix+"package")
-        self.assertEqual(len(package["rules"]),7)
+        self.assertEqual(len(package["rules"]),9)
         damaged=a.call(prefix+"package")
         next(i for i in damaged["plan"]["items"] if i["device"])["device"]="other-home"
         a.call(prefix+"reload",damaged,400)

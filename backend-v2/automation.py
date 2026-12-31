@@ -1,8 +1,11 @@
 import json
 import guard_state
+import climate
+import delayed
 import scene_usage
 from datetime import date,datetime,timedelta
 from fastapi import APIRouter, Request, Query
+from pydantic import StrictBool
 from accounts import access
 from base import Input, require
 from catalog import describe,valid
@@ -20,19 +23,35 @@ class Draft(Input):
     rule: Rule
     id: str = ""
     assume: dict[str,Value] = {}
+    checkOnSave: StrictBool = False
 
 
-def put(db,ctx,r,rid="",enabled=True):
+def put(db,ctx,r,rid="",enabled=True,check_on_save=False,*,uid=None):
     r.validate_for(ctx)
+    if check_on_save:
+        require(r.kind=="when" and not r.hold,"仅即时条件规则可在保存时检查")
+        if rid:
+            require(db.one("SELECT 1 FROM rules WHERE id=? AND home=? AND enabled=1",rid,ctx.home),
+                    "规则已暂停，请启用后再设置保存时执行",409)
     state={}
+    if r.kind=="time" and r.countdown:
+        # The user and bindings come from the authorized transaction, never from a draft.
+        require(uid,"倒计时需要由管理员保存")
+        state["scheduledBy"]=uid
+        state["bindings"]={d["id"]:[d["hardware"],d["room"]] for d in db.rows(
+            "SELECT id,hardware,room FROM devices WHERE home=? AND removed=0",ctx.home) if d["id"] in r.targets()}
     if r.kind=="manual":
         state["uses"]=scene_usage.infer(r,ctx.devices)
     else:
         # Establish the baseline with the current measurements, never synthesize an arrival.
         plan(ctx,rid,r,state)
+        if check_on_save and state.get("prev") is True:
+            # Let the ordinary scheduler recheck and arbitrate, including watch and priority.
+            state["prev"]=False
     if rid:
         require(db.execute("UPDATE rules SET spec=?,runtime=? WHERE home=? AND id=?",
                    (r.model_dump_json(),json.dumps(state),ctx.home,rid)).rowcount,"找不到规则",404)
+        delayed.cancel(db,rid)
         db.execute("DELETE FROM keeper_allowed WHERE rule=?",(rid,))
     else:
         rid=ident()
@@ -44,8 +63,22 @@ def put(db,ctx,r,rid="",enabled=True):
 @router.post("/rules")
 def save(request:Request,home:str,data:Draft):
     with transaction() as db:
-        access(db,request,home,True)
-        return {"id":put(db,Context(db,home),data.rule,data.id)}
+        user=access(db,request,home,True)
+        return {"id":put(db,Context(db,home),data.rule,data.id,check_on_save=data.checkOnSave,uid=user["uid"])}
+
+
+def manual_actions(ctx,r,checks,ready):
+    if any(c.key=="people" for c in r.conditions) and ctx.disputed:
+        checks.append("成员标记与人数读数冲突，先核实在家状态")
+        ready=False
+    actions=[]
+    for a in r.actions:
+        values,note=climate.scene(a,ctx.view,ctx.devices[a.device])
+        if note:
+            checks.append(note)
+        if values:
+            actions.append(a.model_copy(update={"values":values}))
+    return ready,actions
 
 
 @router.post("/rules/preview")
@@ -57,6 +90,11 @@ def preview(request:Request,home:str,data:Draft):
         r.validate_for(ctx)
         event,ready,checks=evaluate(ctx,r,data.assume)
         actions=r.actions
+        if r.kind=="manual":
+            ready,actions=manual_actions(ctx,r,checks,ready)
+        elif ctx.disputed and any(c.key=="people" for c in r.operands()):
+            checks.append("人员状态待核实，自动操作暂停")
+            ready=False
         if r.kind=="comfort":
             temp=data.assume.get("air")
             require(temp is None or valid("air",temp),"温度假设有误")
@@ -65,14 +103,29 @@ def preview(request:Request,home:str,data:Draft):
             checks+=ctx.alerts()
         if r.kind=="time":
             checks.append("假设计划已到时")
+        if r.kind=="when" and ready and not data.assume:
+            if r.hold:
+                checks.append("条件当前已满足，保存后开始计算持续时间。")
+            elif data.checkOnSave:
+                checks.append("保存后复查，条件仍满足时尝试执行一次。")
+            else:
+                checks.append("条件当前已满足。保存不会立即执行，需先解除再满足。")
         if r.kind=="guard" or r.hold:
             checks.append("假设已满足持续时间")
+        unavailable=0
         for a in actions:
             d=ctx.devices[a.device]
-            checks.append(d["name"]+" · "+(d["issue"] or describe(a.values)))
+            issue=d["issue"] or ("上一条指令处理中" if (d.get("last") or {}).get("result")==PENDING else "")
+            unavailable+=bool(issue)
+            checks.append(d["name"]+" · "+(issue or describe(a.values))+(f" · 延时 {a.delay} 秒" if a.delay else ""))
         if r.mode:
             checks.append("模式 → "+r.mode)
-        return dict(ready=bool(event and ready and (actions or r.mode or r.kind=="guard")),checks=checks)
+        eligible=bool(event and ready and (actions or r.mode or r.kind=="guard"))
+        available=len(actions)-unavailable+int(bool(r.mode))
+        status=("当前不会执行" if not eligible else
+                "目标全部不可用，当前无法执行" if unavailable and not available else
+                "部分目标不可用，仅能执行部分动作" if unavailable else "预计执行以下动作")
+        return dict(ready=eligible and not unavailable,status=status,checks=checks)
 
 
 @router.post("/rules/{rid}/{operation}")
@@ -82,6 +135,8 @@ def operate(request:Request,home:str,rid:str,operation:str):
         row=db.one("SELECT * FROM rules WHERE id=? AND home=?",rid,home)
         require(row,"找不到规则",404)
         r=Rule.model_validate_json(row["spec"])
+        if operation in ("remove","toggle"):
+            delayed.cancel(db,rid)
         if operation=="remove":
             db.execute("DELETE FROM rules WHERE id=?",(rid,))
         elif operation=="toggle":
@@ -89,9 +144,11 @@ def operate(request:Request,home:str,rid:str,operation:str):
                 ctx=Context(db,home)
                 r.validate_for(ctx)
                 state={} if r.kind=="guard" else json.loads(row["runtime"])
+                require(not state.get("expired"),"倒计时已结束或缺少原到期时间，请编辑后重新保存")
                 for k in ("gen","since","waiting","pending","cycle","guard"):
                     state.pop(k,None)
-                plan(ctx,rid,r,state)
+                if r.kind!="manual":
+                    plan(ctx,rid,r,state)
                 db.execute("UPDATE rules SET runtime=? WHERE id=?",(json.dumps(state),rid))
             db.execute("UPDATE rules SET enabled=1-enabled WHERE id=?",(rid,))
         elif operation=="skip":
@@ -106,15 +163,21 @@ def operate(request:Request,home:str,rid:str,operation:str):
         return {"ok":True}
 
 
-def run_manual(db,user,home,rid,r):
+def run_manual(db,user,home,rid,r,selected=None):
     view=dict(houseId=home,uid=user["uid"],role=user["role"])
     populate_devices(db,view)
     ctx=Context(db,home,view)
     require(user["role"]!="member" or r.allowed(ctx.devices),"该场景包含超出你权限的操作",403)
     r.validate_for(ctx)
     _,ready,checks=evaluate(ctx,r)
-    run=record(ctx,rid,r,"手动运行" if ready else "条件未满足，已跳过",checks,user["username"],
-               r.actions if ready else [],r.mode if ready else None)
+    ready,actions=manual_actions(ctx,r,checks,ready)
+    if selected is not None:
+        require(ready,"当前不满足场景条件，未执行操作。",409)
+        actions=[a for a in actions if a.device in selected]
+        require(len(actions)==len(selected),"场景动作已变化，请重新预览。",409)
+    title="手动运行" if selected is None else "单独调整设备"
+    run=record(ctx,rid,r,title if ready else "条件未满足，已跳过",checks,user["username"],
+               actions if ready else [],r.mode if ready and selected is None else None,uid=user["uid"])
     return run
 
 
@@ -129,7 +192,7 @@ def hydrate_reports(db,rows):
         row.update(json.loads(row.pop("detail")))
         row["events"]=db.rows("SELECT id,device,name,action,result,stamp FROM events WHERE run=? ORDER BY id",row["id"])
         results=[e["result"] for e in row["events"]]
-        row["result"]=PENDING if PENDING in results else ("请留意" if row["issues"] or
+        row["result"]=PENDING if any(x in results for x in (PENDING,"等待延时","移动中")) else ("请留意" if row["issues"] or
             any(v!="成功" for v in results) or any(k in row["summary"] for k in
             ["跳过","超时","提醒","请检查","中断","暂停","守护异常 ·"]) else "完成")
     return rows
@@ -147,6 +210,8 @@ def populate(db,v):
             continue
         allowed=admin or r.allowed(devices)
         status=guard_state.phase(s) if r.kind=="guard" else "等待条件" if s.get("waiting") else "人工接管" if s.get("held") else "调节中" if s.get("cycle") else ""
+        if r.kind=="time" and r.countdown and s.get("due",0)<=s.get("water",0) and "waiting" not in s:
+            status="倒计时结束或失效 · 重新计时请编辑保存"
         if admin and status=="守护中" and s.get("guard"):
             status+=" · "+"、".join(s["guard"])
         if admin and s.get("conflict"):

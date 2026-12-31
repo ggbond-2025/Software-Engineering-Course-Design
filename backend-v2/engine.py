@@ -5,6 +5,8 @@ from datetime import datetime
 from time import time
 
 import devices
+import delayed
+import climate
 import guard_state
 from catalog import describe
 from db import ident
@@ -30,9 +32,12 @@ class Context:
         self.now,self.gen=c["stamp"],c["generation"]
         h=db.one("SELECT mode,zone FROM homes WHERE id=?",home)
         self.mode,self.tz=h["mode"],zone(h["zone"])
+        self.outdoor=c["outdoor"]
+        self.month=datetime.fromtimestamp(self.now,self.tz).month
+        self.view=dict(home=h,clock=c,environment=self.env)
         self.manual={e["device"]:e for e in db.rows("""SELECT e.device,e.id,e.stamp FROM events e
             LEFT JOIN runs r ON e.run=r.id WHERE e.home=? AND (e.payload IS NOT NULL OR e.actor='墙壁开关')
-            AND (e.run IS NULL OR r.actor!='自动化') AND e.result IN ('成功','处理中') ORDER BY e.id""",home)}
+            AND (e.run IS NULL OR r.actor!='自动化') AND e.result IN ('成功','处理中','移动中') ORDER BY e.id""",home)}
 
     def read(self,source,key):
         if source=="home":
@@ -58,7 +63,7 @@ class Context:
         return issues
 
 
-def record(ctx,rid,r,summary,checks,actor="自动化",actions=(),mode=None,blocked=None):
+def record(ctx,rid,r,summary,checks,actor="自动化",actions=(),mode=None,blocked=None,uid=None):
     db=ctx.db
     details={"checks":checks,"targets":r.targets(),"issues":[]}
     run=db.execute("""INSERT INTO runs(home,rule,name,actor,stamp,summary) VALUES(?,?,?,?,?,?)""",
@@ -70,7 +75,11 @@ def record(ctx,rid,r,summary,checks,actor="自动化",actions=(),mode=None,block
             continue
         dev=linked(db,a.device)
         result=(blocked or {}).get(a.device) or reason(dev,alive(db)) or PENDING
-        eid=log(db,dev,actor,describe(a.values),result,ident(),json.dumps(a.values))
+        queued=a.delay and result==PENDING
+        text=describe(a.values)+(f" · 延时 {a.delay} 秒" if queued else "")
+        eid=log(db,dev,actor,text,delayed.WAITING if queued else result,ident(),json.dumps(a.values))
+        if queued:
+            delayed.schedule(db,eid,ctx,r,uid,dev,a.delay)
         db.execute("UPDATE events SET run=? WHERE id=?",(run,eid))
     if mode:
         if (blocked or {}).get("home"):
@@ -125,16 +134,24 @@ def overrides(ctx,r,s,active):
 
 def comfort(ctx,r,s,ready,checks,temp=None):
     t=ctx.read(r.sensor,"air") if temp is None else temp
-    mid=(r.low+r.high)//2
     cycle=s.get("cycle")
     checks.append(f"{ctx.label(r.sensor)} · 室温 {t if t is not None else '未知'} · 舒适区 {r.low}–{r.high}℃")
     if ready is None or t is None:
+        checks.append("缺少有效读数，暂停调节")
         return []
     if cycle:
-        if not ready or (t<=mid if cycle=="制冷" else t>=mid):
+        # Keep the start target for the whole cycle, even as readings change.
+        target=s.get("cycleTarget") or ctx.devices[r.ac]["values"].get("target") or (r.low+r.high)//2
+        if not ready or (t<=target if cycle=="制冷" else t>=target):
+            checks.append(f"达到本轮目标 {target}℃ 或控制条件已解除")
             return [Action(device=r.ac,values={"power":False})]
-    elif ready and (t<r.low or t>r.high):
-        return [Action(device=r.ac,values={"power":True,"target":mid,"acMode":"制冷" if t>r.high else "制热"})]
+    elif ready:
+        room=ctx.devices.get(r.sensor,{}).get("room",r.sensor)
+        values,note=climate.automatic(ctx.month,t,ctx.outdoor,ctx.read(room,"humidity"),
+                                       r.low,r.high,r.seasonal)
+        checks.append(note)
+        if values:
+            return [Action(device=r.ac,values=values)]
     return []
 
 
@@ -143,6 +160,17 @@ def initialize(ctx,r,s):
     s.update(gen=ctx.gen,baseline=last,water=max(s.get("water",0),ctx.now))
     if r.countdown:
         s.setdefault("due",ctx.now+r.countdown)
+
+
+def countdown_issue(db,home,state):
+    uid=state.get("scheduledBy")
+    if uid and not db.one("SELECT 1 FROM members WHERE home=? AND uid=? AND admin=1",home,uid):
+        return "创建人已失去管理权限"
+    for did,binding in state.get("bindings",{}).items():
+        d=linked(db,did)
+        if not d or d["home"]!=home or [d["hardware"],d["room"]]!=binding:
+            return "设备绑定或房间已变化"
+    return ""
 
 
 def plan(ctx,rid,r,s):
@@ -197,6 +225,9 @@ def plan(ctx,rid,r,s):
         title="计划到时" if r.kind=="time" else "事件发生"
         if r.kind=="time":
             checks.insert(0,"倒计时结束" if r.countdown else "家庭时间 "+r.at)
+            if r.countdown and (issue:=countdown_issue(ctx.db,ctx.home,s)):
+                record(ctx,rid,r,issue+"，已跳过",checks)
+                return
         if r.trigger and r.trigger.key=="people" and ctx.mode=="度假":
             record(ctx,rid,r,"度假期间人员变化，已提醒",checks)
             return
@@ -280,7 +311,7 @@ def dispatch(ctx,jobs):
                 tied.pop()
                 blocked[key]="同一动作已合并"
     for rid,r,s,title,checks,actions,blocked in jobs:
-        run=record(ctx,rid,r,title,checks,actions=actions,mode=r.mode,blocked=blocked)
+        run=record(ctx,rid,r,title,checks,actions=actions,mode=r.mode,blocked=blocked,uid=s.get("scheduledBy"))
         if r.kind=="comfort":
             s["conflict"]=blocked.get(r.ac,"").startswith(("同级","更高"))
             s["heldReport"]=bool(blocked)
@@ -307,7 +338,9 @@ def tick(ctx):
             if e and e["result"]==PENDING:
                 continue
             if e and e["result"]=="成功":
-                s["cycle"]=json.loads(e["payload"]).get("acMode")
+                payload=json.loads(e["payload"])
+                s["cycle"]=payload.get("acMode")
+                s["cycleTarget"]=payload.get("target")
             else:
                 s["retry"]=time()+28
             s.pop("pending")
@@ -327,10 +360,13 @@ def tick(ctx):
 
 
 def advance(db):
-    for row in db.rows("SELECT DISTINCT home FROM rules WHERE enabled=1"):
+    for row in db.rows("""SELECT DISTINCT home FROM rules WHERE enabled=1
+            UNION SELECT e.home FROM delayed_actions d JOIN events e ON e.id=d.event"""):
         db.execute("SAVEPOINT household")
         try:
-            tick(Context(db,row["home"]))
+            ctx=Context(db,row["home"])
+            tick(ctx)
+            delayed.release(ctx)
         except Exception:
             db.execute("ROLLBACK TO household")
             logging.exception("家庭规则调度失败")

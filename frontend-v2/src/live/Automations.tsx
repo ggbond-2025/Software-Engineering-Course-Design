@@ -14,7 +14,8 @@ const fullWeek=weekdays.map((_,i)=>i)
 const writable=(v:View,d:Device)=>d.keys.filter(k=>['write','action'].includes(v.caps[k].mode))
 const label=(v:View,id:string)=>id==='home'?'家庭':v.rooms.find(r=>r.id===id)?.name||v.devices.find(d=>d.id===id)?.name||'请选择'
 const cap=(v:View,key:string)=>key==='mode'?modeCap:v.caps[key]
-const sourceName=(v:View,d:Device)=>locationName(v,d.room)+' · '+d.name
+const sourceName=(v:View,d:Device)=>locationName(v,d.room)+' · '+d.name+
+  (v.devices.some(other=>other.id!==d.id&&other.room===d.room&&other.name===d.name)?' · 编号 '+d.id.slice(-6):'')
 const condition=(source='home',key='mode',value:Value='日常',op='eq'):Condition=>({source,key,value,op})
 function blank(v:View,kind:Rule['kind']):Rule{
   const ac=v.devices.find(d=>d.kind==='airConditioner')
@@ -31,18 +32,22 @@ function templates(v:View){
   const on=lamp?[{device:lamp,values:{power:true}}]:[]
   const home=condition(people,'people',0,'gt')
   const away=condition(people,'people',0)
-  const rows:Rule[]=[{...blank(v,'manual'),name:'晚安',actions:lights,mode:'夜晚'}]
-  if(people)rows.push({...blank(v,'event'),name:'回家',trigger:home,actions:on,mode:'日常'},
-    {...blank(v,'when'),name:'离家',conditions:[away],hold:180,mode:'离家'},
-    {...blank(v,'guard'),name:'离家守护',trigger:away,mode:'离家'})
   const ac=blank(v,'comfort')
+  const arrival:Action[]=ac.ac?[...on,{device:ac.ac,adaptive:true,values:{power:true}}]:on
+  const off=v.devices.filter(d=>d.keys.includes('brightness')||['tv','airConditioner'].includes(d.kind)).map(d=>({device:d.id,values:{power:false}}))
+  const rows:Rule[]=[{...blank(v,'manual'),name:'晚安',usage:'睡眠',actions:lights,mode:'夜晚'}]
+  if(people)rows.push({...blank(v,'manual'),name:'回家',conditions:[home],actions:arrival,mode:'日常'},
+    {...blank(v,'manual'),name:'离家',conditions:[away],actions:off,mode:'离家'},
+    {...blank(v,'event'),name:'检测到回家',trigger:home,actions:on,mode:'日常'},
+    {...blank(v,'when'),name:'无人后离家',conditions:[away],hold:180,mode:'离家'},
+    {...blank(v,'guard'),name:'离家守护',trigger:away,mode:'离家'})
   if(ac.ac)rows.push({...ac,name:'舒适温控',conditions:people?[home]:[]})
   if(lux&&lamp)rows.push({...blank(v,'when'),name:'天暗开灯',conditions:[condition(lux,'lux',100,'lt')],actions:on})
   return rows
 }
 
 function scheduleText(r:Rule){
-  return r.countdown?'倒计时 '+r.countdown/60+' 分钟':(r.date||(r.days.length===7?'每天':'周'+r.days.map(i=>weekdays[i]).join('、')))+' '+r.at
+  return r.countdown?'倒计时 '+(r.countdown%60?r.countdown+' 秒':r.countdown/60+' 分钟'):(r.date||(r.days.length===7?'每天':'周'+r.days.map(i=>weekdays[i]).join('、')))+' '+r.at
 }
 
 function phrase(v:View,r:Rule){
@@ -57,9 +62,10 @@ function phrase(v:View,r:Rule){
   const when=r.conditions.map(test).join(r.any?' 或 ':' 且 ')
   const start=r.kind==='time'?scheduleText(r):r.kind==='event'&&r.trigger?test(r.trigger)+'时':r.kind==='guard'?'全屋无人持续 3 分钟，检查门窗':r.kind==='manual'?'点按运行':''
   const targets=r.actions.map(a=>{
+    if(a.adaptive)return label(v,a.device)+'按季节和温湿度调节'
     const prefix='power' in a.values?a.values.power?'打开':'关闭':'调节'
     const changes=Object.entries(a.values).filter(([k])=>k!=='power').map(([k,val])=>v.caps[k].name+(v.caps[k].mode==='action'?'':'设为'+display(v.caps[k],val)))
-    return [prefix+label(v,a.device),...changes].join('，')
+    return [(a.delay?a.delay+' 秒后':'')+prefix+label(v,a.device),...changes].join('，')
   })
   if(r.mode)targets.push('进入'+r.mode+'模式')
   if(r.kind==='comfort')targets.push(label(v,r.ac)+' 维持 '+r.low+'–'+r.high+'℃')
@@ -91,12 +97,19 @@ function Predicate({v,c,change,remove}:{v:View;c:Condition;change:(c:Condition)=
 }
 
 function Schedule({v,r,patch}:{v:View;r:Rule;patch:(p:Partial<Rule>)=>void}){
+  const [scale,setScale]=useState(r.countdown%60?1:60)
   const type=r.kind==='event'?'事件':r.countdown?'倒计时':r.date?'单次预约':'按周'
   return <>
     <div className="options">{['按周','单次预约','倒计时','事件'].map(t=><button key={t} aria-pressed={type===t} onClick={()=>patch({
       kind:t==='事件'?'event':'time',takeover:'hour',trigger:t==='事件'?condition():undefined,countdown:t==='倒计时'?600:0,date:t==='单次预约'?local(v,v.clock.stamp).slice(0,10):''})}>{t}</button>)}</div>
     {r.kind==='event'&&r.trigger?<Predicate v={v} c={r.trigger} change={trigger=>patch({trigger})}/>:
-      r.countdown?<label>从保存起，倒计时（分钟）<input type="number" min="1" value={r.countdown/60} onChange={e=>patch({countdown:Math.max(1,+e.target.value)*60})}/></label>:
+      r.countdown?<div className="pair">
+        <label>从保存起，倒计时（{scale===60?'分钟':'秒'}）<input type="number" min="1" max={604800/scale} value={r.countdown/scale}
+          onChange={e=>patch({countdown:Math.min(604800,Math.max(1,Math.trunc(+e.target.value))*scale)})}/></label>
+        <label>计时单位<select value={scale} onChange={e=>setScale(+e.target.value)}>
+          <option value="60" disabled={r.countdown%60!==0}>分钟</option><option value="1">秒</option>
+        </select></label>
+      </div>:
       <div className="row">
         {r.date?<input aria-label="日期" type="date" value={r.date} onChange={e=>patch({date:e.target.value})}/>:<div className="options">
           {weekdays.map((t,i)=><button key={i} aria-pressed={r.days.includes(i)} onClick={()=>patch({days:r.days.includes(i)?r.days.filter(j=>i!==j):[...r.days,i].sort()})}>{t}</button>)}
@@ -116,7 +129,8 @@ function Actions({v,r,patch}:{v:View;r:Rule;patch:(p:Partial<Rule>)=>void}){
       <label>调节设备<select value={r.ac} onChange={e=>patch({ac:e.target.value})}><option value="">请选择空调</option>
         {v.devices.filter(d=>d.kind==='airConditioner').map(d=><option key={d.id} value={d.id}>{sourceName(v,d)}</option>)}</select></label></div>
     <div className="pair">{(['low','high'] as const).map(k=><label key={k}>{k==='low'?'低于此温度制热':'高于此温度制冷'}（℃）<input type="number" min="16" max="30" value={r[k]} onChange={e=>patch({[k]:+e.target.value})}/></label>)}</div>
-    <small>达到 {Math.floor((r.low+r.high)/2)}℃ 时结束本轮。只关闭由本规则启动的空调。</small>
+    <label><input type="checkbox" checked={r.seasonal!==false} onChange={e=>patch({seasonal:e.target.checked})}/> 按季节和温湿度选择目标</label>
+    <small>{r.seasonal!==false?'超出温区时结合室内外温度和湿度判断，适合通风时暂不开机。':'达到 '+Math.floor((r.low+r.high)/2)+'℃ 时结束本轮。'}只关闭由本规则启动的空调。</small>
   </>
   if(r.kind==='guard')return <>
     <p>连续 3 分钟无人后检查门窗与门锁，仅在本次离家开始时执行所选动作。读数中断时保留守护，恢复后不重复操作。确认有人回家后结束。</p>
@@ -131,6 +145,11 @@ function Actions({v,r,patch}:{v:View;r:Rule;patch:(p:Partial<Rule>)=>void}){
       const update=(values:Action['values'])=>replace(i,{...a,values})
       return <div className="stack actionBlock" key={a.device}>
         <div className="row"><b>{d?sourceName(v,d):'设备已失效'}</b><button aria-label="移除设备" onClick={()=>replace(i)}><X size={18}/></button></div>
+        {r.kind==='manual'&&d?.kind==='airConditioner'&&<label><input type="checkbox" checked={!!a.adaptive}
+          onChange={e=>replace(i,{...a,adaptive:e.target.checked,delay:0,values:{power:true}})}/> 按季节和温湿度调节空调</label>}
+        {a.adaptive?<small>根据执行时的读数决定是否开启制冷或制热。室温在 22–26℃、适合通风或缺少温度时保持原状。</small>:<>
+        <label>延时（秒）<input type="number" min={0} max={86400} step={1} value={a.delay??0}
+          onChange={e=>replace(i,{...a,delay:Number(e.target.value)})}/></label>
         {Object.entries(a.values).map(([key,value])=><div className="clause" key={key}>
           <select aria-label="操作属性" value={key} onChange={e=>{
             const k=e.target.value,c=v.caps[k],rest={...a.values}
@@ -142,6 +161,7 @@ function Actions({v,r,patch}:{v:View;r:Rule;patch:(p:Partial<Rule>)=>void}){
         {d&&<select aria-label="添加属性" value="" onChange={e=>{const k=e.target.value;update({...a.values,[k]:v.caps[k].mode==='action'?true:v.caps[k].default})}}>
           <option value="" disabled>＋ 同时调节其他属性</option>{writable(v,d).filter(k=>!(k in a.values)).map(k=><option value={k} key={k}>{v.caps[k].name}</option>)}
         </select>}
+        </>}
       </div>
     })}
     <select aria-label="添加动作设备" value="" onChange={e=>{
@@ -159,6 +179,9 @@ export function Editor({v,post,draft,close}:Props&{draft:Draft;close:()=>void}){
   const [r,set]=useState(draft.rule)
   const [assume,hypothesize]=useState<Record<string,Value>>({})
   const [preview,result]=useState('')
+  const [checkNow,check]=useState(false)
+  const allowCheck=r.kind==='when'&&!r.hold&&(!draft.id||v.rules.some(s=>s.id===draft.id&&s.enabled))
+  const checkOnSave=allowCheck&&checkNow
   const [busy,lock]=useState(false)
   const [error,fail]=useState('')
   function patch(p:Partial<Rule>){set({...r,...p});result('');hypothesize({});fail('')}
@@ -166,9 +189,9 @@ export function Editor({v,post,draft,close}:Props&{draft:Draft;close:()=>void}){
     lock(true);fail('')
     try{
       if(simulate){
-        const a=await request<{ready:boolean;checks:string[]}>('homes/'+v.houseId+'/rules/preview','POST',{rule:r,assume})
-        result([a.ready?'预计执行以下动作':'当前不会执行',...a.checks].join('\n'))
-      }else if(await post('rules',{rule:r,id:draft.id}))close()
+        const a=await request<{ready:boolean;status:string;checks:string[]}>('homes/'+v.houseId+'/rules/preview','POST',{rule:r,assume,checkOnSave})
+        result([a.status,...a.checks].join('\n'))
+      }else if(await post('rules',{rule:r,id:draft.id,checkOnSave}))close()
       else fail('未能保存，请查看页首提示')
     }catch(e){fail((e as Error).message)}
     finally{lock(false)}
@@ -196,6 +219,8 @@ export function Editor({v,post,draft,close}:Props&{draft:Draft;close:()=>void}){
       {r.conditions.map((c,i)=><Predicate v={v} key={i} c={c} change={next=>patch({conditions:r.conditions.map((x,j)=>j===i?next:x)})} remove={()=>patch({conditions:r.conditions.filter((_,j)=>i!==j)})}/>)}
       <button className="soft self-start" onClick={()=>patch({conditions:[...r.conditions,condition()]})}>＋ 添加条件</button>
       {r.kind==='when'&&<small>从不满足变为满足时执行一次，先后顺序不限。</small>}
+      {allowCheck&&<label><input type="checkbox" checked={checkOnSave}
+        onChange={e=>{check(e.target.checked);result('')}}/> 保存时也检查一次，条件满足就执行</label>}
     </section>}
     <section className="paper stack"><h2>{r.kind==='guard'?'离家检查':'执行动作'}</h2><Actions v={v} r={r} patch={patch}/></section>
     {r.kind!=='manual'&&<details className="paper"><summary>高级设置</summary><div className="pair mt-4">
@@ -306,7 +331,7 @@ export function Automations({v,post,show,ruleId}:Props&{show:(p:string)=>void;ru
           const devices=r?linkedDevices(v,r):[]
           const report=v.reports.find(x=>x.rule===s.id)
           const warning=report?.result==='请留意'?'上次 · '+report.summary+' · '+report.result:''
-          const status=[s.enabled?s.status:'已暂停',s.skip?'下次跳过':'',
+          const status=[s.enabled?s.status:'已暂停',!s.enabled&&s.status.startsWith('倒计时')?s.status:'',s.skip?'下次跳过':'',
             r?.kind==='time'?(s.due?local(v,s.due).slice(0,16):scheduleText(r)):'',warning,s.uses?.length?(r?.usage?'指定用途':'管家识别的用途')+' · '+s.uses.join('、'):''].filter(Boolean)
           return <article key={s.id} ref={s.id===ruleId?linked:undefined} className={'paper stack'+(s.id===ruleId?' linked-rule':'')}>
             <div className="row"><span className="bulb"><Icon size={21}/></span><b className="grow" title={s.name}>{s.name}</b>

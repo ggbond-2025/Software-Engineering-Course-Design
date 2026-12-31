@@ -34,7 +34,16 @@ def apply(db,hid,values,physical=False):
         state["stage"]="工作" if state["riceMode"]=="煮饭" else state["riceMode"]
     if row["kind"]=="fridge":
         state.update(cold=state["chill"],frozen=state["freezer"])
+    if row["kind"]=="curtain":
+        # A replacement command supersedes the previous travel receipt.
+        db.execute("""UPDATE events SET result=? WHERE result='移动中'
+                     AND device IN (SELECT id FROM devices WHERE hardware=?)""",
+                   ("已暂停" if values.get("pause") else "已被新操作取代",hid))
+        for k in ("curtain","sheer"):
+            if state.get(k+"Goal")==state[k]:
+                state.pop(k+"Goal")
     save_state(db,hid,state)
+    return "移动中" if "curtainGoal" in state or "sheerGoal" in state else "成功"
 
 
 def tick():
@@ -52,8 +61,7 @@ def tick():
                 if device["fault"] == "拒绝":
                     result = "设备拒绝执行"
                 else:
-                    apply(db, device["hardware"], json.loads(event["payload"]))
-                    result = "成功"
+                    result = apply(db, device["hardware"], json.loads(event["payload"]))
             db.execute("UPDATE events SET result=? WHERE id=?", (result, event["id"]))
 
 
@@ -154,14 +162,17 @@ def manual(hid: str, data: dict):
         if device:
             db.execute("UPDATE events SET result='已被现场操作取代' WHERE device=? AND result=?",
                        (device["id"], PENDING))
-            log(db, device, "墙壁开关", describe(check(device["kind"],data,True)))
-        apply(db, hid, data,True)
+        result=apply(db, hid, data,True)
+        if device:
+            log(db, device, "墙壁开关", describe(check(device["kind"],data,True)), result)
     return {"ok": True}
 
 
 @app.post("/lights/{hid}/remove")
 def remove(hid: str):
     with transaction() as db:
+        db.execute("""UPDATE events SET result='设备已断开' WHERE result='移动中'
+                       AND device IN (SELECT id FROM devices WHERE hardware=?)""",(hid,))
         db.execute("DELETE FROM hardware WHERE id=?", (hid,))
     return {"ok": True}
 

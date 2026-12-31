@@ -1,4 +1,5 @@
 """Resolve an occasion to authorized, saved scenes, then wait for the user's choice."""
+import re
 from threading import Lock
 from time import monotonic
 
@@ -80,6 +81,47 @@ def menu(v,items,question,sleep_targets=None,notes=(),origin=""):
     return reply
 
 
+EXCLUSION = re.compile(r"(.+?),?(?:但是|不过|但)?(?:先)?(?:别动|不要动|不用动|别碰)([^,、]+)")
+
+
+def except_devices(v,match):
+    """Narrow a known occasion to a server-enforced subset without changing home mode."""
+    q,keep=match.groups()
+    response=dict(mode="fallback",stamp=v["clock"]["stamp"],evidence=[],rows=[],devices=[])
+    base=re.sub(r"^(?:我|现在|想要|想|准备|要|请|帮我|运行|执行|启动)+","",q).removesuffix("场景")
+    recognized=any(base in [s["name"],*s.get("uses",[])] for s in available(v))
+    if not recognized and not re.fullmatch(r"看(?:一?部|个|场)?电影|追剧|看书|阅读|睡觉了?|休息了?|回家|离家",base):
+        return dict(response,answer="我会保持设备现状。请说明要运行的场景和需要排除的设备。")
+    items=list(matches(v,base,None,None,()))
+    if len(items)!=1:
+        return dict(response,answer="无法唯一确定场景。请说出具体场景名和要保留的设备。")
+    try:
+        untouched=commands.resolve(v,keep,"",True)
+        excluded=tuple(d["id"] for d in untouched)
+        if not any(a["device"] in excluded for a in items[0]["rule"]["actions"]):
+            return dict(response,answer="这个场景不含你提到的设备，请核对后再运行。")
+        return individual_preview(v,items[0],excluded=excluded,keep=keep)
+    except commands.Clarify as exc:
+        return dict(response,answer=str(exc))
+
+
+def individual_preview(v,item,origin="",excluded=(),keep=""):
+    action=commands.scene_plan(v,item,individual=True,excluded=excluded)
+    action.origin=origin
+    preview=commands.confirmable(v,"","",action)
+    preview["selected"]=[t["id"] for t in action.targets if t["before"]!=t["values"]]
+    notes=[f'从「{item["name"]}」中选择要调整的设备。家庭模式保持不变。']
+    if keep:
+        notes.append(f"已排除{keep}，本次不会操作。")
+    if len(preview["selected"])<len(action.targets):
+        notes.append("已符合目标的设备默认不勾选。")
+    if item["rule"]["conditions"]:
+        notes.append("确认时仍会检查原场景条件。")
+    preview["answer"]="\n".join(notes+preview["answer"].splitlines()[1:])
+    preview["confirmLabel"]="确认调整"
+    return preview
+
+
 def choose(v,token,key):
     with _lock:
         entry = _menus.get(token)
@@ -105,15 +147,11 @@ def choose(v,token,key):
     rooms,_ = commands.room_scope(v,commands.compact(question))
     require(item and item["rule"]==rules[rid] and in_scope(v,item,rooms),
             "场景、设备或权限已变化，请重新选择。",409)
-    action = commands.scene_plan(v,item,individual=individual)
+    try:
+        if individual:
+            return individual_preview(v,item,origin)
+        action=commands.scene_plan(v,item)
+    except commands.Clarify as exc:
+        require(False,str(exc),409)
     action.origin=origin
-    preview = commands.confirmable(v,"","",action)
-    if individual:
-        preview["selected"] = [t["id"] for t in action.targets if t["before"]!=t["values"]]
-        preview["answer"] = f'从「{item["name"]}」中选择要调整的设备。家庭模式保持不变。'
-        if len(preview["selected"])<len(action.targets):
-            preview["answer"] += "\n已符合目标的设备默认不勾选。"
-        if item["rule"]["conditions"]:
-            preview["answer"] += "\n确认时仍会检查原场景条件。"
-        preview["confirmLabel"] = "确认调整"
-    return preview
+    return commands.confirmable(v,"","",action)

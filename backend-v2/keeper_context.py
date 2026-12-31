@@ -1,6 +1,11 @@
 """Interpret observations without treating a guess as a device command."""
 
 import re
+from datetime import datetime
+from catalog import describe
+from environment import zone
+from keeper_adjustments import number
+from rules import Action, Rule
 
 import keeper_commands as commands
 from keeper_needs import inventory, usable, comfort, climate_target
@@ -32,6 +37,66 @@ def response(v, answer, **extra):
     return dict(
         answer=answer, stamp=v["clock"]["stamp"], mode="fallback", devices=[], rows=[], evidence=[], **extra
     )
+
+
+# Recognize relative times before inference so an unparsed delay can never
+# be dropped when a model rewrites a command as an immediate action.
+DELAY = re.compile(r"(?:分钟|小时|钟头|秒钟?|刻钟)(?:以|之)?后")
+COUNTDOWN = re.compile(
+    r"(?:请|麻烦你?|帮我|给我|在|过)*"
+    r"(\d{1,6}|一百|[一二三四五六七八九]?十[一二三四五六七八九]?|[一两二三四五六七八九]|半)"
+    r"(?:个)?(分钟|小时|钟头|秒钟?|刻钟)(?:以|之)?后,?(?:再)?(.+)"
+)
+WEATHER_STATEMENT = re.compile(
+    r"(?:现在|今天)?(?:外面|外边|外头|室外|窗外|屋外)?(?:又|开始)?"
+    r"(?:下(?:起了?|着|大|小|暴)?[雨雪]|降温|刮大风)(?:了|啦|呢)?"
+)
+
+
+def schedule(v, q, focus):
+    """Return an editable, unsaved rule. Only the rules endpoint can arm it."""
+    match=COUNTDOWN.fullmatch(q)
+    if re.search(r"不[要用许想必]|别|取消|先不",q):
+        return response(v,"没有新建倒计时，已保存的计划不会改变。")
+    if not match or commands.inspection(q) or re.search(r"如果|每|假如|要是|[吗么?]|全部|所有|全屋|都",q):
+        return response(v,"未安排操作。请写明一次倒计时和一台设备，例如「十分钟后关闭客厅主灯」。")
+    if v["role"]=="member":
+        return response(v,"只有家庭所有者和管理员可以保存倒计时，未执行操作。")
+    amount,unit,command=match.groups()
+    scale={"分钟":60,"小时":3600,"钟头":3600,"秒":1,"秒钟":1,"刻钟":900}[unit]
+    seconds=scale//2 if amount=="半" else number(amount)*scale
+    if not 1<=seconds<=604800:
+        return response(v,"倒计时需要在 1 秒到 7 天之间，未安排操作。")
+    if DELAY.search(command) or commands.restricted(command) or commands.adjustments.parse(command):
+        return response(v,"请指定一个时间和明确的开关或设定值，未安排操作。")
+    try:
+        plan=commands.plan(v,command,focus)
+    except commands.Clarify as err:
+        return response(v,str(err)+" 尚未安排倒计时。",choices=[d["id"] for d in err.choices])
+    if not plan or plan.scene or plan.skipped or len(plan.targets)!=1:
+        return response(v,"请指定一台设备的开关或参数。多个动作可在「自动化」中设置。")
+    t=plan.targets[0]
+    change=describe(t["values"])
+    label=t["name"]
+    if any(d["id"]!=t["id"] and d["name"]==label for d in v["devices"]):
+        label+=" · 编号 "+t["id"][-6:]
+    rule=Rule(name=(label+" · "+change)[:48],kind="time",countdown=seconds,
+              actions=[Action(device=t["id"],values=t["values"])])
+    now=v["clock"]["stamp"]
+    when=datetime.fromtimestamp(now+seconds,zone(v["home"]["zone"])).strftime("%m月%d日 %H:%M:%S")
+    lines=[f'倒计时草稿 · {t["room"]} · {label} · {change}',
+           f"保存后 {amount}{unit} 执行一次，不重复。现在保存预计在家庭时间 {when} 到期。"]
+    if v["clock"].get("speed")==0:
+        lines.append("家庭时钟已暂停，恢复走时后才会继续倒计时。")
+    if v["keeper"].get("watch"):
+        lines.append("离家巡检中，未获允许的计划到期会跳过。")
+    existing=[r["id"] for r in v["rules"] if r["enabled"] and r["rule"] and r["rule"]["kind"]=="time"
+              and (r.get("due") or 0)>max(now,r.get("water",0)) and any(
+                  a["device"]==t["id"] and a["values"]==t["values"] for a in r["rule"]["actions"])]
+    if existing:
+        lines.append("这台设备已有相同动作的倒计时，请核对关联计划，避免重复保存。")
+    lines.append("尚未保存。保存后可在「自动化」暂停或删除。")
+    return response(v,"\n".join(lines),scheduleDraft=rule.model_dump(),relatedRules=existing)
 
 
 def rooms_for(v, q):
@@ -83,7 +148,7 @@ def climate_candidates(v, devices, goal, readings):
             continue
         cool = goal == "降温"
         target, _ = climate_target(v, d, cool, current)
-        if current > target if cool else current < target:
+        if target is not None and (current > target if cool else current < target):
             candidates.add(rid)
     return candidates
 
@@ -161,11 +226,7 @@ def observation(v, q, goal, reason, *, windows=False):
 def after_weather(q):
     # Strip only a standalone observation. Keep conditions, negations, times
     # and room constraints intact for the command parser.
-    match = re.fullmatch(
-        r"(?:现在|今天)?(?:外面|外边|外头|室外|窗外|屋外)?(?:又|开始)?"
-        r"(?:下(?:起了?|着|大|小|暴)?[雨雪]|降温|刮大风)(?:了|啦|呢)?[,。]+(.+)",
-        q,
-    )
+    match = re.fullmatch(WEATHER_STATEMENT.pattern+r"[,。]+(.+)",q)
     if match and re.search(
         r"打开|关闭|关掉|开启|启动|运行|调到|调低|调高|调成|开灯|关灯|检查|查看|"
         r"开窗|关窗|空调|门窗|窗户|室温|屋里|室内|觉得|好冷|好热|有点冷|有点热",

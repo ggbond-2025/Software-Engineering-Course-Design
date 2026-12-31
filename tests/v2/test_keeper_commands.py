@@ -62,6 +62,8 @@ class Commands(unittest.TestCase):
         preview=self.ask("运行「观影」")
         self.assertEqual(len(preview["rows"]),3)
         run=self.decide(preview)["run"]
+        self.wait(lambda v:any(e["result"]=="移动中" for e in v["reports"][0]["events"]))
+        self.sim.call(self.world,{"speed":1})
         v=self.wait(lambda v:any(r["id"]==run and r["result"]=="完成" for r in v["reports"]))
         self.assertEqual(self.device(v,"lamp")["brightness"],18)
         self.decide(preview,status=409)
