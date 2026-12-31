@@ -1,3 +1,4 @@
+import { ChatModel } from './ChatModel'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowUp, ChevronRight, CircleAlert, DoorOpen, House, Lightbulb, LockKeyhole, RefreshCw, ShieldCheck, Sparkles, Thermometer, Wifi } from 'lucide-react'
 import { request } from '../auth'
@@ -9,7 +10,7 @@ type DeviceLink = {id:string; status?:string; level?:'紧急'|'一般'}
 type ReplyRow = { title:string; detail:string; status:string; device:string|null; attention:boolean }
 type SceneOption={key:string;name?:string;label:string;detail:string}
 type NextStep={label:string;question:string;focus?:string;key?:string}
-type Reply = { answer:string; mode:'local-model'|'fallback'; evidence:string[]; devices:DeviceLink[]; rows:ReplyRow[]; stamp:number; followUps?:NextStep[]; ticket?:string; choices?:string[]; choiceLabels?:Record<string,string>; together?:string; alternative?:string; intent?:string; focusId?:string; confirmLabel?:string; selected?:string[]; needsRoom?:boolean; sceneOptions?:SceneOption[]; sceneMenu?:string; sleepOptions?:SceneOption[] }
+type Reply = { provider?:string; answer:string; mode:'local-model'|'fallback'; evidence:string[]; devices:DeviceLink[]; rows:ReplyRow[]; stamp:number; followUps?:NextStep[]; ticket?:string; choices?:string[]; choiceLabels?:Record<string,string>; together?:string; alternative?:string; intent?:string; focusId?:string; confirmLabel?:string; selected?:string[]; needsRoom?:boolean; sceneOptions?:SceneOption[]; sceneMenu?:string; sleepOptions?:SceneOption[] }
 type Receipt = {run:number|null; events:number[]}
 type Outcome = {kind:'sent';receipt:Receipt} | {kind:'cancelled'} | {kind:'error';message:string}
 type SnapshotReply = Reply & { checks:string; guard:string; outcome?:Outcome; discovery?:string; sceneOrigin?:string; adviceKey?:string; need?:string; relatedRules?:string[]; roomOptions?:string[]; roomWord?:string; addLampRoom?:string }
@@ -171,7 +172,7 @@ function CommandResult({reply,v,show,history,toggleDevice,busy}:{reply:SnapshotR
     {!history&&reply.answer.split('\n').slice(1).map(note=><small key={note}>{note}</small>)}
     {reply.selected&&!history&&<small>勾选要执行的设备，也可以说「只选{reply.rows[0].title}」。</small>}
     <ResultRows rows={reply.rows} v={v} show={show} expand={!history} selected={reply.selected} toggleDevice={toggleDevice} busy={busy}/>
-    {reply.intent&&<small>本地 AI 识别 · 已核对当前设备和权限</small>}
+    {reply.intent&&<small>{reply.provider||'本地 AI'} 识别 · 已核对当前设备和权限</small>}
   </div>
   if(outcome.kind==='cancelled')return <p role="status">已取消，未下发指令。</p>
   if(outcome.kind==='error')return <p role="alert">{outcome.message}</p>
@@ -209,7 +210,7 @@ function Result({reply,v,show,history=false,brief=false,toggleDevice,busy}:{repl
     {notes.map((note,i)=><p className="reply-note" key={i}>{note}</p>)}
     {!brief&&(reply.rows?.length?<ResultRows rows={reply.rows} v={v} show={show}/>:<DeviceLinks v={v} show={show} items={reply.devices}/>)}
     <div className="row reply-foot">
-      <small title={stamp}>{reply.mode==='local-model'?'本地 AI 回复':reply.intent?'本地 AI 识别':'本机规则'} · 家庭时间 {stamp.slice(5,16)}</small>
+      <small title={stamp}>{reply.mode==='local-model'?(reply.provider||'本地 AI')+' 回复':reply.intent?(reply.provider||'本地 AI')+' 识别':'本机规则'} · 家庭时间 {stamp.slice(5,16)}</small>
       {reply.evidence.length>0&&<details>
         <summary>查看依据（{reply.evidence.length}）</summary>
         <ul>{reply.evidence.map((line,i)=><li key={i}>{line}</li>)}</ul>
@@ -481,6 +482,9 @@ function KeeperPanel({v,show,connected,post,go,tracking,observe,section,select,h
   const online=v.devices.filter(d=>!d.issue).length
   const pending=alerts.length+reminders.length+(guard?.level==='重要'?1:0)
   return <div className="keeper stack mt-6">
+    <ChatModel path={path} disabled={asking||sending||!!ticket} onChange={()=>{
+      remember([]);setQuestion('');setAnswer(undefined);setError('');setDraft('')
+    }}/>
     <div className="keeper-tabs">{sections.map(s=><button key={s} className={section===s?'accent':'soft'}
       aria-pressed={section===s} onClick={()=>select(s)}>{s}</button>)}</div>
     {section==='动态与计划'&&<Activity v={v} post={post} go={go}/>}

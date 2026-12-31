@@ -1,4 +1,5 @@
 import hashlib
+import os
 import secrets
 from time import time
 
@@ -8,7 +9,8 @@ from base import require
 from db import ident, transaction
 
 router = APIRouter(prefix="/api")
-COOKIE = "qiju2"
+# Browsers share cookies across ports on the same host.
+COOKIE = "qiju2_integration" if os.getenv("QI_INTEGRATION") == "1" else "qiju2"
 LIFETIME = 604800
 SAMPLES = {"admin": "HomeAdmin123", "member": "HomeMember123", "other": "OtherAdmin123"}
 
@@ -104,6 +106,8 @@ def login(data: Credentials, response: Response):
 def logout(request: Request, response: Response):
     with transaction() as db:
         db.execute("DELETE FROM sessions WHERE token=?", (token(request),))
+    from keeper_models import forget
+    forget(token(request))
     response.delete_cookie(COOKIE)
     return {"ok": True}
 

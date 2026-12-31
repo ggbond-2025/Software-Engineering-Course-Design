@@ -88,14 +88,16 @@ def index():
 @app.get("/world")
 def world():
     with transaction(False) as db:
-        homes=db.rows("SELECT s.*,h.name,h.zone FROM simulation s JOIN homes h ON s.home=h.id")
+        homes=db.rows("""SELECT s.*,h.name,h.zone,u.username AS owner
+                         FROM simulation s JOIN homes h ON s.home=h.id
+                         JOIN users u ON u.id=h.owner ORDER BY h.name,u.username,h.created""")
         for h in homes:
             h["local"]=datetime.fromtimestamp(h["stamp"],zone(h["zone"])).isoformat(timespec="minutes")[:16]
             h["rooms"]=db.rows("SELECT c.*,r.name FROM climate c JOIN rooms r ON r.id=c.room WHERE r.home=?",h["home"])
         return dict(homes=homes,caps=CAPS,catalog=TYPES,gates=db.rows("""SELECT g.*,h.name FROM gateways g LEFT JOIN homes h ON g.home=h.id
                                      ORDER BY g.rowid"""),
-                    lights=db.rows("""SELECT l.*,d.name alias FROM hardware l
-                                      LEFT JOIN devices d ON d.hardware=l.id ORDER BY l.rowid"""))
+                    lights=db.rows("""SELECT l.*,d.name alias,d.room FROM hardware l
+                                      LEFT JOIN devices d ON d.hardware=l.id AND d.removed=0 ORDER BY l.rowid"""))
 
 
 @app.post("/gateways")

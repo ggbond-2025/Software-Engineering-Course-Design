@@ -53,7 +53,7 @@ def prepare_python():
 
 
 MODEL_FILE = LOCAL_AI / "qwen3-4b-instruct.gguf"
-INFERENCE = LOCAL_AI / "runtime" / "llama-server.exe"
+INFERENCE = LOCAL_AI / "runtime" / ("llama-server.exe" if os.name == "nt" else "llama-server")
 
 
 def local_ai_installed():

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Clock3, Play, Plus, SlidersHorizontal, Thermometer, ShieldCheck, X} from 'lucide-react'
 import {request} from '../auth'
 import {local,display,locationName,type View,type Props,type Cap,type Condition,type Rule,type Value,type Action,type Device,type Saved} from './model'
@@ -41,6 +41,10 @@ function templates(v:View){
   return rows
 }
 
+function scheduleText(r:Rule){
+  return r.countdown?'倒计时 '+r.countdown/60+' 分钟':(r.date||(r.days.length===7?'每天':'周'+r.days.map(i=>weekdays[i]).join('、')))+' '+r.at
+}
+
 function phrase(v:View,r:Rule){
   function test(c:Condition){
     const a=cap(v,c.key)
@@ -51,8 +55,7 @@ function phrase(v:View,r:Rule){
     return label(v,c.source)+'的'+a.name+ops[c.op]+display(a,c.value)+(['in','out'].includes(c.op)?' – '+c.upper+a.unit:'')
   }
   const when=r.conditions.map(test).join(r.any?' 或 ':' 且 ')
-  const time=r.countdown?'倒计时 '+r.countdown/60+' 分钟':(r.date||(r.days.length===7?'每天':'周'+r.days.map(i=>weekdays[i]).join('、')))+' '+r.at
-  const start=r.kind==='time'?time:r.kind==='event'&&r.trigger?test(r.trigger)+'时':r.kind==='guard'?'全屋无人持续 3 分钟，检查门窗':r.kind==='manual'?'点按运行':''
+  const start=r.kind==='time'?scheduleText(r):r.kind==='event'&&r.trigger?test(r.trigger)+'时':r.kind==='guard'?'全屋无人持续 3 分钟，检查门窗':r.kind==='manual'?'点按运行':''
   const targets=r.actions.map(a=>{
     const prefix='power' in a.values?a.values.power?'打开':'关闭':'调节'
     const changes=Object.entries(a.values).filter(([k])=>k!=='power').map(([k,val])=>v.caps[k].name+(v.caps[k].mode==='action'?'':'设为'+display(v.caps[k],val)))
@@ -217,6 +220,55 @@ export function Editor({v,post,draft,close}:Props&{draft:Draft;close:()=>void}){
   </div>
 }
 
+function linkedDevices(v:View,r:Rule){
+  const ids=new Set(r.actions.map(a=>a.device))
+  function addSource(source:string,key:string){
+    ids.add(source)
+    if(v.rooms.some(room=>room.id===source)){
+      for(const d of v.devices)if(d.room===source&&d.keys.includes(key))ids.add(d.id)
+    }
+  }
+  if(r.kind==='comfort'){
+    ids.add(r.ac)
+    addSource(r.sensor,'air')
+  }
+  if(r.trigger)addSource(r.trigger.source,r.trigger.key)
+  for(const c of r.conditions)addSource(c.source,c.key)
+  return v.devices.filter(d=>ids.has(d.id))
+}
+
+function DeviceList({devices,show}:{devices:Device[];show:(panel:string)=>void}){
+  const list=useRef<HTMLParagraphElement>(null)
+  const [expanded,expand]=useState(false)
+  const [width,setWidth]=useState(0)
+  const [limit,setLimit]=useState(devices.length)
+  const names=JSON.stringify(devices.map(d=>d.name))
+  useLayoutEffect(()=>{
+    const el=list.current!
+    const observer=new ResizeObserver(()=>setWidth(el.clientWidth))
+    observer.observe(el)
+    return ()=>observer.disconnect()
+  },[])
+  useLayoutEffect(()=>setLimit(devices.length),[width,names,devices.length,expanded])
+  useLayoutEffect(()=>{
+    const el=list.current!
+    if(!expanded&&limit>0&&el.scrollHeight>2*parseFloat(getComputedStyle(el).lineHeight)+1){
+      // Drop all names beyond line two together, then reserve space for the count.
+      const bottom=el.getBoundingClientRect().top+2*parseFloat(getComputedStyle(el).lineHeight)+1
+      const overflow=Array.from(el.querySelectorAll('span button')).findIndex(b=>b.getBoundingClientRect().bottom>bottom)
+      setLimit(overflow<0?limit-1:overflow)
+    }
+  },[expanded,limit,names,width])
+  const more=!expanded&&limit<devices.length
+  return <p className="linkedDevices" ref={list}>
+    {devices.slice(0,expanded?devices.length:limit).map((d,i)=>
+      <span key={d.id}>{i===0?'':i===devices.length-1?'与':'、'}<button onClick={()=>show('详情/'+d.id)}>{d.name}</button></span>)}
+    {(expanded||more)&&<button className="deviceCount" aria-expanded={expanded} onClick={()=>expand(!expanded)}>
+      {expanded?'收起':(limit?'等 ':'共 ')+devices.length+' 台设备'}
+    </button>}
+  </p>
+}
+
 export function Automations({v,post,show,ruleId}:Props&{show:(p:string)=>void;ruleId?:string}){
   const [draft,edit]=useState<Draft>()
   const linked=useRef<HTMLElement>(null)
@@ -251,20 +303,22 @@ export function Automations({v,post,show,ruleId}:Props&{show:(p:string)=>void;ru
         <div className="ruleGrid">{list.map(s=>{
           const r=s.rule
           const Icon=icons[r?.kind||'manual']
+          const devices=r?linkedDevices(v,r):[]
           const report=v.reports.find(x=>x.rule===s.id)
+          const warning=report?.result==='请留意'?'上次 · '+report.summary+' · '+report.result:''
+          const status=[s.enabled?s.status:'已暂停',s.skip?'下次跳过':'',
+            r?.kind==='time'?(s.due?local(v,s.due).slice(0,16):scheduleText(r)):'',warning,s.uses?.length?(r?.usage?'指定用途':'管家识别的用途')+' · '+s.uses.join('、'):''].filter(Boolean)
           return <article key={s.id} ref={s.id===ruleId?linked:undefined} className={'paper stack'+(s.id===ruleId?' linked-rule':'')}>
-            <div className="row"><span className="bulb"><Icon size={21}/></span><b className="grow">{s.name}</b>
+            <div className="row"><span className="bulb"><Icon size={21}/></span><b className="grow" title={s.name}>{s.name}</b>
               {can&&<button aria-label={s.name+'启用'} role="switch" aria-checked={s.enabled} disabled={!!busy} className="toggle" onClick={()=>act(s,'toggle')}/>}</div>
-            <p>{r?phrase(v,r):'该场景包含超出你权限的操作'}</p>
-            {!!s.uses?.length&&<small>{r?.usage?'指定用途':'管家识别的用途'} · {s.uses.join('、')}</small>}
-            <small>{!s.enabled?'已暂停':s.status||'已启用'}{s.skip?' · 下次跳过':''}{s.due?' · '+local(v,s.due):''}</small>
-            {report&&<small>上次 · {report.summary} · {report.result}</small>}
+            {!r?<p>该场景包含超出你权限的操作</p>:devices.length?
+              <DeviceList devices={devices} show={show}/>:<p>{r.mode?'切换至'+r.mode+'模式':'暂无关联设备'}</p>}
+            <small className={warning?'ruleWarning':''} title={status.join(' · ')}>{status.map((part,index)=><span key={index}>{part}</span>)}</small>
             <div className="options mt-auto">
               {r?.kind==='manual'&&<button disabled={!s.enabled||!!busy} className="accent" onClick={()=>act(s,'run')}>运行</button>}
               {can&&r&&<><button onClick={()=>open(r,s.id)}>编辑</button>{r.kind==='time'&&<button onClick={()=>act(s,'skip')}>{s.skip?'取消跳过':'跳过下次'}</button>}
                 <button disabled={!!busy} onClick={()=>act(s,'remove')}>删除</button></>}
             </div>
-            {r&&<details><summary>关联设备</summary><div className="options mt-2">{v.devices.filter(d=>[r.sensor,r.ac,r.trigger?.source,...r.conditions.map(c=>c.source),...r.actions.map(a=>a.device)].includes(d.id)).map(d=><button key={d.id} onClick={()=>show('详情/'+d.id)}>{d.name}</button>)}</div></details>}
           </article>
         })}</div></section>
     })}

@@ -12,6 +12,10 @@ from start import ROOT, V2, changed, prepare_python, local_ai_installed, start_l
 
 def main():
     os.chdir(ROOT)
+    if "--integration" in sys.argv:
+        # Keep previews independent even if the shell exports stable service settings.
+        os.environ.update(QI_INTEGRATION="1", QI_WEB="8101", QI_API="8102", QI_SIM="8103",
+                          QI_DB=str(ROOT / "data/v2/integration.sqlite3"))
     python = prepare_python()
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
@@ -24,7 +28,7 @@ def main():
              (("WEB", 8001), ("API", 8002), ("SIM", 8003))]
     if len(set(ports)) != 3:
         sys.exit("三个端口必须不同")
-    for port in ports[:2]:
+    for port in ports:
         with socket.socket() as s:
             try:
                 s.bind(("127.0.0.1", port))
@@ -33,6 +37,7 @@ def main():
     os.environ.update(QI_LIVE="1", SMART_HOME_V2_PORT=str(ports[0]),
                       SMART_HOME_PORT=str(ports[1]), PYTHONPATH=os.pathsep.join(
                           str(ROOT / p) for p in ("backend-v2", "gateway-v2")))
+    print("栖居 Phase 6 · " + ("隔离预览" if "--integration" in sys.argv else "管家集成版"), flush=True)
     children = []
     client = build_opener(ProxyHandler({}))
     model = None

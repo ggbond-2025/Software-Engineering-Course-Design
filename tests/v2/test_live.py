@@ -70,6 +70,23 @@ class Live(unittest.TestCase):
         self.invite = self.a.call(self.path+"invite",{})
         self.uid = self.b.call("/api/join", self.invite)["uid"]
 
+    def test_demo_delete(self):
+        a,b = self.a,self.b
+        demo = "/api/demo/phase5"
+        home = a.call(demo,{})["houseId"]
+        path = "/api/homes/"+home+"/"
+        self.assertEqual(a.call(demo,{})["houseId"],home)
+        b.call(demo,{},403)
+        b.call("/api/join",a.call(path+"invite",{}))
+        self.assertEqual(b.call(demo,{})["houseId"],home)
+        b.call(path+"delete",dict(name="栖霞庭 8-1602"),403)
+        a.call(path+"delete",dict(name="错误"),409)
+        a.call(path+"delete",dict(name="栖霞庭 8-1602"))
+        for client in (a,b):
+            self.assertEqual(client.state()["houseId"],self.home)
+        self.assertNotEqual(a.call(demo,{})["houseId"],home)
+        a.call(path+"delete",dict(name="栖霞庭 8-1602"),409)
+
     def test_homes(self):
         a,b,p = self.a,self.b,self.path
         b.call("/api/join",self.invite)

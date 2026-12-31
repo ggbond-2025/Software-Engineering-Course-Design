@@ -8,6 +8,7 @@ import engine
 import accounts
 import homes
 import housekeeper
+import keeper_models
 import keeper_state
 import keeper_learning
 import scene_usage
@@ -44,6 +45,7 @@ async def lifespan(app):
 
 
 app = service("家庭服务", lifespan)
+app.include_router(keeper_models.router)
 app.include_router(keeper_state.router)
 app.include_router(keeper_learning.router)
 for module in (floors, automation, accounts, homes, homes.rooms, homes.members, homes.devices, homes.permissions, packages, housekeeper):

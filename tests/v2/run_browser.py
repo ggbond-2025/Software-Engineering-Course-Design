@@ -1,5 +1,7 @@
 """Launch the demo and run the Playwright scenarios in an isolated database."""
 import os
+import socket
+from contextlib import ExitStack
 import subprocess
 import sys
 import tempfile
@@ -10,14 +12,19 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 client = build_opener(ProxyHandler({}))
 with tempfile.TemporaryDirectory(prefix="test-v2") as tmp:
-    env = dict(os.environ, QI_TEST_CACHE=tmp+"/vite", QI_DB=tmp+"/test.sqlite", QI_WEB="19431", QI_API="19432", QI_SIM="19433")
+    env = dict(os.environ, QI_TEST_CACHE=tmp+"/vite", QI_DB=tmp+"/test.sqlite")
+    with ExitStack() as stack:
+        for key in ("QI_WEB", "QI_API", "QI_SIM"):
+            probe = stack.enter_context(socket.socket())
+            probe.bind(("127.0.0.1", 0))
+            env[key] = str(probe.getsockname()[1])
     server = subprocess.Popen([sys.executable, "start-v2.py"], env=env, cwd=root)
     try:
         for _ in range(100):
             if server.poll() is not None:
                 sys.exit("launcher failed")
             try:
-                with client.open("http://127.0.0.1:19431/", timeout=1):
+                with client.open(f"http://127.0.0.1:{env['QI_WEB']}/", timeout=1):
                     break
             except OSError:
                 time.sleep(.2)
